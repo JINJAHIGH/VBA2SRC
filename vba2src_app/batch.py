@@ -27,11 +27,20 @@ class 抽出項目:
     検索内容: dict
 
 
-def パス一覧を読む(本文):
+def パス一覧を読む(本文, *, フォルダを展開=False):
     パス一覧 = [Path(行.strip().strip('"')) for 行 in 本文.splitlines() if 行.strip()]
     if not パス一覧 or any(not パス.is_absolute() for パス in パス一覧):
-        raise ValueError("Officeファイルのフルパスを1行に1件ずつ入力してください。")
-    return list(dict.fromkeys(パス一覧))
+        種類 = "Officeファイルまたはフォルダ" if フォルダを展開 else "Officeファイル"
+        raise ValueError(f"{種類}のフルパスを1行に1件ずつ入力してください。")
+    対象一覧 = []
+    for パス in パス一覧:
+        if フォルダを展開 and パス.is_dir():
+            対象一覧.extend(
+                子 for 子 in sorted(パス.iterdir()) if 子.suffix.lower() in 対応拡張子 and 子.is_file()
+            )
+        else:
+            対象一覧.append(パス)
+    return list(dict.fromkeys(対象一覧))
 
 
 def フォルダを検索(親, 再帰, 除外フォルダ, 除外ファイル):

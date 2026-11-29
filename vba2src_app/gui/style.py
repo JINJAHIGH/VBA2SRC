@@ -56,6 +56,7 @@ def テキスト欄(親, *, highlightthickness=1, **設定):
         )
 
     欄.bind("<<ThemeChanged>>", 配色を反映, add=True)
+    欄.bind("<Map>", 配色を反映, add=True)
     配色を反映()
     return 欄
 
@@ -103,6 +104,8 @@ def フォントを適用(ウィンドウ, 設定, フォント一覧, 画面標
         ("DropTitle.TLabel", サイズ + 1, "bold"),
         ("Accent.TButton", サイズ, "bold"),
         ("Beta.TLabel", max(9, サイズ - 1), "bold"),
+        ("DiffAdded.TLabel", サイズ, "bold"),
+        ("DiffRemoved.TLabel", サイズ, "bold"),
         ("TNotebook.Tab", サイズ, "bold"),
     ):
         スタイル.configure(名前, font=(字体, 大きさ, 太さ))
@@ -130,6 +133,8 @@ def 外観を設定(ウィンドウ, 外観, テーマ画像):
         ウィンドウ.tk.call("source", str(テーマ))
         for 名前 in 配色一覧:
             スタイル.theme_create(名前, parent="clam")
+        ウィンドウ.bind_class("TCombobox", "<<ThemeChanged>>", プルダウン一覧に配色を反映, add=True)
+        ウィンドウ.bind_class("TCombobox", "<Map>", プルダウン一覧に配色を反映, add=True)
     テーマ名 = f"vba2src-{外観}"
     スタイル.theme_use(テーマ名)
     色 = 配色一覧[テーマ名]
@@ -138,8 +143,23 @@ def 外観を設定(ウィンドウ, 外観, テーマ画像):
         ("selectBackground", 色.選択), ("selectForeground", 色.本文),
     ):
         ウィンドウ.option_add(f"*Listbox.{項目}", 値)
+    ウィンドウ.option_add("*TCombobox*Listbox.font", "TkTextFont")
+    ウィンドウ.option_add("*TCombobox*Listbox.selectBorderWidth", 0)
+    ウィンドウ.option_add("*TCombobox*Listbox.activeStyle", "none")
     if テーマ名 not in テーマ画像:
         テーマ画像[テーマ名] = スタイルを作成(ウィンドウ, スタイル, 色, f"azure-{外観}")
+
+
+def プルダウン一覧に配色を反映(イベント):
+    部品 = イベント.widget
+    # Tkは一度開いた選択肢ウィンドウを再利用する。
+    一覧 = f"{部品}.popdown.f.l"
+    if 部品.tk.call("winfo", "exists", 一覧):
+        色 = 画面の配色(部品)
+        部品.tk.call(
+            一覧, "configure", "-background", 色.パネル, "-foreground", 色.本文,
+            "-selectbackground", 色.選択, "-selectforeground", 色.本文,
+        )
 
 
 def スタイルを作成(ウィンドウ, スタイル, 色, Azureテーマ):
@@ -167,6 +187,8 @@ def スタイルを作成(ウィンドウ, スタイル, 色, Azureテーマ):
     スタイル.configure("Beta.TLabel", foreground=色.強調, background=色.選択, padding=(7, 2))
     スタイル.configure("DiffHeader.TLabel", background=色.ホバー, padding=(8, 6))
     スタイル.configure("DiffSummary.TLabel", foreground=色.補足, background=色.ホバー, padding=(8, 6))
+    スタイル.configure("DiffAdded.TLabel", foreground=色.成功, background=色.追加背景, padding=(6, 2))
+    スタイル.configure("DiffRemoved.TLabel", foreground=色.エラー, background=色.削除背景, padding=(6, 2))
     スタイル.configure("DiffHeader.TFrame", background=色.ホバー)
     スタイル.configure("Treeview", fieldbackground=色.パネル, borderwidth=1)
     スタイル.configure("Treeview.Heading", padding=(6, 5), background=色.ホバー, relief="flat")
@@ -178,7 +200,7 @@ def スタイルを作成(ウィンドウ, スタイル, 色, Azureテーマ):
     スタイル.map("TScrollbar", background=[("active", 色.選択)])
     スタイル.configure("TProgressbar", background=色.強調, borderwidth=0)
     スタイル.configure("TSeparator", background=色.罫線)
-    for 名前 in ("TEntry", "TCombobox", "TSpinbox"):
+    for 名前 in ("TEntry", "TSpinbox"):
         スタイル.configure(名前, padding=(8, 5), borderwidth=1, arrowcolor=色.補足)
         スタイル.map(
             名前, bordercolor=[("focus", 色.強調)], lightcolor=[("focus", 色.強調)],
@@ -206,7 +228,7 @@ def スタイルを作成(ウィンドウ, スタイル, 色, Azureテーマ):
     スタイル.configure("TNotebook", borderwidth=1, tabmargins=(0, 0, 0, 4))
     スタイル.configure("Workspace.TNotebook", background=色.背景, borderwidth=0, tabmargins=(0, 0, 0, 12))
 
-    画像一覧 = []
+    画像一覧 = プルダウンのスタイルを作成(ウィンドウ, スタイル, 色)
     ボタン設定 = (
         ("TButton", "RegularAction", 色.本文, 色.パネル, 色.罫線, 色.ホバー, 色.選択),
         ("Accent.TButton", "PrimaryAction", "#FFFFFF", "#0965C7", "#0965C7", "#0758AE", "#064B96"),
@@ -303,6 +325,49 @@ def スタイルを作成(ウィンドウ, スタイル, 色, Azureテーマ):
     スタイル.configure("TNotebook.Tab", padding=(11, 6, 11, 8), foreground=色.補足)
     スタイル.map("TNotebook.Tab", foreground=[("disabled", 色.補足), ("selected", 色.強調)])
     return 画像一覧
+
+
+def プルダウンのスタイルを作成(ウィンドウ, スタイル, 色):
+    通常, ホバー, フォーカス, 無効 = [
+        丸角の画像を作成(ウィンドウ, 背景, 枠)
+        for 背景, 枠 in (
+            (色.パネル, 色.罫線), (色.ホバー, 色.罫線), (色.パネル, 色.強調), (色.背景, 色.罫線)
+        )
+    ]
+    矢印, 強調矢印 = [
+        矢印画像を作成(ウィンドウ, 文字色) for 文字色 in (色.補足, 色.強調)
+    ]
+    スタイル.element_create(
+        "Combobox.field", "image", 通常, ("disabled", 無効), ("pressed", フォーカス),
+        ("focus", フォーカス), ("hover", ホバー), border=7, padding=2, width=21, height=21, sticky="nsew",
+    )
+    スタイル.element_create(
+        "Combobox.downarrow", "image", 矢印, ("disabled", 矢印),
+        ("pressed", 強調矢印), ("focus", 強調矢印),
+    )
+    スタイル.layout("TCombobox", [
+        ("Combobox.field", {"sticky": "nsew", "children": [
+            ("Combobox.downarrow", {"side": "right", "sticky": "e"}),
+            ("Combobox.padding", {"expand": True, "sticky": "nsew", "children": [
+                ("Combobox.textarea", {"sticky": "nsew"}),
+            ]}),
+        ]}),
+    ])
+    スタイル.configure("TCombobox", padding=(10, 6, 2, 6), borderwidth=0)
+    スタイル.map(
+        "TCombobox", selectbackground=[("readonly", 色.パネル)],
+        selectforeground=[("readonly", 色.本文)],
+    )
+    スタイル.configure("ComboboxPopdownFrame", padding=(3, 4), borderwidth=1, relief="solid")
+    return [通常, ホバー, フォーカス, 無効, 矢印, 強調矢印]
+
+
+def 矢印画像を作成(ウィンドウ, 色):
+    画像 = tk.PhotoImage(master=ウィンドウ, width=27, height=12)
+    for 位置 in range(5):
+        for 横 in (7 + 位置, 15 - 位置):
+            画像.put(色, to=(横, 3 + 位置, 横 + 2, 5 + 位置))
+    return 画像
 
 
 def タブ画像を作成(ウィンドウ, 背景, 下線, 太さ):

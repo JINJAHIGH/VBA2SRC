@@ -1,9 +1,9 @@
 """比較結果の行番号と追加・削除をひとつの差分として表示する。"""
 
 from itertools import groupby
-from tkinter import ttk
+from tkinter import font, ttk
 
-from ..batch import 差分行
+from ..batch import 差分行, 情報の種類
 from .style import テキスト欄, 画面の配色
 
 
@@ -44,17 +44,22 @@ class 差分ビュー(ttk.Frame):
 
         ヘッダー = ttk.Frame(自身, style="DiffHeader.TFrame")
         ヘッダー.grid(row=0, column=0, columnspan=3, sticky="ew")
-        自身.件数 = ttk.Label(ヘッダー, style="DiffSummary.TLabel")
-        自身.件数.pack(side="right")
+        集計 = ttk.Frame(ヘッダー, style="DiffHeader.TFrame")
+        集計.pack(side="right", padx=(0, 8))
+        自身.件数 = ttk.Label(集計, style="DiffSummary.TLabel")
+        自身.件数.pack(side="left")
+        自身.追加件数 = ttk.Label(集計, style="DiffAdded.TLabel")
+        自身.削除件数 = ttk.Label(集計, style="DiffRemoved.TLabel")
         自身.名前 = ttk.Label(ヘッダー, style="DiffHeader.TLabel")
         自身.名前.pack(side="left", fill="x", expand=True)
 
         設定 = dict(
-            highlightthickness=0, wrap="none", height=8, font="TkFixedFont",
-            state="disabled", pady=5, spacing1=2, spacing3=2,
+            highlightthickness=0, wrap="none", height=8, font="TkDefaultFont", state="disabled", pady=5,
         )
-        自身.番号 = テキスト欄(自身, width=13, padx=6, takefocus=False, **設定)
+        自身.番号 = テキスト欄(自身, width=13, padx=6, takefocus=False, tabstyle="wordprocessor", **設定)
         自身.本文 = テキスト欄(自身, width=24, padx=7, **設定)
+        自身.桁数 = 0
+        自身.コード表示 = False
         自身.番号.grid(row=1, column=0, sticky="ns")
         自身.本文.grid(row=1, column=1, sticky="nsew")
         縦 = ttk.Scrollbar(自身, orient="vertical", command=自身.本文.yview)
@@ -72,6 +77,7 @@ class 差分ビュー(ttk.Frame):
             自身.番号.bind(操作, 自身.ホイールを転送)
         自身.bind("<<ThemeChanged>>", 自身.配色を反映)
         自身.配色を反映()
+        自身.書体を反映()
 
     def ホイールを転送(自身, イベント):
         if イベント.num in (4, 5):
@@ -91,7 +97,7 @@ class 差分ビュー(ttk.Frame):
 
     def 案内を表示(自身, 案内):
         自身.名前.configure(text="差分")
-        自身.件数.configure(text="")
+        自身.集計を表示("")
         自身.内容を設定([("同一", "", "", 案内)])
 
     def 表示(自身, パス, 左, 右, 状態):
@@ -99,12 +105,49 @@ class 差分ビュー(ttk.Frame):
         追加数 = sum(種類 == "追加" for 種類, *_ in 行一覧)
         削除数 = sum(種類 == "削除" for 種類, *_ in 行一覧)
         自身.名前.configure(text=パス.as_posix())
-        自身.件数.configure(text="差分なし" if 状態 == "同一" else f"{状態}    +{追加数}  −{削除数}")
-        自身.内容を設定(行一覧 or [("同一", "", "", "内容は空です。")])
+        if 状態 == "同一":
+            自身.集計を表示("差分なし")
+        else:
+            自身.集計を表示(状態, 追加数, 削除数)
+        自身.内容を設定(
+            行一覧 or [("同一", "", "", "内容は空です。")],
+            コード表示=bool(行一覧) and 情報の種類(パス) == "VBAコード",
+        )
 
-    def 内容を設定(自身, 行一覧):
-        桁数 = max(4, max(len(str(番号)) for 行 in 行一覧 for 番号 in 行[1:3]))
-        自身.番号.configure(width=桁数 * 2 + 5)
+    def 集計を表示(自身, 状態, 追加数=None, 削除数=None):
+        自身.件数.configure(text=状態)
+        for 欄, 数, 記号 in ((自身.追加件数, 追加数, "+"), (自身.削除件数, 削除数, "−")):
+            if 数 is None:
+                欄.pack_forget()
+            else:
+                欄.configure(text=f"{記号}{数}")
+                欄.pack(side="left", padx=(0, 4))
+
+    def 書体を反映(自身):
+        画面書体 = font.nametofont("TkDefaultFont", root=自身)
+        本文書体 = font.nametofont("TkFixedFont", root=自身) if 自身.コード表示 else 画面書体
+        番号行高 = 画面書体.metrics("linespace")
+        本文行高 = 本文書体.metrics("linespace")
+        行高 = max(番号行高, 本文行高)
+        # 書体やサイズが異なる場合も、行番号と本文が同じ位置でスクロールするようにする。
+        for 欄, 書体, 高さ in ((自身.番号, 画面書体, 番号行高), (自身.本文, 本文書体, 本文行高)):
+            余白 = 行高 - 高さ
+            欄.configure(font=書体, spacing1=2 + 余白 // 2, spacing3=2 + (余白 + 1) // 2)
+        if not 自身.桁数:
+            自身.番号.configure(width=3, tabs=())
+            return
+        数値幅 = 自身.桁数 * max(画面書体.measure(数字) for 数字 in "0123456789")
+        間隔 = 画面書体.measure("00")
+        自身.番号.configure(
+            width=自身.桁数 * 2 + 6,
+            tabs=(数値幅, "right", 数値幅 * 2 + 間隔, "right", 数値幅 * 2 + 間隔 * 2, "left"),
+        )
+
+    def 内容を設定(自身, 行一覧, *, コード表示=False):
+        最大桁数 = max(len(str(番号)) for 行 in 行一覧 for 番号 in 行[1:3])
+        自身.桁数 = max(3, 最大桁数) if 最大桁数 else 0
+        自身.コード表示 = コード表示
+        自身.書体を反映()
         番号部分, 本文部分 = [], []
         最初の差分 = None
         行番号 = 1
@@ -114,7 +157,7 @@ class 差分ビュー(ttk.Frame):
             記号 = {"追加": "+", "削除": "−"}.get(種類, " ")
             番号一覧, 本文一覧 = [], []
             for _, 旧番号, 新番号, 内容 in グループ:
-                番号一覧.append(f"{旧番号:>{桁数}}  {新番号:>{桁数}}  {記号}\n")
+                番号一覧.append(f"\t{旧番号}\t{新番号}\t{記号}\n" if 自身.桁数 else f"{記号}\n")
                 本文一覧.append(内容 + "\n")
                 行番号 += 1
             番号部分.extend(("".join(番号一覧), (種類,)))

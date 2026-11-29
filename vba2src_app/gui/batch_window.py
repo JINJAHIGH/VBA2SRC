@@ -54,6 +54,7 @@ class 一括画面:
             "Officeファイルから情報を抽出して検索します。"
             if 検索
             else "Officeファイルごとの抽出結果を比較します。",
+            beta=検索,
         )
         自身.タブ = ttk.Notebook(自身.画面)
         自身.タブ.pack(fill="both", expand=True)
@@ -85,7 +86,12 @@ class 一括画面:
         パス操作 = ttk.Frame(自身.パス欄)
         パス操作.pack(fill="x", pady=(0, 4))
         ttk.Button(パス操作, text="ファイルを追加", command=自身.ファイルを選ぶ).pack(side="right")
-        ttk.Label(パス操作, text="対象ファイル", style="Section.TLabel").pack(side="left")
+        if not 検索:
+            ttk.Button(パス操作, text="フォルダを追加", command=自身.比較フォルダを選ぶ).pack(
+                side="right", padx=(0, 8)
+            )
+        ttk.Label(パス操作, text="対象ファイル" if 検索 else "対象ファイル・フォルダ",
+                  style="Section.TLabel").pack(side="left")
         枠 = ttk.Frame(自身.パス欄)
         枠.pack(fill="x")
         自身.ファイル一覧 = テキスト欄(枠, height=4, width=25, wrap="none", padx=8, pady=6)
@@ -95,9 +101,11 @@ class 一括画面:
         自身.ファイル一覧.pack(fill="x", expand=True)
         案内 = "フルパスを1行に1件ずつ入力"
         if アプリ.ドロップ有効:
-            案内 += "、またはOfficeファイルをドロップ"
+            案内 += "、またはドロップ"
             自身.ファイル一覧.drop_target_register(DND_FILES)
             自身.ファイル一覧.dnd_bind("<<Drop>>", 自身.ファイルをドロップ)
+        if not 検索:
+            案内 += "。フォルダ直下のOfficeファイルを比較します。"
         ttk.Label(自身.パス欄, text=案内, style="Muted.TLabel").pack(anchor="w", pady=(4, 0))
         自身.ファイル一覧.bind("<<Modified>>", 自身.末尾に空行を確保)
         自身.ファイル一覧.bind("<Return>", 自身.次の行に移る)
@@ -118,10 +126,16 @@ class 一括画面:
         自身.入力を切替()
         自身.フォルダ入力(条件, "出力先フォルダ", 自身.出力先)
         if 検索:
-            ttk.Label(条件, text="キーワード（大文字と小文字を区別しない部分一致）").pack(anchor="w")
-            ttk.Entry(条件, textvariable=自身.キーワード).pack(fill="x", pady=(4, 6))
+            検索条件 = ttk.Frame(条件)
+            検索条件.pack(fill="x")
+            検索条件.columnconfigure(0, weight=1)
+            ttk.Label(検索条件, text="キーワード（大文字と小文字を区別しない部分一致）").grid(
+                row=0, column=0, sticky="w"
+            )
+            ttk.Label(検索条件, text="情報の種類").grid(row=0, column=1, sticky="w", padx=(12, 0))
+            ttk.Entry(検索条件, textvariable=自身.キーワード).grid(row=1, column=0, sticky="ew", pady=(4, 0))
             種類欄 = ttk.Combobox(
-                条件,
+                検索条件,
                 textvariable=自身.種類,
                 state="readonly",
                 values=(
@@ -139,7 +153,7 @@ class 一括画面:
                     "実行ログ",
                 ),
             )
-            種類欄.pack(anchor="w")
+            種類欄.grid(row=1, column=1, sticky="ew", padx=(12, 0), pady=(4, 0))
         else:
             ttk.Label(条件, text="比較結果フォルダ名（空欄で日時を使用）").pack(anchor="w")
             ttk.Entry(条件, textvariable=自身.出力名).pack(fill="x", pady=(4, 6))
@@ -181,17 +195,25 @@ class 一括画面:
         if パス一覧:
             自身.パスを追加(パス一覧)
 
+    def 比較フォルダを選ぶ(自身):
+        パス = filedialog.askdirectory(parent=自身.画面, title="比較対象のフォルダを選択")
+        if パス:
+            自身.パスを追加((パス,))
+
     def ファイルをドロップ(自身, イベント):
         if 自身.アプリ.処理中:
             return REFUSE_DROP
         try:
             パス一覧 = tuple(map(Path, 自身.画面.tk.splitlist(イベント.data)))
             if not パス一覧 or not all(
-                パス.suffix.lower() in 対応拡張子 and パス.is_file() for パス in パス一覧
+                (not 自身.検索 and パス.is_dir())
+                or (パス.suffix.lower() in 対応拡張子 and パス.is_file())
+                for パス in パス一覧
             ):
                 raise ValueError
         except (OSError, ValueError, tk.TclError):
-            自身.アプリ.状態を表示("対応するOfficeファイルをドロップしてください。", 状態="失敗")
+            種類 = "対応するOfficeファイル" if 自身.検索 else "対応するOfficeファイルまたはフォルダ"
+            自身.アプリ.状態を表示(f"{種類}をドロップしてください。", 状態="失敗")
             return REFUSE_DROP
         自身.パスを追加(map(str, パス一覧))
         return COPY
@@ -259,10 +281,12 @@ class 一括画面:
             パス一覧 = (
                 list(フォルダを検索(Path(入力フォルダ), 再帰, *除外))
                 if フォルダ方式
-                else パス一覧を読む(本文)
+                else パス一覧を読む(本文, フォルダを展開=not 検索)
             )
             if len(パス一覧) < (1 if 検索 else 2):
-                raise ValueError("対象ファイルが不足しています。比較は2件以上選択してください。")
+                raise ValueError(
+                    "検索対象のファイルがありません。" if 検索 else "比較にはOfficeファイルが2件以上必要です。"
+                )
             フォルダ = 作業フォルダを作成(Path(出力先).resolve(), 名前, "検索作業" if 検索 else "比較結果")
             結果 = 一括抽出(パス一覧, フォルダ, 進捗, まとめ=まとめ, 詳細ログ=ログ)
             一致 = 一致箇所を検索(結果, キーワード, 種類, 進捗) if 検索 else []
