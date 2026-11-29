@@ -5,7 +5,7 @@ import os
 import re
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
@@ -21,10 +21,16 @@ from .json_output import スキーマバージョン
 コメント形式 = "vba2src.line-comments"
 形式バージョン = 1
 処理状態 = {"成功", "一部成功", "失敗"}
+日本時間 = timezone(timedelta(hours=9), "JST")
 
 
 def 比較日時を取得():
     return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def コメント日時を表示(値):
+    日時 = datetime.fromisoformat(値).astimezone(日本時間)
+    return f"{日時.year:04d}/{日時.month}/{日時.day} {日時:%H:%M:%S}"
 
 
 @dataclass(frozen=True)

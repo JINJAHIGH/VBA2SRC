@@ -5,8 +5,38 @@ from dataclasses import replace
 from getpass import getuser
 from tkinter import ttk
 
-from ..comparison_store import 比較日時を取得, 行コメント
+from ..comparison_store import コメント日時を表示, 比較日時を取得, 行コメント
 from .style import テキスト欄
+
+
+class コメントプレビュー(tk.Toplevel):
+    def __init__(自身, 親, コメント, 横, 縦):
+        super().__init__(親)
+        自身.withdraw()
+        自身.overrideredirect(True)
+        枠 = ttk.Frame(自身, style="Card.TFrame", padding=(10, 7))
+        枠.pack(fill="both", expand=True)
+        ttk.Label(
+            枠, text=f"{コメント.user_id}  ・  {コメント日時を表示(コメント.created_at)}",
+            style="Muted.TLabel", wraplength=340,
+        ).pack(anchor="w")
+        if コメント.updated_at:
+            ttk.Label(
+                枠, text=f"更新  {コメント.updated_by}  ・  {コメント日時を表示(コメント.updated_at)}",
+                style="Muted.TLabel", wraplength=340,
+            ).pack(anchor="w")
+        行一覧 = コメント.text[:601].split("\n", 10)
+        概要 = "\n".join(行一覧[:10])
+        if len(行一覧) > 10 or len(コメント.text) > 600:
+            概要 = 概要[:600].rstrip() + "…"
+        ttk.Label(枠, text=概要, wraplength=340, justify="left").pack(anchor="w", pady=(4, 0))
+        自身.update_idletasks()
+        幅, 高さ = 自身.winfo_reqwidth(), 自身.winfo_reqheight()
+        左 = 横 + 12 if 横 + 幅 + 12 <= 親.winfo_screenwidth() else max(0, 横 - 幅 - 12)
+        上 = max(0, min(縦 + 8, 親.winfo_screenheight() - 高さ))
+        自身.geometry(f"+{左}+{上}")
+        自身.deiconify()
+        自身.lift()
 
 
 class コメント画面(tk.Toplevel):
@@ -23,11 +53,11 @@ class コメント画面(tk.Toplevel):
         側 = "変更前" if 位置.side == "old" else "変更後"
         ttk.Label(枠, text=f"{側} {位置.line}行", style="Section.TLabel").pack(anchor="w")
         ttk.Label(枠, text=位置.path, wraplength=460, style="Muted.TLabel").pack(anchor="w", pady=(2, 6))
-        作者 = f"{既存.user_id}  ・  {既存.created_at}" if 既存 else f"ユーザーID  {自身.ユーザー}"
+        作者 = f"{既存.user_id}  ・  {コメント日時を表示(既存.created_at)}" if 既存 else f"ユーザーID  {自身.ユーザー}"
         ttk.Label(枠, text=作者, style="Muted.TLabel").pack(anchor="w")
         if 既存 and 既存.updated_at:
             ttk.Label(
-                枠, text=f"更新  {既存.updated_by}  ・  {既存.updated_at}", style="Muted.TLabel"
+                枠, text=f"更新  {既存.updated_by}  ・  {コメント日時を表示(既存.updated_at)}", style="Muted.TLabel"
             ).pack(anchor="w")
 
         自身.入力 = テキスト欄(枠, height=7, width=50, wrap="word", font="TkDefaultFont", padx=8, pady=7)

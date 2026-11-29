@@ -3,6 +3,7 @@
 from itertools import groupby
 from tkinter import font, ttk
 
+from .line_comment import コメントプレビュー
 from .style import テキスト欄, 画面の配色
 
 
@@ -32,6 +33,11 @@ class 差分ビュー(ttk.Frame):
         自身.コード表示 = False
         自身.行番号一覧 = []
         自身.コメントを開く = コメントを開く
+        自身.印の書体 = font.Font(root=自身, size=7)
+        自身.コメント印 = {}
+        自身.表示中の印 = None
+        自身.プレビュー = None
+        自身.縦位置 = None
         自身.番号.grid(row=1, column=0, sticky="ns")
         自身.本文.grid(row=1, column=1, sticky="nsew")
         縦 = ttk.Scrollbar(自身, orient="vertical", command=自身.本文.yview)
@@ -42,10 +48,16 @@ class 差分ビュー(ttk.Frame):
         def 縦位置を反映(先頭, 末尾):
             縦.set(先頭, 末尾)
             自身.番号.yview_moveto(先頭)
+            if 自身.縦位置 != 先頭:
+                自身.縦位置 = 先頭
+                自身.プレビューを閉じる()
 
         自身.本文.configure(yscrollcommand=縦位置を反映, xscrollcommand=横.set)
         自身.番号.bindtags((str(自身.番号),))
         自身.番号.bind("<Double-Button-1>", 自身.行番号を選択)
+        自身.番号.bind("<Motion>", 自身.プレビューを反映)
+        for 操作 in ("<Leave>", "<Unmap>", "<Configure>"):
+            自身.番号.bind(操作, 自身.プレビューを閉じる)
         for 操作 in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
             自身.番号.bind(操作, 自身.ホイールを転送)
         自身.bind("<<ThemeChanged>>", 自身.配色を反映)
@@ -68,7 +80,8 @@ class 差分ビュー(ttk.Frame):
             欄.tag_configure("追加", background=色.追加背景)
             欄.tag_configure("削除", background=色.削除背景)
             欄.tag_raise("sel")
-        自身.番号.tag_configure("コメント付き", background=色.選択, foreground=色.強調, underline=True)
+        黄色 = "#FFD54A" if ttk.Style(自身).theme_use() == "vba2src-dark" else "#B58000"
+        自身.番号.tag_configure("コメント付き", foreground=黄色)
 
     def 案内を表示(自身, 案内):
         自身.名前.configure(text="差分")
@@ -96,7 +109,7 @@ class 差分ビュー(ttk.Frame):
 
     def 番号の位置を列挙(自身, 表示行番号, 旧番号, 新番号):
         旧桁 = len(str(旧番号))
-        for 側, 値, 列 in (("old", 旧番号, 1), ("new", 新番号, 旧桁 + 2)):
+        for 側, 値, 列 in (("old", 旧番号, 1), ("new", 新番号, 旧桁 + 3)):
             if 値:
                 終端 = 列 + len(str(値))
                 yield 側, 値, f"{表示行番号}.{列}", f"{表示行番号}.{終端}"
@@ -111,18 +124,55 @@ class 差分ビュー(ttk.Frame):
             右端 = 自身.番号.bbox(f"{終端} - 1 char")
             if 左端 and 右端 and 左端[0] <= イベント.x < 右端[0] + 右端[2]:
                 if 左端[1] <= イベント.y < 左端[1] + 左端[3]:
+                    自身.プレビューを閉じる()
                     自身.コメントを開く(側, 値)
                     return "break"
 
     def コメントを表示(自身, コメント):
-        自身.番号.tag_remove("コメント付き", "1.0", "end")
-        if not コメント:
+        自身.プレビューを閉じる()
+        更新 = {
+            終端: コメント[側, 値]
+            for 表示行番号, (旧, 新) in enumerate(自身.行番号一覧, 1)
+            for 側, 値, _, 終端 in 自身.番号の位置を列挙(表示行番号, 旧, 新)
+            if (側, 値) in コメント
+        } if コメント else {}
+        if 更新.keys() != 自身.コメント印.keys():
+            自身.番号.configure(state="normal")
+            for 印 in 更新.keys() ^ 自身.コメント印.keys():
+                タグ = tuple(名前 for 名前 in 自身.番号.tag_names(印) if 名前 != "コメント付き")
+                記号 = " "
+                if 印 in 更新:
+                    タグ += ("コメント付き",)
+                    記号 = "●"
+                自身.番号.replace(印, f"{印} + 1 char", 記号, タグ)
+            自身.番号.configure(state="disabled")
+            自身.番号.tag_raise("コメント付き")
+        自身.コメント印 = 更新
+
+    def プレビューを反映(自身, イベント):
+        if not 自身.コメント印:
             return
-        for 表示行番号, (旧, 新) in enumerate(自身.行番号一覧, 1):
-            for 側, 値, 開始, 終端 in 自身.番号の位置を列挙(表示行番号, 旧, 新):
-                if (側, 値) in コメント:
-                    自身.番号.tag_add("コメント付き", 開始, 終端)
-        自身.番号.tag_raise("コメント付き")
+        印 = 自身.番号.index(f"@{イベント.x},{イベント.y}")
+        座標 = 自身.番号.bbox(印) if 印 in 自身.コメント印 else None
+        if 座標 is None:
+            自身.プレビューを閉じる()
+            return
+        横, 縦, 幅, 高さ = 座標
+        if not (横 <= イベント.x < 横 + 幅 and 縦 <= イベント.y < 縦 + 高さ):
+            自身.プレビューを閉じる()
+            return
+        if 印 != 自身.表示中の印:
+            自身.プレビューを閉じる()
+            自身.表示中の印 = 印
+            自身.プレビュー = コメントプレビュー(
+                自身.番号, 自身.コメント印[印], 自身.番号.winfo_rootx() + 横 + 幅, 自身.番号.winfo_rooty() + 縦,
+            )
+
+    def プレビューを閉じる(自身, イベント=None):
+        if 自身.プレビュー is not None:
+            自身.プレビュー.destroy()
+            自身.プレビュー = None
+        自身.表示中の印 = None
 
     def 集計を表示(自身, 状態, 追加数=None, 削除数=None):
         自身.件数.configure(text=状態)
@@ -135,6 +185,8 @@ class 差分ビュー(ttk.Frame):
 
     def 書体を反映(自身):
         画面書体 = font.nametofont("TkDefaultFont", root=自身)
+        自身.印の書体.configure(family=画面書体.actual("family"))
+        自身.番号.tag_configure("コメント付き", font=自身.印の書体)
         本文書体 = font.nametofont("TkFixedFont", root=自身) if 自身.コード表示 else 画面書体
         番号行高 = 画面書体.metrics("linespace")
         本文行高 = 本文書体.metrics("linespace")
@@ -146,14 +198,17 @@ class 差分ビュー(ttk.Frame):
         if not 自身.桁数:
             自身.番号.configure(width=3, tabs=())
             return
-        数値幅 = 自身.桁数 * max(画面書体.measure(数字) for 数字 in "0123456789")
+        印幅 = max(画面書体.measure(" "), 自身.印の書体.measure("●"))
+        数値幅 = 自身.桁数 * max(画面書体.measure(数字) for 数字 in "0123456789") + 印幅
         間隔 = 画面書体.measure("00")
         自身.番号.configure(
-            width=自身.桁数 * 2 + 6,
+            width=自身.桁数 * 2 + 8,
             tabs=(数値幅, "right", 数値幅 * 2 + 間隔, "right", 数値幅 * 2 + 間隔 * 2, "left"),
         )
 
     def 内容を設定(自身, 行一覧, *, コード表示=False):
+        自身.プレビューを閉じる()
+        自身.コメント印 = {}
         自身.行番号一覧 = [(旧, 新) for _, 旧, 新, _ in 行一覧]
         最大桁数 = max(len(str(番号)) for 行 in 行一覧 for 番号 in 行[1:3])
         自身.桁数 = max(3, 最大桁数) if 最大桁数 else 0
@@ -168,7 +223,7 @@ class 差分ビュー(ttk.Frame):
             記号 = {"追加": "+", "削除": "−"}.get(種類, " ")
             番号一覧, 本文一覧 = [], []
             for _, 旧番号, 新番号, 内容 in グループ:
-                番号一覧.append(f"\t{旧番号}\t{新番号}\t{記号}\n" if 自身.桁数 else f"{記号}\n")
+                番号一覧.append(f"\t{旧番号} \t{新番号} \t{記号}\n" if 自身.桁数 else f"{記号}\n")
                 本文一覧.append(内容 + "\n")
                 行番号 += 1
             番号部分.extend(("".join(番号一覧), (種類,)))

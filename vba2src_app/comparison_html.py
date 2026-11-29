@@ -3,7 +3,7 @@
 import json
 from html import escape
 
-from .comparison_store import ファイルを書き出す
+from .comparison_store import コメント日時を表示, ファイルを書き出す
 from .diff_rows import 差分一覧を取得
 
 状態名 = {"変更": "changed", "追加": "added", "削除": "removed", "同一": "equal", "項目": "field"}
@@ -54,17 +54,23 @@ table { border-collapse: collapse; width: 100%; font-size: .88rem; }
 th { padding: 4px 8px; color: var(--muted); font-weight: 500; text-align: left; }
 td { padding: 0; vertical-align: top; }
 td.num { width: 3.5em; min-width: 3.5em; padding: 2px 8px; text-align: right; color: var(--muted);
-         border-right: 1px solid var(--line); font-variant-numeric: tabular-nums; }
-td.num.has-comment { background: var(--select); color: var(--accent); font-weight: 700; }
+         border-right: 1px solid var(--line); font-variant-numeric: tabular-nums; white-space: nowrap; }
 td.sign { width: 2em; padding: 2px 5px; text-align: center; user-select: none; }
 td.code { padding: 2px 9px; }
 code { white-space: pre; font: .93rem/1.45 ui-monospace, Consolas, monospace; tab-size: 4; }
 tr[data-kind="added"] { background: var(--added); }
 tr[data-kind="removed"] { background: var(--removed); }
 tr[data-kind="field"] { background: var(--field); color: var(--accent); }
-.line-comment { border-inline-start: 3px solid var(--accent); margin: 6px 12px 8px; padding: 5px 10px;
-                background: var(--field); }
-.line-comment header { color: var(--accent); }
+.comment-marker { display: inline-grid; place-items: center; width: 10px; height: 12px;
+                  margin-inline-start: 2px; vertical-align: middle; cursor: help; }
+.comment-marker::before { content: ""; width: 5px; height: 5px; box-sizing: border-box;
+                          border: 1px solid #916700; border-radius: 50%; background: #ffd54a; }
+.line-comment { position: fixed; z-index: 2; width: max-content; max-width: min(360px, calc(100vw - 16px));
+                max-height: calc(100vh - 16px); overflow: hidden; padding: 8px 10px;
+                border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 3px 12px #0003;
+                color: var(--ink); background: var(--panel); text-align: start; white-space: normal;
+                pointer-events: none; }
+.line-comment header { color: var(--muted); overflow-wrap: anywhere; }
 .line-comment p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .notice { margin: 12px; color: var(--muted); }
 @media (max-width: 700px) {
@@ -79,7 +85,44 @@ const showAll = document.getElementById('show-all');
 const empty = document.getElementById('empty');
 const articles = fileLinks.map(link => document.getElementById(link.hash.slice(1)));
 const initial = document.querySelector('[data-initial-file]').dataset.initialFile;
+let activeMarker = null;
+function hideComment() {
+  if (activeMarker) activeMarker.nextElementSibling.hidden = true;
+  activeMarker = null;
+}
+function showComment(marker) {
+  if (activeMarker === marker) return;
+  hideComment();
+  activeMarker = marker;
+  const tooltip = marker.nextElementSibling;
+  tooltip.hidden = false;
+  const anchor = marker.getBoundingClientRect();
+  const {width, height} = tooltip.getBoundingClientRect();
+  const left = anchor.right + 9 + width <= innerWidth - 8 ? anchor.right + 9 : anchor.left - width - 9;
+  const top = anchor.bottom + 5 + height <= innerHeight - 8 ? anchor.bottom + 5 : anchor.top - height - 5;
+  tooltip.style.left = Math.max(8, left) + 'px';
+  tooltip.style.top = Math.max(8, top) + 'px';
+}
+document.addEventListener('pointerover', event => {
+  if (event.pointerType !== 'touch' && event.target.matches('.comment-marker')) showComment(event.target);
+});
+document.addEventListener('pointerout', event => {
+  if (event.target === activeMarker) hideComment();
+});
+document.addEventListener('focusin', event => {
+  if (event.target.matches('.comment-marker:focus-visible')) showComment(event.target);
+});
+document.addEventListener('focusout', event => {
+  if (event.target === activeMarker) hideComment();
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape') hideComment();
+});
+window.addEventListener('scroll', hideComment, true);
+window.addEventListener('resize', hideComment);
+window.addEventListener('blur', hideComment);
 function selectFile(id) {
+  hideComment();
   const isVisible = link => showAll.checked || link.closest('li').dataset.status !== 'equal';
   const visible = fileLinks.filter(isVisible);
   const active = visible.find(link => link.hash === '#' + id) || visible[0];
@@ -103,19 +146,23 @@ selectFile(location.hash.slice(1) || initial);
 """
 
 
-def コメントのHTML(コメント, 側, 番号):
+def コメントのHTML(識別子, コメント, 側, 番号):
     側名 = "変更前" if 側 == "old" else "変更後"
     作者 = escape(コメント.user_id)
     日時 = escape(コメント.created_at)
+    日時表示 = コメント日時を表示(コメント.created_at)
     更新 = ""
     if コメント.updated_at:
         更新日時 = escape(コメント.updated_at)
-        更新 = f' ・ 更新 {escape(コメント.updated_by)} <time datetime="{更新日時}">{更新日時}</time>'
+        更新表示 = コメント日時を表示(コメント.updated_at)
+        更新 = f'<br>更新 {escape(コメント.updated_by)} <time datetime="{更新日時}">{更新表示}</time>'
+    コメントID = f"{識別子}-comment-{側}-{番号}"
     return (
-        f'<tr class="comment-row"><td colspan="4"><aside class="line-comment" data-side="{側}" data-line="{番号}" '
+        f'<span class="comment-marker" tabindex="0" aria-label="コメント" aria-describedby="{コメントID}"></span>'
+        f'<aside class="line-comment" id="{コメントID}" role="tooltip" hidden data-side="{側}" data-line="{番号}" '
         f'data-user-id="{作者}"><header>{側名} {番号}行 ・ {作者} '
-        f'<time datetime="{日時}">{日時}</time>{更新}</header>'
-        f'<p>{escape(コメント.text)}</p></aside></td></tr>\n'
+        f'<time datetime="{日時}">{日時表示}</time>{更新}</header>'
+        f'<p>{escape(コメント.text)}</p></aside>'
     )
 
 
@@ -142,17 +189,11 @@ def 差分のHTML(識別子, 項目, コメント一覧):
     )
     for 種類, 旧番号, 新番号, 内容 in 行一覧:
         yield f'<tr data-kind="{状態名[種類]}" data-before-line="{旧番号}" data-after-line="{新番号}">'
-        コメント付き = []
         for 側, 番号 in (("old", 旧番号), ("new", 新番号)):
             コメント = コメント一覧.get((側, 番号))
-            if コメント:
-                コメント付き.append((コメント, 側, 番号))
-                yield f'<td class="num has-comment" title="コメント付き">{番号} ●</td>'
-            else:
-                yield f'<td class="num">{番号}</td>'
+            印 = コメントのHTML(識別子, コメント, 側, 番号) if コメント else ""
+            yield f'<td class="num">{番号}{印}</td>'
         yield f'<td class="sign">{記号.get(種類, "")}</td><td class="code"><code>{escape(内容)}</code></td></tr>\n'
-        for コメント, 側, 番号 in コメント付き:
-            yield コメントのHTML(コメント, 側, 番号)
     yield "</tbody></table></div></article>\n"
 
 

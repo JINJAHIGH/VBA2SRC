@@ -395,7 +395,7 @@ class 一括画面:
         自身.HTMLボタン = ttk.Button(選択欄, text="HTML出力", style="Accent.TButton", command=自身.HTMLを出力)
         自身.HTMLボタン.pack(side="right")
         自身.アプリ.操作部品.append(自身.HTMLボタン)
-        ttk.Label(内容, text="行番号をダブルクリックしてコメント", style="Muted.TLabel").pack(
+        ttk.Label(内容, text="黄色の点にカーソルを重ねて表示  ・  行番号をダブルクリックして編集", style="Muted.TLabel").pack(
             side="bottom", anchor="w", pady=(5, 0)
         )
         左右 = ttk.Panedwindow(内容, orient="horizontal")
