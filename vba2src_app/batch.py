@@ -6,8 +6,10 @@ from datetime import datetime
 from difflib import SequenceMatcher
 from html import escape
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
-from .output import テキストを保存
+from .file_content import 表示内容を取得, 通常ファイル情報
+from .output import 抽出出力を列挙
 from .paths import 安全な保存名
 from .run import 抽出を実行
 
@@ -25,22 +27,16 @@ class 抽出項目:
     診断: str
     比較内容: dict
     検索内容: dict
+    処理明細: tuple = ()
+    比較対象外: frozenset = frozenset()
 
 
-def パス一覧を読む(本文, *, フォルダを展開=False):
+def パス一覧を読む(本文, *, フォルダを許可=False):
     パス一覧 = [Path(行.strip().strip('"')) for 行 in 本文.splitlines() if 行.strip()]
     if not パス一覧 or any(not パス.is_absolute() for パス in パス一覧):
-        種類 = "Officeファイルまたはフォルダ" if フォルダを展開 else "Officeファイル"
+        種類 = "ファイルまたはフォルダ" if フォルダを許可 else "Officeファイル"
         raise ValueError(f"{種類}のフルパスを1行に1件ずつ入力してください。")
-    対象一覧 = []
-    for パス in パス一覧:
-        if フォルダを展開 and パス.is_dir():
-            対象一覧.extend(
-                子 for 子 in sorted(パス.iterdir()) if 子.suffix.lower() in 対応拡張子 and 子.is_file()
-            )
-        else:
-            対象一覧.append(パス)
-    return list(dict.fromkeys(対象一覧))
+    return list(dict.fromkeys(パス一覧))
 
 
 def フォルダを検索(親, 再帰, 除外フォルダ, 除外ファイル):
@@ -98,15 +94,21 @@ def JSON項目を列挙(値, 場所=""):
 
 
 def 出力内容を読む(フォルダ):
-    比較, 検索 = {}, {}
     if フォルダ is None:
-        return 比較, 検索
+        return {}, {}
+    return 出力を分類(出力ファイルを列挙(フォルダ))
+
+
+def 出力ファイルを列挙(フォルダ):
     for パス in sorted(フォルダ.rglob("*")):
-        if not パス.is_file() or パス.suffix.lower() not in {".bas", ".cls", ".vba", ".txt", ".json"}:
-            continue
-        相対 = パス.relative_to(フォルダ)
-        本文 = パス.read_text(encoding="utf-8-sig")
-        if パス.suffix.lower() == ".json":
+        if パス.is_file() and パス.suffix.lower() in {".bas", ".cls", ".vba", ".txt", ".json"}:
+            yield パス.relative_to(フォルダ), パス.read_text(encoding="utf-8-sig")
+
+
+def 出力を分類(出力):
+    比較, 検索 = {}, {}
+    for 相対, 本文 in 出力:
+        if 相対.suffix.lower() == ".json":
             項目 = dict(JSON項目を列挙(json.loads(本文)))
             検索[相対] = 項目
             比較[相対] = {
@@ -124,21 +126,39 @@ def 一括抽出(パス一覧, フォルダ, 進捗, *, まとめ=False, 詳細�
     結果一覧 = []
     for 番号, パス in enumerate(パス一覧, 1):
         進捗(f"抽出中  {番号 - 1} / {len(パス一覧)} 件  ・  {パス.name}")
-        実行 = 抽出を実行(パス, フォルダ, 種類別出力=まとめ, 詳細ログ=詳細ログ)
-        診断 = 実行.メッセージ
-        if 実行.結果:
-            コード = set(実行.結果.失敗一覧)
-            for プロジェクト in 実行.結果.プロジェクト一覧:
-                コード.update(プロジェクト.失敗一覧)
-            診断 = 診断 or " / ".join(sorted(コード))
-        状態 = 実行.結果.状態 if 実行.結果 and not 実行.メッセージ else "失敗"
-        try:
-            比較, 検索 = 出力内容を読む(実行.フォルダ)
-        except (OSError, ValueError) as 例外:
-            比較, 検索 = {}, {}
-            状態, 診断 = "失敗", f"出力を読み込めませんでした。{例外}"
-        結果一覧.append(抽出項目(パス, 実行.フォルダ, 状態, 診断, 比較, 検索))
+        結果一覧.append(Officeを抽出(パス, フォルダ, まとめ=まとめ, 詳細ログ=詳細ログ))
     return 結果一覧
+
+
+def Officeを抽出(パス, フォルダ, *, まとめ=False, 詳細ログ=False):
+    実行 = 抽出を実行(パス, フォルダ, 種類別出力=まとめ, 詳細ログ=詳細ログ, 保存=フォルダ is not None)
+    診断 = 実行.メッセージ
+    if 実行.結果:
+        コード = set(実行.結果.失敗一覧)
+        for プロジェクト in 実行.結果.プロジェクト一覧:
+            コード.update(プロジェクト.失敗一覧)
+        診断 = 診断 or " / ".join(sorted(コード))
+    状態 = 実行.結果.状態 if 実行.結果 and not 実行.メッセージ else "失敗"
+    try:
+        if フォルダ is None and 実行.結果 is not None:
+            比較, 検索 = 出力を分類(抽出出力を列挙(実行.結果, 種類別出力=まとめ))
+        else:
+            比較, 検索 = 出力内容を読む(実行.フォルダ)
+    except (OSError, ValueError) as 例外:
+        比較, 検索 = {}, {}
+        状態, 診断 = "失敗", f"抽出内容を読み込めませんでした。{例外}"
+    return 抽出項目(パス, 実行.フォルダ, 状態, 診断, 比較, 検索)
+
+
+def 比較に使う内容(基準, 対象):
+    左, 右 = 基準.比較内容, 対象.比較内容
+    除外 = 基準.比較対象外 | 対象.比較対象外
+    if not 除外:
+        return 左, 右
+    return (
+        {パス: 内容 for パス, 内容 in 左.items() if not any(パス.is_relative_to(親) for 親 in 除外)},
+        {パス: 内容 for パス, 内容 in 右.items() if not any(パス.is_relative_to(親) for 親 in 除外)},
+    )
 
 
 def 比較対象一覧(基準, 対象, *, 同一を含む=False):
@@ -182,7 +202,9 @@ def 差分行(左, 右, *, 同一の項目を含む=False):
             )
 
 
-def 情報の種類(パス):
+def 情報の種類(パス, 内容=None):
+    if isinstance(内容, 通常ファイル情報):
+        return "バイナリファイル" if 内容.本文 is None else "テキストファイル"
     if "VBAソース" in パス.parts or "VBAまとめ" in パス.parts:
         return "フォーム情報" if パス.suffix == ".json" else "VBAコード"
     return パス.stem
@@ -205,39 +227,52 @@ def 一致箇所を検索(結果, キーワード, 種類, 進捗):
     return 一致
 
 
-def HTMLを保存(パス, 基準, 対象一覧, 種類, 成果物一覧=None):
-    節 = []
+def HTML明細を列挙(基準, 対象一覧, 種類, 成果物一覧):
     for 対象 in 対象一覧:
-        左, 右 = 基準.比較内容, 対象.比較内容
-        節.append(f"<section><h2>{escape(str(基準.パス))} ⇄ {escape(str(対象.パス))}</h2>")
+        左, 右 = 比較に使う内容(基準, 対象)
+        yield f"<section><h2>{escape(str(基準.パス))} ⇄ {escape(str(対象.パス))}</h2>\n"
         for 項目 in (基準, 対象):
-            節.append(f"<p>{escape(項目.パス.name)}　{escape(項目.状態)}　{escape(項目.診断)}</p>")
+            yield f"<p>{escape(項目.パス.name)}　{escape(項目.状態)}　{escape(項目.診断)}</p>\n"
         if "失敗" in (基準.状態, 対象.状態):
-            節.append("<p>抽出に失敗したファイルとの比較は行えません。</p></section>")
+            yield "<p>読込みまたは抽出に失敗した対象との比較は行えません。</p></section>\n"
             continue
         件数 = 0
         for 相対, 状態 in 比較対象一覧(左, 右):
-            if 種類 != "すべて" and 情報の種類(相対) != 種類:
+            左内容, 右内容 = 左.get(相対), 右.get(相対)
+            分類 = {
+                情報の種類(相対, 内容) for 内容 in (左内容, 右内容) if 内容 is not None
+            }
+            if 種類 != "すべて" and 種類 not in 分類:
                 continue
             if 成果物一覧 is not None and 相対 not in 成果物一覧:
                 continue
             件数 += 1
-            節.append(f"<details open><summary>{escape(状態)}　{escape(相対.as_posix())}</summary>")
-            節.append(
+            表示状態 = f"{状態}（バイナリ）" if "バイナリファイル" in 分類 else 状態
+            yield f"<details open><summary>{escape(表示状態)}　{escape(相対.as_posix())}</summary>\n"
+            yield (
                 "<table><thead><tr><th>差分</th><th>位置</th><th>基準</th><th>位置</th><th>比較対象</th></tr></thead><tbody>"
             )
-            for 行 in 差分行(左.get(相対), 右.get(相対)):
+            for 行 in 差分行(*表示内容を取得(左内容, 右内容)):
                 色 = {"追加": "add", "削除": "del", "変更": "edit"}.get(行[0], "")
-                節.append(
-                    f'<tr class="{色}">' + "".join(f"<td>{escape(str(値))}</td>" for 値 in 行) + "</tr>"
+                yield (
+                    f'<tr class="{色}">' + "".join(f"<td>{escape(str(値))}</td>" for 値 in 行) + "</tr>\n"
                 )
-            節.append("</tbody></table></details>")
+            yield "</tbody></table></details>\n"
         if not 件数:
-            節.append("<p>選択された範囲に差分はありません。</p>")
-        節.append("</section>")
-    テキストを保存(
-        パス,
-        """<!doctype html><html lang="ja"><meta charset="utf-8">
+            yield "<p>選択された範囲に差分はありません。</p>\n"
+        yield "</section>\n"
+
+
+def HTMLを保存(パス, 基準, 対象一覧, 種類, 成果物一覧=None):
+    パス = Path(パス)
+    パス.parent.mkdir(parents=True, exist_ok=True)
+    一時パス = None
+    try:
+        with NamedTemporaryFile(
+            mode="w", encoding="utf-8", newline="\n", dir=パス.parent, delete=False
+        ) as 出力:
+            一時パス = Path(出力.name)
+            出力.write("""<!doctype html><html lang="ja"><meta charset="utf-8">
 <title>VBA2SRC 比較結果</title><style>
 body{font:16px system-ui,sans-serif;color:#17243a;background:#f4f6fa;margin:2rem}
 section,details{background:white;border:1px solid #d7dfeb;border-radius:8px;padding:1rem;margin:1rem 0}
@@ -245,7 +280,11 @@ h2{font-size:1rem;overflow-wrap:anywhere}summary{font-weight:bold}table{width:10
 td,th{text-align:left;vertical-align:top;padding:.3rem;border-bottom:1px solid #d7dfeb;overflow-wrap:anywhere}
 td{white-space:pre-wrap;font-family:monospace}th:nth-child(1),th:nth-child(2),th:nth-child(4){width:8%}
 .add{background:#e7f5ed}.del{background:#fcebed}.edit{background:#fff2d9}
-</style><h1>VBA2SRC 比較結果</h1>"""
-        + "\n".join(節)
-        + "</html>\n",
-    )
+</style><h1>VBA2SRC 比較結果</h1>
+""")
+            出力.writelines(HTML明細を列挙(基準, 対象一覧, 種類, 成果物一覧))
+            出力.write("</html>\n")
+        一時パス.replace(パス)
+    finally:
+        if 一時パス is not None:
+            一時パス.unlink(missing_ok=True)

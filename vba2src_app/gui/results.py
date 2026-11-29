@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..json_output import スキーマバージョン
+from ..output import 抽出出力を列挙
 
 
 @dataclass
@@ -19,11 +20,12 @@ class プロジェクト表示:
 
 @dataclass
 class 結果表示:
-    フォルダ: Path
+    フォルダ: Path | None
     入力: dict
     名前定義: dict
     プロジェクト一覧: list[プロジェクト表示]
     保存ファイル: list[Path]
+    閲覧内容: dict[Path, str] | None = None
 
 
 def 保存パスを取得(フォルダ, 相対パス):
@@ -34,13 +36,11 @@ def 保存パスを取得(フォルダ, 相対パス):
     return パス
 
 
-def JSONを読む(フォルダ, 相対フォルダ, ファイル名, *, 必須=False):
+def JSONを読む(本文を読む, 相対フォルダ, ファイル名, *, 必須=False):
     """直下の配置を優先し、旧版では設定情報フォルダを参照する。"""
     for 相対パス in (相対フォルダ / ファイル名, 相対フォルダ / "設定情報" / ファイル名):
-        パス = 保存パスを取得(フォルダ, 相対パス)
         try:
-            with パス.open(encoding="utf-8-sig") as ストリーム:
-                データ = json.load(ストリーム)
+            データ = json.loads(本文を読む(相対パス))
         except FileNotFoundError:
             continue
         if not isinstance(データ, dict) or データ.get("スキーマバージョン") != スキーマバージョン:
@@ -51,27 +51,48 @@ def JSONを読む(フォルダ, 相対フォルダ, ファイル名, *, 必須=F
     return {}
 
 
-def 結果を読む(フォルダ):
-    """入力情報を起点に、全プロジェクトと関連する出力を取得する。"""
-    フォルダ = Path(フォルダ).resolve()
-    入力 = JSONを読む(フォルダ, Path(), "入力情報.json", 必須=True)
-    名前定義 = JSONを読む(フォルダ, Path(), "名前定義一覧.json")
+def 表示内容を作成(本文を読む):
+    入力 = JSONを読む(本文を読む, Path(), "入力情報.json", 必須=True)
+    名前定義 = JSONを読む(本文を読む, Path(), "名前定義一覧.json")
     プロジェクト一覧 = []
     for 項目 in 入力.get("プロジェクト一覧", []):
         相対フォルダ = Path(項目["保存先接頭辞"])
         プロジェクト一覧.append(
             プロジェクト表示(
                 項目["識別子"],
-                JSONを読む(フォルダ, 相対フォルダ, "プロジェクト情報.json"),
-                JSONを読む(フォルダ, 相対フォルダ, "モジュール一覧.json"),
-                JSONを読む(フォルダ, 相対フォルダ, "参照設定.json"),
-                JSONを読む(フォルダ, 相対フォルダ, "条件付きコンパイル引数.json"),
-                JSONを読む(フォルダ, 相対フォルダ, "保護情報.json"),
+                JSONを読む(本文を読む, 相対フォルダ, "プロジェクト情報.json"),
+                JSONを読む(本文を読む, 相対フォルダ, "モジュール一覧.json"),
+                JSONを読む(本文を読む, 相対フォルダ, "参照設定.json"),
+                JSONを読む(本文を読む, 相対フォルダ, "条件付きコンパイル引数.json"),
+                JSONを読む(本文を読む, 相対フォルダ, "保護情報.json"),
             )
         )
+    return 入力, 名前定義, プロジェクト一覧
+
+
+def 結果を読む(フォルダ):
+    """入力情報を起点に、全プロジェクトと関連する出力を取得する。"""
+    フォルダ = Path(フォルダ).resolve()
+
+    def 本文を読む(相対パス):
+        return 保存パスを取得(フォルダ, 相対パス).read_text(encoding="utf-8-sig")
+
+    入力, 名前定義, プロジェクト一覧 = 表示内容を作成(本文を読む)
     保存ファイル = sorted(
         パス.relative_to(フォルダ)
         for パス in フォルダ.rglob("*")
         if パス.is_file() and パス.suffix.lower() in {".txt", ".json", ".bas", ".cls", ".vba"}
     )
     return 結果表示(フォルダ, 入力, 名前定義, プロジェクト一覧, 保存ファイル)
+
+
+def 閲覧結果を作成(結果):
+    内容 = dict(抽出出力を列挙(結果))
+
+    def 本文を読む(相対パス):
+        if 相対パス not in 内容:
+            raise FileNotFoundError(相対パス)
+        return 内容[相対パス]
+
+    入力, 名前定義, プロジェクト一覧 = 表示内容を作成(本文を読む)
+    return 結果表示(None, 入力, 名前定義, プロジェクト一覧, sorted(内容), 内容)

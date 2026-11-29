@@ -15,7 +15,7 @@ from ..preferences import 設定を読む
 from ..run import 抽出を実行
 from .batch_window import 一括画面
 from .help_dialog import 使い方画面
-from .results import 結果を読む
+from .results import 結果を読む, 閲覧結果を作成
 from .settings_dialog import 設定画面
 from .style import フォントを適用, フォント一覧を取得, 外観を設定, 状態のスタイル, 画面の配色
 from .viewer import 結果ビュー
@@ -47,6 +47,7 @@ class メイン画面:
         自身.進捗待ち行列 = SimpleQueue()
         自身.対象 = tk.StringVar()
         自身.保存先 = tk.StringVar(value=自身.設定.保存先)
+        自身.閲覧のみ = tk.BooleanVar()
         自身.ログ設定 = tk.BooleanVar()
         自身.まとめ設定 = tk.BooleanVar()
         自身.結果パス = tk.StringVar()
@@ -117,7 +118,7 @@ class メイン画面:
         return 入力欄
 
     def 入力画面を作成(自身):
-        画面 = 自身.見出しを作成("VBAを抽出", "Excel・Word・Access から、VBAソースと設定を保存します。")
+        画面 = 自身.見出しを作成("VBAを抽出", "Excel・Word・Access からVBAソースと設定を抽出します。")
         入力カード = ttk.Frame(画面, style="Card.TFrame", padding=14)
         入力カード.pack(fill="x", pady=(0, 12))
         対象枠 = ttk.Frame(入力カード, style="Drop.TFrame", padding=(12, 10))
@@ -152,16 +153,22 @@ class メイン画面:
                 部品.drop_target_register(DND_FILES)
                 部品.dnd_bind("<<Drop>>", 自身.対象をドロップ)
 
-        ttk.Label(入力カード, text="出力先フォルダ", style="Section.TLabel").pack(anchor="w", pady=(14, 0))
-        自身.パス欄を作成(入力カード, 自身.保存先, 自身.保存先を選択)
+        閲覧切替 = ttk.Checkbutton(
+            入力カード, text="閲覧Only（保存せずに表示）", variable=自身.閲覧のみ,
+            style="Switch.TCheckbutton", command=自身.抽出モードを切替,
+        )
+        閲覧切替.pack(anchor="w", pady=(10, 0))
+        自身.操作部品.append(閲覧切替)
+        自身.抽出出力欄 = ttk.Frame(入力カード)
+        ttk.Label(自身.抽出出力欄, text="出力先フォルダ", style="Section.TLabel").pack(anchor="w", pady=(12, 0))
+        自身.パス欄を作成(自身.抽出出力欄, 自身.保存先, 自身.保存先を選択)
         ttk.Label(
-            入力カード,
+            自身.抽出出力欄,
             text="空欄の場合は、対象ファイルと同じフォルダに出力します。",
             style="Muted.TLabel",
         ).pack(anchor="w")
 
-        設定カード = ttk.Frame(画面, style="Card.TFrame", padding=14)
-        設定カード.pack(fill="x")
+        設定カード = 自身.抽出設定カード = ttk.Frame(画面, style="Card.TFrame", padding=14)
         ttk.Label(設定カード, text="出力オプション", style="Section.TLabel").pack(anchor="w", pady=(0, 8))
         for 文言, 変数 in (
             ("モジュール別テキストファイル生成", 自身.まとめ設定),
@@ -171,17 +178,28 @@ class メイン画面:
             チェック.pack(anchor="w", pady=4)
             自身.操作部品.append(チェック)
 
-        実行ボタン = ttk.Button(
+        実行ボタン = 自身.抽出ボタン = ttk.Button(
             画面, text="出力を実行", style="Accent.TButton", width=17, command=自身.抽出を開始
         )
         実行ボタン.pack(anchor="e", pady=(12, 0))
         自身.操作部品.append(実行ボタン)
         自身.対象欄.bind("<Return>", lambda イベント: 自身.抽出を開始())
+        自身.抽出モードを切替()
         return 画面
+
+    def 抽出モードを切替(自身):
+        if 自身.閲覧のみ.get():
+            自身.抽出出力欄.pack_forget()
+            自身.抽出設定カード.pack_forget()
+            自身.抽出ボタン.configure(text="抽出して表示")
+        else:
+            自身.抽出出力欄.pack(fill="x")
+            自身.抽出設定カード.pack(fill="x", before=自身.抽出ボタン)
+            自身.抽出ボタン.configure(text="出力を実行")
 
     def 結果画面を作成(自身):
         画面 = 自身.見出しを作成(
-            "抽出結果を確認", "抽出済みフォルダを開き、コードやVBAプロジェクトの設定を確認します。"
+            "抽出結果を確認", "VBAソースやプロジェクトの設定を確認します。保存済みの結果も開けます。"
         )
         パスカード = ttk.Frame(画面, style="Card.TFrame", padding=(14, 10))
         パスカード.pack(fill="x", pady=(0, 12))
@@ -281,13 +299,16 @@ class メイン画面:
             自身.対象欄.focus_set()
             return
         保存先 = パス入力値(自身.保存先) or None
+        保存 = not 自身.閲覧のみ.get()
         詳細ログ, まとめ出力 = 自身.ログ設定.get(), 自身.まとめ設定.get()
 
         def 処理():
-            実行 = 抽出を実行(対象, 保存先, 詳細ログ=詳細ログ, 種類別出力=まとめ出力)
+            実行 = 抽出を実行(対象, 保存先, 詳細ログ=詳細ログ, 種類別出力=まとめ出力, 保存=保存)
             結果 = None
             if 実行.フォルダ and (実行.フォルダ / "入力情報.json").is_file():
                 結果 = 結果を読む(実行.フォルダ)
+            elif not 保存 and 実行.結果 is not None:
+                結果 = 閲覧結果を作成(実行.結果)
             return 実行, 結果
 
         自身.処理を開始("VBAソースと設定を抽出しています…", 処理, 自身.抽出を完了)
@@ -303,6 +324,8 @@ class メイン画面:
             案内 = "  ・  概要の「事象の詳細」を確認してください。" if 実行.終了コード == 3 else ""
             if 実行.設定の注意:
                 案内 += f"  ・  {実行.設定の注意}"
+            if 結果 and 結果.フォルダ is None:
+                案内 = "  ・  閲覧Only" + 案内
             自身.状態を表示(
                 f"抽出結果：{実行.結果.状態}  ・  {実行.経過秒:.2f} 秒{案内}",
                 状態="一部成功" if 実行.設定の注意 and 実行.終了コード == 0 else 実行.結果.状態,
@@ -339,7 +362,7 @@ class メイン画面:
 
     def 結果を表示(自身, 結果):
         自身.ビュー.結果を表示(結果)
-        自身.結果パス.set(str(結果.フォルダ))
+        自身.結果パス.set(str(結果.フォルダ) if 結果.フォルダ else "")
         項目 = [
             f"{プロジェクト.情報.get('名前') or 'VBAProject'}  ({プロジェクト.識別子})"
             for プロジェクト in 結果.プロジェクト一覧
@@ -349,7 +372,7 @@ class メイン画面:
             自身.プロジェクト欄.current(0)
         else:
             自身.プロジェクト欄.set("VBAプロジェクトなし")
-        自身.フォルダボタン.state(["!disabled"])
+        自身.フォルダボタン.state(["!disabled"] if 結果.フォルダ else ["disabled"])
         自身.結果待ち.pack_forget()
         自身.ビュー.pack(fill="both", expand=True)
         自身.画面を切替("抽出結果を確認")
@@ -360,6 +383,8 @@ class メイン画面:
             自身.ビュー.プロジェクトを表示(番号)
 
     def フォルダを表示(自身, フォルダ):
+        if フォルダ is None:
+            return
         try:
             if os.name == "nt":
                 os.startfile(フォルダ)
@@ -417,7 +442,7 @@ class メイン画面:
             RuntimeError,
             tk.TclError,
         ) as 例外情報:
-            自身.状態を表示(f"抽出結果を表示できませんでした。{例外情報}", 状態="失敗")
+            自身.状態を表示(f"処理を完了できませんでした。{例外情報}", 状態="失敗")
 
     def 閉じる(自身):
         if 自身.処理中:

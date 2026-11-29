@@ -4,6 +4,7 @@ from itertools import groupby
 from tkinter import font, ttk
 
 from ..batch import 差分行, 情報の種類
+from ..file_content import 表示内容を取得
 from .style import テキスト欄, 画面の配色
 
 
@@ -101,17 +102,23 @@ class 差分ビュー(ttk.Frame):
         自身.内容を設定([("同一", "", "", 案内)])
 
     def 表示(自身, パス, 左, 右, 状態):
+        種類一覧 = {情報の種類(パス, 内容) for 内容 in (左, 右) if 内容 is not None}
+        バイナリ = "バイナリファイル" in 種類一覧
+        左, 右 = 表示内容を取得(左, 右)
         行一覧 = list(表示行(左, 右, 状態))
         追加数 = sum(種類 == "追加" for 種類, *_ in 行一覧)
         削除数 = sum(種類 == "削除" for 種類, *_ in 行一覧)
         自身.名前.configure(text=パス.as_posix())
-        if 状態 == "同一":
-            自身.集計を表示("差分なし")
+        状態名 = "差分なし" if 状態 == "同一" else 状態
+        if バイナリ:
+            自身.集計を表示(f"バイナリ  ・  {状態名}")
+        elif 状態 == "同一":
+            自身.集計を表示(状態名)
         else:
             自身.集計を表示(状態, 追加数, 削除数)
         自身.内容を設定(
             行一覧 or [("同一", "", "", "内容は空です。")],
-            コード表示=bool(行一覧) and 情報の種類(パス) == "VBAコード",
+            コード表示=bool(行一覧) and "VBAコード" in 種類一覧,
         )
 
     def 集計を表示(自身, 状態, 追加数=None, 削除数=None):
