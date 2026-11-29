@@ -1,4 +1,4 @@
-"""保存先と書体の初期値を編集する設定画面。"""
+"""保存先、外観、書体の初期値を編集する設定画面。"""
 
 import tkinter as tk
 from tkinter import filedialog, ttk
@@ -7,6 +7,7 @@ from ..preferences import GUI設定, 設定を保存
 from .password_settings import 候補設定
 
 システム既定 = "自動（推奨）"
+外観の表示名 = {"light": "ライト", "dark": "ダーク"}
 
 
 class 設定画面(tk.Toplevel):
@@ -17,6 +18,7 @@ class 設定画面(tk.Toplevel):
         自身.resizable(False, False)
         自身.確定 = 確定
         自身.保存先 = tk.StringVar(value=設定.保存先)
+        自身.外観 = tk.StringVar(value=外観の表示名[設定.外観])
         自身.画面書体 = tk.StringVar(value=設定.画面フォント or システム既定)
         自身.画面サイズ = tk.StringVar(value=設定.画面サイズ)
         自身.コード書体 = tk.StringVar(value=設定.コードフォント or システム既定)
@@ -34,7 +36,7 @@ class 設定画面(tk.Toplevel):
         自身.タブ.add(自身.保護設定, text="VBA保護")
         自身.タブ.enable_traversal()
 
-        ttk.Label(基本, text="既定の出力先", style="Section.TLabel").pack(anchor="w")
+        ttk.Label(基本, text="既定の出力先フォルダ", style="Section.TLabel").pack(anchor="w")
         保存欄 = ttk.Frame(基本)
         保存欄.pack(fill="x", pady=(6, 4))
         ttk.Entry(保存欄, textvariable=自身.保存先, width=34).pack(
@@ -43,10 +45,17 @@ class 設定画面(tk.Toplevel):
         ttk.Button(保存欄, text="参照", width=8, command=自身.フォルダを選択).pack(side="right")
         ttk.Label(
             基本,
-            text="空欄の場合は、対象ファイルと同じフォルダに出力します。",
+            text="抽出・比較・検索の出力先に初期表示します。",
             style="Muted.TLabel",
             wraplength=440,
         ).pack(anchor="w")
+
+        ttk.Separator(基本).pack(fill="x", pady=12)
+        外観欄 = ttk.Frame(基本)
+        外観欄.pack(fill="x")
+        ttk.Label(外観欄, text="外観", style="Section.TLabel").pack(side="left", padx=(0, 12))
+        ttk.Combobox(外観欄, textvariable=自身.外観, values=tuple(外観の表示名.values()),
+                     state="readonly", width=12).pack(side="left")
 
         ttk.Separator(基本).pack(fill="x", pady=13)
         書体欄 = ttk.Frame(基本)
@@ -104,6 +113,7 @@ class 設定画面(tk.Toplevel):
 
     def 初期化(自身):
         自身.保存先.set("")
+        自身.外観.set(外観の表示名["light"])
         自身.画面書体.set(システム既定)
         自身.コード書体.set(システム既定)
         自身.画面サイズ.set(10)
@@ -127,12 +137,13 @@ class 設定画面(tk.Toplevel):
         画面書体 = 自身.画面書体.get()
         コード書体 = 自身.コード書体.get()
         設定 = GUI設定(
-            保存先,
-            "" if 画面書体 == システム既定 else 画面書体,
-            画面サイズ,
-            "" if コード書体 == システム既定 else コード書体,
-            コードサイズ,
-            自身.保護設定.設定値(),
+            保存先=保存先,
+            画面フォント="" if 画面書体 == システム既定 else 画面書体,
+            画面サイズ=画面サイズ,
+            コードフォント="" if コード書体 == システム既定 else コード書体,
+            コードサイズ=コードサイズ,
+            VBA候補=自身.保護設定.設定値(),
+            外観=next(値 for 値, 表示名 in 外観の表示名.items() if 表示名 == 自身.外観.get()),
         )
         try:
             設定を保存(設定)

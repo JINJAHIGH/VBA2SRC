@@ -132,19 +132,31 @@ def 一括抽出(パス一覧, フォルダ, 進捗, *, まとめ=False, 詳細�
     return 結果一覧
 
 
-def 比較対象一覧(基準, 対象):
-    return [
-        (パス, "変更" if パス in 基準 and パス in 対象 else "追加" if パス in 対象 else "削除")
-        for パス in sorted(基準.keys() | 対象.keys())
-        if 基準.get(パス) != 対象.get(パス)
-    ]
+def 比較対象一覧(基準, 対象, *, 同一を含む=False):
+    一覧 = []
+    for パス in sorted(基準.keys() | 対象.keys()):
+        if パス not in 基準:
+            状態 = "追加"
+        elif パス not in 対象:
+            状態 = "削除"
+        elif 基準[パス] != 対象[パス]:
+            状態 = "変更"
+        elif 同一を含む:
+            状態 = "同一"
+        else:
+            continue
+        一覧.append((パス, 状態))
+    return 一覧
 
 
-def 差分行(左, 右):
+def 差分行(左, 右, *, 同一の項目を含む=False):
     if isinstance(左, dict) or isinstance(右, dict):
         左, 右 = 左 or {}, 右 or {}
         for キー in sorted(左.keys() | 右.keys()):
-            if 左.get(キー) != 右.get(キー):
+            if 左.get(キー) == 右.get(キー):
+                if 同一の項目を含む:
+                    yield "同一", キー, 左[キー], "", 右[キー]
+            else:
                 状態 = "変更" if キー in 左 and キー in 右 else "追加" if キー in 右 else "削除"
                 yield 状態, キー, 左.get(キー, ""), "", 右.get(キー, "")
         return

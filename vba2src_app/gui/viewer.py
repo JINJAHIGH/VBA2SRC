@@ -8,7 +8,7 @@ from tkinter import ttk
 from ..console import 表示値
 from .diagnostics import VBA取得状況を取得, 診断の詳細を取得
 from .results import 保存パスを取得
-from .style import 強調色, 本文色, 状態のスタイル, 罫線色
+from .style import テキスト欄, 状態のスタイル, 画面の配色
 
 
 def 明細文字列(データ):
@@ -59,7 +59,7 @@ class 一覧画面(ttk.Frame):
         詳細枠.grid(row=3, sticky="nsew")
         詳細枠.columnconfigure(0, weight=1)
         詳細枠.rowconfigure(0, weight=1)
-        自身.詳細 = tk.Text(
+        自身.詳細 = テキスト欄(
             詳細枠,
             wrap="none" if 等幅 else "word",
             height=4,
@@ -67,11 +67,6 @@ class 一覧画面(ttk.Frame):
             spacing1=2,
             spacing3=1,
             pady=9,
-            relief="flat",
-            background="white",
-            foreground=本文色,
-            highlightthickness=1,
-            highlightbackground=罫線色,
             font="TkFixedFont" if 等幅 else "TkDefaultFont",
             state="disabled",
         )
@@ -142,20 +137,18 @@ class 結果ビュー(ttk.Frame):
         自身.詳細一覧.pack(fill="both", expand=True)
 
         自身.診断枠 = ttk.Frame(自身.概要, style="Card.TFrame", padding=(9, 7))
-        自身.診断本文 = tk.Text(
+        自身.診断本文 = テキスト欄(
             自身.診断枠,
             height=8,
             wrap="word",
             state="disabled",
-            relief="flat",
             font="TkDefaultFont",
-            background="white",
-            foreground=本文色,
             padx=5,
             pady=3,
             spacing3=3,
         )
-        自身.診断本文.tag_configure("見出し", foreground=強調色)
+        自身.診断本文.bind("<<ThemeChanged>>", 自身.診断の配色を反映, add=True)
+        自身.診断の配色を反映()
         診断スクロール = ttk.Scrollbar(自身.診断枠, orient="vertical", command=自身.診断本文.yview)
         自身.診断本文.configure(yscrollcommand=診断スクロール.set)
         診断スクロール.pack(side="right", fill="y")
@@ -180,6 +173,23 @@ class 結果ビュー(ttk.Frame):
             自身.タブ.add(画面, text=名前)
             自身.画面一覧[名前] = 画面
         自身.タブ.enable_traversal()
+
+    def 診断の配色を反映(自身, イベント=None):
+        自身.診断本文.tag_configure("見出し", foreground=画面の配色(自身).強調)
+
+    def クリア(自身):
+        if 自身.結果 is None:
+            return
+        自身.結果 = None
+        自身.詳細一覧.delete(*自身.詳細一覧.get_children())
+        自身.診断枠.pack_forget()
+        自身.診断本文.configure(state="normal")
+        自身.診断本文.delete("1.0", "end")
+        自身.診断本文.configure(state="disabled")
+        for 部品 in 自身.指標.winfo_children():
+            部品.destroy()
+        for 画面 in 自身.画面一覧.values():
+            画面.行を設定((), "", None)
 
     def 結果を表示(自身, 結果):
         自身.結果 = 結果

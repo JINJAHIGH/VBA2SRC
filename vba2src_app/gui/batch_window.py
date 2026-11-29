@@ -4,6 +4,8 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, ttk
 
+from tkinterdnd2 import COPY, DND_FILES, REFUSE_DROP
+
 from ..batch import (
     HTMLを保存,
     パス一覧を読む,
@@ -11,13 +13,13 @@ from ..batch import (
     一括抽出,
     一致箇所を検索,
     作業フォルダを作成,
-    差分行,
+    対応拡張子,
     情報の種類,
     比較対象一覧,
 )
 from ..console import 表示値
-
-差分色 = {"追加": "#e7f5ed", "削除": "#fcebed", "変更": "#fff2d9"}
+from .diff_view import 差分ビュー
+from .style import テキスト欄, 画面の配色
 
 
 def 表を作成(親, 列一覧, 高さ):
@@ -38,8 +40,6 @@ def 表を作成(親, 列一覧, 高さ):
         バー = ttk.Scrollbar(枠, orient=方向, command=関数)
         バー.grid(row=行, column=列, sticky=吸着)
         表.configure(**{"yscrollcommand" if 行 == 0 else "xscrollcommand": バー.set})
-    for 状態, 色 in 差分色.items():
-        表.tag_configure(状態, background=色)
     return 枠, 表
 
 
@@ -57,13 +57,14 @@ class 一括画面:
         )
         自身.タブ = ttk.Notebook(自身.画面)
         自身.タブ.pack(fill="both", expand=True)
-        条件 = ttk.Frame(自身.タブ, padding=14)
-        自身.結果欄 = ttk.Frame(自身.タブ, padding=14)
+        条件 = ttk.Frame(自身.タブ, padding=12)
+        自身.結果欄 = ttk.Frame(自身.タブ, padding=12)
         自身.タブ.add(条件, text="条件")
         自身.タブ.add(自身.結果欄, text="結果", state="disabled")
+        自身.タブ.enable_traversal()
         自身.入力方式 = tk.StringVar(value="フォルダ指定" if 検索 else "フルパス指定")
         自身.入力フォルダ = tk.StringVar()
-        自身.出力先 = tk.StringVar()
+        自身.出力先 = tk.StringVar(value=アプリ.設定.保存先)
         自身.出力名 = tk.StringVar()
         自身.再帰 = tk.BooleanVar()
         自身.キーワード = tk.StringVar()
@@ -81,10 +82,26 @@ class 一括画面:
         自身.入力領域.pack(fill="x")
         自身.フォルダ欄 = ttk.Frame(自身.入力領域)
         自身.パス欄 = ttk.Frame(自身.入力領域)
-        ttk.Label(自身.パス欄, text="フルパスを1行に1件ずつ入力").pack(anchor="w")
-        自身.ファイル一覧 = tk.Text(自身.パス欄, height=4, wrap="none", padx=7, pady=5)
-        自身.ファイル一覧.pack(fill="x", pady=4)
-        ttk.Button(自身.パス欄, text="ファイルを追加", command=自身.ファイルを選ぶ).pack(anchor="e")
+        パス操作 = ttk.Frame(自身.パス欄)
+        パス操作.pack(fill="x", pady=(0, 4))
+        ttk.Button(パス操作, text="ファイルを追加", command=自身.ファイルを選ぶ).pack(side="right")
+        ttk.Label(パス操作, text="対象ファイル", style="Section.TLabel").pack(side="left")
+        枠 = ttk.Frame(自身.パス欄)
+        枠.pack(fill="x")
+        自身.ファイル一覧 = テキスト欄(枠, height=4, width=25, wrap="none", padx=8, pady=6)
+        スクロール = ttk.Scrollbar(枠, orient="vertical", command=自身.ファイル一覧.yview)
+        スクロール.pack(side="right", fill="y")
+        自身.ファイル一覧.configure(yscrollcommand=スクロール.set)
+        自身.ファイル一覧.pack(fill="x", expand=True)
+        案内 = "フルパスを1行に1件ずつ入力"
+        if アプリ.ドロップ有効:
+            案内 += "、またはOfficeファイルをドロップ"
+            自身.ファイル一覧.drop_target_register(DND_FILES)
+            自身.ファイル一覧.dnd_bind("<<Drop>>", 自身.ファイルをドロップ)
+        ttk.Label(自身.パス欄, text=案内, style="Muted.TLabel").pack(anchor="w", pady=(4, 0))
+        自身.ファイル一覧.bind("<<Modified>>", 自身.末尾に空行を確保)
+        自身.ファイル一覧.bind("<Return>", 自身.次の行に移る)
+        自身.ファイル一覧.bind("<<Paste>>", 自身.ペースト後の位置を予約)
         if 検索:
             自身.フォルダ入力(自身.フォルダ欄, "検索フォルダ", 自身.入力フォルダ)
             ttk.Checkbutton(自身.フォルダ欄, text="サブフォルダを含める", variable=自身.再帰).pack(anchor="w")
@@ -95,7 +112,7 @@ class 一括画面:
                 枠 = ttk.Frame(除外欄)
                 枠.pack(side="left", expand=True, fill="x", padx=(0, 8))
                 ttk.Label(枠, text=名前 + "（1行に1件）").pack(anchor="w")
-                入力 = tk.Text(枠, height=2, width=18, padx=5, pady=4)
+                入力 = テキスト欄(枠, height=2, width=18, padx=5, pady=4)
                 入力.pack(fill="x")
                 自身.除外.append(入力)
         自身.入力を切替()
@@ -137,9 +154,12 @@ class 一括画面:
         )
         実行.pack(anchor="e")
         アプリ.操作部品.append(実行)
-        ttk.Label(自身.結果欄, textvariable=自身.案内, wraplength=750, style="Muted.TLabel").pack(
-            anchor="w", pady=(0, 6)
-        )
+        結果操作 = ttk.Frame(自身.結果欄)
+        結果操作.pack(fill="x", pady=(0, 8))
+        ttk.Button(
+            結果操作, text="出力フォルダを開く", command=lambda: アプリ.フォルダを表示(自身.ルート)
+        ).pack(side="right", padx=(10, 0))
+        ttk.Label(結果操作, textvariable=自身.案内, style="Muted.TLabel").pack(side="left")
         自身.結果画面を作成()
 
     def フォルダ入力(自身, 親, 名前, 変数):
@@ -150,7 +170,7 @@ class 一括画面:
         ttk.Button(行, text="参照", command=lambda: 自身.フォルダを選ぶ(変数)).pack(side="right")
 
     def フォルダを選ぶ(自身, 変数):
-        パス = filedialog.askdirectory(parent=自身.画面)
+        パス = filedialog.askdirectory(parent=自身.画面, initialdir=変数.get() or None)
         if パス:
             変数.set(パス)
 
@@ -159,10 +179,51 @@ class 一括画面:
 
         パス一覧 = filedialog.askopenfilenames(parent=自身.画面, filetypes=対応形式)
         if パス一覧:
-            既存 = 自身.ファイル一覧.get("1.0", "end-1c")
-            自身.ファイル一覧.insert(
-                "end", ("\n" if 既存 and not 既存.endswith("\n") else "") + "\n".join(パス一覧)
-            )
+            自身.パスを追加(パス一覧)
+
+    def ファイルをドロップ(自身, イベント):
+        if 自身.アプリ.処理中:
+            return REFUSE_DROP
+        try:
+            パス一覧 = tuple(map(Path, 自身.画面.tk.splitlist(イベント.data)))
+            if not パス一覧 or not all(
+                パス.suffix.lower() in 対応拡張子 and パス.is_file() for パス in パス一覧
+            ):
+                raise ValueError
+        except (OSError, ValueError, tk.TclError):
+            自身.アプリ.状態を表示("対応するOfficeファイルをドロップしてください。", 状態="失敗")
+            return REFUSE_DROP
+        自身.パスを追加(map(str, パス一覧))
+        return COPY
+
+    def パスを追加(自身, パス一覧):
+        欄 = 自身.ファイル一覧
+        自身.末尾に空行を確保()
+        欄.insert("end-1c", "\n".join(パス一覧) + "\n")
+        欄.mark_set("insert", "end-1c")
+        欄.see("insert")
+        欄.focus_set()
+
+    def 末尾に空行を確保(自身, イベント=None):
+        欄 = 自身.ファイル一覧
+        if 欄.get("end-2c", "end-1c") not in ("", "\n"):
+            # 入力中のカーソル位置を維持したまま、次の行を用意する。
+            位置 = 欄.index("insert")
+            欄.insert("end-1c", "\n")
+            欄.mark_set("insert", 位置)
+        if 欄.edit_modified():
+            欄.edit_modified(False)
+
+    def 次の行に移る(自身, イベント):
+        欄 = 自身.ファイル一覧
+        自身.末尾に空行を確保()
+        if not 欄.tag_ranges("sel") and 欄.compare("insert", "==", "end-2c"):
+            欄.mark_set("insert", "end-1c")
+            欄.see("insert")
+            return "break"
+
+    def ペースト後の位置を予約(自身, イベント):
+        自身.ファイル一覧.after_idle(自身.次の行に移る, イベント)
 
     def 入力を切替(自身, イベント=None):
         for 枠 in (自身.フォルダ欄, 自身.パス欄):
@@ -171,6 +232,8 @@ class 一括画面:
         選択.pack(fill="x", pady=(0, 8))
 
     def 開始(自身):
+        if 自身.アプリ.処理中:
+            return
         出力先 = 自身.出力先.get().strip().strip('"')
         キーワード = 自身.キーワード.get()
         if not 出力先 or (自身.検索 and not キーワード.strip()):
@@ -208,23 +271,24 @@ class 一括画面:
         自身.アプリ.処理を開始("対象ファイルを確認しています…", 処理, 自身.完了)
 
     def 結果画面を作成(自身):
-        タブ = ttk.Notebook(自身.結果欄)
+        タブ = 自身.結果タブ = ttk.Notebook(自身.結果欄)
         タブ.pack(fill="both", expand=True)
         内容 = ttk.Frame(タブ, padding=8)
         タブ.add(内容, text="一致箇所" if 自身.検索 else "差分")
         枠, 自身.処理一覧 = 表を作成(タブ, [("ファイル", 260), ("状態", 90), ("理由", 240)], 8)
         タブ.add(枠, text="ファイル別の処理結果")
+        タブ.enable_traversal()
         if 自身.検索:
             枠, 自身.一致表 = 表を作成(
                 内容, [("ファイル", 170), ("種類", 110), ("場所", 200), ("抜粋", 240)], 6
             )
             枠.pack(fill="both", expand=True)
             自身.一致表.bind("<<TreeviewSelect>>", 自身.一致詳細を表示)
-            自身.詳細 = tk.Text(内容, height=5, wrap="word", state="disabled", padx=8, pady=6)
+            自身.詳細 = テキスト欄(内容, height=5, width=25, wrap="word", state="disabled", padx=8, pady=6)
             自身.詳細.pack(fill="x", pady=(5, 0))
             return
         選択欄 = ttk.Frame(内容)
-        選択欄.pack(fill="x", pady=(0, 5))
+        選択欄.pack(fill="x", pady=(0, 10))
         自身.比較欄 = []
         for 名前 in ("基準", "比較対象"):
             ttk.Label(選択欄, text=名前).pack(side="left", padx=(0, 5))
@@ -235,34 +299,30 @@ class 一括画面:
         保存 = ttk.Button(選択欄, text="HTML出力", style="Accent.TButton", command=自身.HTML設定を開く)
         保存.pack(side="right")
         自身.アプリ.操作部品.append(保存)
-        枠, 自身.差分一覧 = 表を作成(内容, [("成果物", 360), ("状態", 90)], 3)
-        枠.pack(fill="x")
+        左右 = ttk.Panedwindow(内容, orient="horizontal")
+        左右.pack(fill="both", expand=True)
+        サイドバー = ttk.Frame(左右, padding=(0, 0, 4, 0), width=265)
+        左右.add(サイドバー, weight=0)
+        自身.差分 = 差分ビュー(左右)
+        左右.add(自身.差分, weight=1)
+        自身.全件表示 = tk.BooleanVar()
+        ttk.Checkbutton(
+            サイドバー, text="すべてのファイルを表示", variable=自身.全件表示, command=自身.一覧を表示
+        ).pack(anchor="w", pady=(0, 4))
+        枠, 自身.差分一覧 = 表を作成(サイドバー, [("成果物", 205), ("差分", 50)], 8)
+        枠.pack(fill="both", expand=True)
+        自身.差分一覧.column(0, stretch=True, minwidth=125)
+        自身.差分一覧.column(1, stretch=False)
         自身.差分一覧.bind("<<TreeviewSelect>>", 自身.差分を表示)
-        枠, 自身.差分表 = 表を作成(
-            内容, [("状態", 55), ("項目・行", 95), ("基準", 250), ("行", 45), ("比較対象", 250)], 5
-        )
-        枠.pack(fill="both", expand=True, pady=(5, 0))
+        自身.差分一覧.bind("<<ThemeChanged>>", 自身.一覧の配色を反映)
+        自身.比較ファイル = {}
+        自身.表示中のパス = None
+        自身.一覧の配色を反映()
 
-        左右枠 = ttk.Frame(内容)
-        左右枠.pack(fill="x", pady=(6, 0))
-        自身.左右詳細 = []
-        for 列, 名前 in enumerate(("基準の値・コード", "比較対象の値・コード")):
-            左右枠.columnconfigure(列, weight=1, uniform="差分")
-            ttk.Label(左右枠, text=名前).grid(row=0, column=列, sticky="w", padx=3)
-            詳細 = tk.Text(左右枠, width=20, height=3, wrap="word", font="TkFixedFont", state="disabled")
-            詳細.grid(row=1, column=列, sticky="ew", padx=3)
-            自身.左右詳細.append(詳細)
-        自身.差分表.bind("<<TreeviewSelect>>", 自身.比較行を表示)
-
-    def 比較行を表示(自身, イベント=None):
-        選択 = 自身.差分表.selection()
-        行 = 自身.行一覧[int(選択[0])] if 選択 else None
-        for 詳細, 列 in zip(自身.左右詳細, (2, 4), strict=True):
-            詳細.configure(state="normal")
-            詳細.delete("1.0", "end")
-            if 行:
-                詳細.insert("end", 行[列])
-            詳細.configure(state="disabled")
+    def 一覧の配色を反映(自身, イベント=None):
+        色 = 画面の配色(自身.差分一覧)
+        for 状態, 文字色 in (("追加", 色.成功), ("削除", 色.エラー), ("変更", 色.強調)):
+            自身.差分一覧.tag_configure(状態, foreground=文字色)
 
     def 完了(自身, 応答):
         自身.ルート, 自身.結果, 自身.一致 = 応答
@@ -271,8 +331,9 @@ class 一括画面:
             自身.処理一覧.insert("", "end", values=(str(項目.パス), 項目.状態, 項目.診断))
         自身.タブ.tab(自身.結果欄, state="normal")
         自身.タブ.select(自身.結果欄)
+        自身.結果タブ.select(0)
         if 自身.検索:
-            自身.案内.set(f"{len(自身.一致)} 件一致  ・  {自身.ルート}")
+            自身.案内.set(f"{len(自身.一致)} 件一致")
             自身.一致表.delete(*自身.一致表.get_children())
             for 番号, (パス, 種類, 場所, 値) in enumerate(自身.一致):
                 自身.一致表.insert(
@@ -301,32 +362,62 @@ class 一括画面:
             自身.詳細を設定("\n".join(自身.一致[int(選択[0])]))
 
     def 比較を表示(自身, イベント=None):
-        基準, 対象 = (自身.結果[欄.current()] for 欄 in 自身.比較欄)
-        自身.差分一覧.delete(*自身.差分一覧.get_children())
-        自身.差分表.delete(*自身.差分表.get_children())
-        自身.行一覧 = []
-        自身.比較行を表示()
-        if "失敗" in (基準.状態, 対象.状態):
-            自身.案内.set("比較できません。「ファイル別の処理結果」で理由を確認してください。")
+        if not 自身.結果:
             return
-        自身.対象差分 = 比較対象一覧(基準.比較内容, 対象.比較内容)
-        自身.案内.set(f"差分のある成果物 {len(自身.対象差分)} 件  ・  {自身.ルート}")
-        for 番号, (パス, 状態) in enumerate(自身.対象差分):
-            自身.差分一覧.insert("", "end", iid=str(番号), values=(パス.as_posix(), 状態), tags=(状態,))
+        基準, 対象 = (自身.結果[欄.current()] for 欄 in 自身.比較欄)
+        自身.表示中のパス = None
+        if "失敗" in (基準.状態, 対象.状態):
+            自身.比較ファイル = {}
+            自身.案内.set("比較できません")
+            自身.一覧を表示()
+            return
+        自身.比較ファイル = {
+            パス.as_posix(): (パス, 状態)
+            for パス, 状態 in 比較対象一覧(基準.比較内容, 対象.比較内容, 同一を含む=True)
+        }
+        変更数 = sum(状態 != "同一" for _, 状態 in 自身.比較ファイル.values())
+        自身.案内.set(f"差分のある成果物 {変更数}件 / 全{len(自身.比較ファイル)}件")
+        自身.一覧を表示()
 
-    def 差分を表示(自身, イベント):
+    def 一覧を表示(自身):
+        選択 = 自身.差分一覧.selection()
+        自身.差分一覧.delete(*自身.差分一覧.get_children())
+        全件 = 自身.全件表示.get()
+        for 名前, (パス, 状態) in 自身.比較ファイル.items():
+            if 全件 or 状態 != "同一":
+                表示名 = パス.name if パス.parent == Path(".") else f"{パス.name}  /  {パス.parent.as_posix()}"
+                自身.差分一覧.insert("", "end", iid=名前, values=(表示名, 状態), tags=(状態,))
+        一覧 = 自身.差分一覧.get_children()
+        if 一覧:
+            初期選択 = 選択[0] if 選択 and 自身.差分一覧.exists(選択[0]) else 一覧[0]
+            自身.差分一覧.selection_set(初期選択)
+            自身.差分一覧.focus(初期選択)
+            自身.差分一覧.see(初期選択)
+            自身.差分を表示()
+        else:
+            自身.表示中のパス = None
+            if 自身.案内.get() == "比較できません":
+                案内 = "「ファイル別の処理結果」で理由を確認してください。"
+            elif 自身.比較ファイル:
+                案内 = "差分のある成果物はありません。"
+            else:
+                案内 = "比較できる成果物はありません。"
+            自身.差分.案内を表示(案内)
+
+    def 差分を表示(自身, イベント=None):
         選択 = 自身.差分一覧.selection()
         if not 選択:
             return
-        パス = 自身.対象差分[int(選択[0])][0]
+        パス, 状態 = 自身.比較ファイル[選択[0]]
+        if パス == 自身.表示中のパス:
+            return
         基準, 対象 = (自身.結果[欄.current()].比較内容 for 欄 in 自身.比較欄)
-        自身.差分表.delete(*自身.差分表.get_children())
-        自身.行一覧 = list(差分行(基準.get(パス), 対象.get(パス)))
-        自身.比較行を表示()
-        for 番号, 行 in enumerate(自身.行一覧):
-            自身.差分表.insert("", "end", iid=str(番号), values=tuple(表示値(値) for 値 in 行), tags=(行[0],))
+        自身.差分.表示(パス, 基準.get(パス), 対象.get(パス), 状態)
+        自身.表示中のパス = パス
 
     def HTML設定を開く(自身):
+        if 自身.アプリ.処理中:
+            return
         基準番号, 対象番号 = (欄.current() for 欄 in 自身.比較欄)
         基準 = 自身.結果[基準番号]
         画面 = tk.Toplevel(自身.画面)

@@ -17,7 +17,7 @@ from .batch_window import 一括画面
 from .help_dialog import 使い方画面
 from .results import 結果を読む
 from .settings_dialog import 設定画面
-from .style import フォントを適用, フォント一覧を取得, 外観を設定, 強調色, 状態のスタイル
+from .style import フォントを適用, フォント一覧を取得, 外観を設定, 状態のスタイル, 画面の配色
 from .viewer import 結果ビュー
 
 対応形式 = (
@@ -54,59 +54,55 @@ class メイン画面:
         自身.操作部品 = []
 
         ウィンドウ.title("VBA2SRC")
-        ウィンドウ.geometry("1140x840")
+        幅 = min(1140, ウィンドウ.winfo_screenwidth() - 36)
+        高さ = min(800, ウィンドウ.winfo_screenheight() - 70)
+        ウィンドウ.geometry(f"{幅}x{高さ}")
         ウィンドウ.protocol("WM_DELETE_WINDOW", 自身.閉じる)
-        自身.テーマ画像 = 外観を設定(ウィンドウ)
+        自身.テーマ画像 = {}
+        外観を設定(ウィンドウ, 自身.設定.外観, 自身.テーマ画像)
         自身.フォント一覧 = フォント一覧を取得(ウィンドウ)
         自身.画面標準字体 = font.nametofont("TkDefaultFont").actual("family")
         自身.フォントを反映()
 
-        本体 = ttk.Frame(ウィンドウ, style="Workspace.TFrame", padding=22)
+        本体 = ttk.Frame(ウィンドウ, style="Workspace.TFrame", padding=(20, 12))
         本体.pack(fill="both", expand=True)
-        本体.columnconfigure(1, weight=1)
+        本体.columnconfigure(0, weight=1)
         本体.rowconfigure(1, weight=1)
 
         ヘッダー = ttk.Frame(本体, style="Workspace.TFrame")
-        ヘッダー.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 18))
+        ヘッダー.grid(row=0, column=0, sticky="ew", pady=(0, 8))
         ttk.Label(ヘッダー, text="VBA2SRC", style="Brand.TLabel").pack(side="left")
         ttk.Button(ヘッダー, text="使い方", command=自身.ヘルプを開く).pack(side="right")
         設定ボタン = ttk.Button(ヘッダー, text="設定", command=自身.設定を開く)
         設定ボタン.pack(side="right", padx=(0, 8))
         自身.操作部品.append(設定ボタン)
 
-        ナビ = ttk.Frame(本体, style="Card.TFrame", padding=(12, 16))
-        ナビ.grid(row=1, column=0, sticky="ns", padx=(0, 16))
-        自身.ナビボタン = {}
-        自身.パネル = ttk.Frame(本体, style="Workspace.TFrame")
-        自身.パネル.grid(row=1, column=1, sticky="nsew")
-        自身.画面一覧 = {}
-        for 名前, 構築 in (
-            ("VBAを抽出", 自身.入力画面を作成),
-            ("抽出結果を確認", 自身.結果画面を作成),
-            ("比較", lambda: 一括画面(自身, False).画面),
-            ("検索", lambda: 一括画面(自身, True).画面),
-        ):
-            ボタン = ttk.Button(
-                ナビ, text=名前, width=15, command=lambda 画面名=名前: 自身.画面を切替(画面名)
-            )
-            ボタン.pack(fill="x", pady=(0, 8))
-            自身.ナビボタン[名前] = ボタン
-            自身.操作部品.append(ボタン)
-            自身.画面一覧[名前] = 構築()
+        自身.パネル = ttk.Notebook(本体, style="Workspace.TNotebook")
+        自身.パネル.grid(row=1, column=0, sticky="nsew")
+        自身.画面一覧 = {"VBAを抽出": 自身.入力画面を作成(), "抽出結果を確認": 自身.結果画面を作成()}
+        自身.一括画面一覧 = {名前: 一括画面(自身, 検索) for 名前, 検索 in (("比較", False), ("検索", True))}
+        自身.画面一覧.update({名前: 一括.画面 for 名前, 一括 in 自身.一括画面一覧.items()})
+        for 名前, 画面 in 自身.画面一覧.items():
+            自身.パネル.add(画面, text=名前)
+        自身.パネル.enable_traversal()
 
         フッター = ttk.Frame(本体, style="Workspace.TFrame")
-        フッター.grid(row=2, columnspan=2, sticky="ew", pady=(14, 0))
+        フッター.grid(row=2, column=0, sticky="ew", pady=(8, 0))
         自身.状態ラベル = ttk.Label(
-            フッター, textvariable=自身.状態, style="WorkspaceMuted.TLabel", wraplength=790
+            フッター, textvariable=自身.状態, style="WorkspaceMuted.TLabel", wraplength=690
         )
         自身.状態ラベル.pack(side="left", fill="x", expand=True)
         自身.進捗 = ttk.Progressbar(フッター, mode="indeterminate", length=105)
         自身.画面を切替("VBAを抽出")
 
-    def 見出しを作成(自身, 見出し, 説明):
+    def 見出しを作成(自身, 見出し, 説明, *, beta=False):
         画面 = ttk.Frame(自身.パネル, style="Workspace.TFrame")
-        ttk.Label(画面, text=見出し, style="Heading.TLabel").pack(anchor="w")
-        ttk.Label(画面, text=説明, style="WorkspaceMuted.TLabel").pack(anchor="w", pady=(4, 16))
+        タイトル行 = ttk.Frame(画面, style="Workspace.TFrame")
+        タイトル行.pack(fill="x")
+        ttk.Label(タイトル行, text=見出し, style="Heading.TLabel").pack(side="left")
+        if beta:
+            ttk.Label(タイトル行, text="beta", style="Beta.TLabel").pack(side="left", padx=(9, 0))
+        ttk.Label(画面, text=説明, style="WorkspaceMuted.TLabel").pack(anchor="w", pady=(2, 12))
         return 画面
 
     def パス欄を作成(自身, 親, 変数, 選択処理, *, 入力スタイル="TEntry"):
@@ -122,7 +118,7 @@ class メイン画面:
 
     def 入力画面を作成(自身):
         画面 = 自身.見出しを作成("VBAを抽出", "Excel・Word・Access から、VBAソースと設定を保存します。")
-        入力カード = ttk.Frame(画面, style="Card.TFrame", padding=18)
+        入力カード = ttk.Frame(画面, style="Card.TFrame", padding=14)
         入力カード.pack(fill="x", pady=(0, 12))
         対象枠 = ttk.Frame(入力カード, style="Drop.TFrame", padding=(12, 10))
         対象枠.pack(fill="x")
@@ -135,12 +131,20 @@ class メイン画面:
         )
         ttk.Label(対象枠, text=案内, style="DropHint.TLabel").pack(anchor="w")
         if 自身.ドロップ有効:
-            アイコン = tk.Canvas(自身.対象欄, width=23, height=22, background="white", highlightthickness=0)
-            アイコン.create_line(11.5, 2, 11.5, 13, fill=強調色, width=2, capstyle="round")
-            アイコン.create_line(7.5, 9, 11.5, 13, 15.5, 9, fill=強調色, width=2, joinstyle="round")
+            アイコン = tk.Canvas(自身.対象欄, width=23, height=22, highlightthickness=0)
+            アイコン.create_line(11.5, 2, 11.5, 13, width=2, capstyle="round")
+            アイコン.create_line(7.5, 9, 11.5, 13, 15.5, 9, width=2, joinstyle="round")
             アイコン.create_line(
-                3.5, 14, 3.5, 19, 19.5, 19, 19.5, 14, fill=強調色, width=2, joinstyle="round"
+                3.5, 14, 3.5, 19, 19.5, 19, 19.5, 14, width=2, joinstyle="round"
             )
+
+            def 配色を反映(イベント=None):
+                色 = 画面の配色(アイコン)
+                アイコン.configure(background=色.パネル)
+                アイコン.itemconfigure("all", fill=色.強調)
+
+            アイコン.bind("<<ThemeChanged>>", 配色を反映)
+            配色を反映()
             アイコン.place(relx=1, x=-10, rely=0.5, anchor="e")
             アイコン.bind("<Button-1>", lambda イベント: 自身.対象欄.focus_set())
             for 部品 in (対象枠, 自身.対象欄, アイコン):
@@ -155,7 +159,7 @@ class メイン画面:
             style="Muted.TLabel",
         ).pack(anchor="w")
 
-        設定カード = ttk.Frame(画面, style="Card.TFrame", padding=18)
+        設定カード = ttk.Frame(画面, style="Card.TFrame", padding=14)
         設定カード.pack(fill="x")
         ttk.Label(設定カード, text="出力オプション", style="Section.TLabel").pack(anchor="w", pady=(0, 8))
         for 文言, 変数 in (
@@ -169,14 +173,14 @@ class メイン画面:
         実行ボタン = ttk.Button(
             画面, text="出力を実行", style="Accent.TButton", width=17, command=自身.抽出を開始
         )
-        実行ボタン.pack(anchor="e", pady=(16, 0))
+        実行ボタン.pack(anchor="e", pady=(12, 0))
         自身.操作部品.append(実行ボタン)
         自身.対象欄.bind("<Return>", lambda イベント: 自身.抽出を開始())
         return 画面
 
     def 結果画面を作成(自身):
         画面 = 自身.見出しを作成(
-            "抽出結果を確認", "抽出済みフォルダを開き、コードやVBAプロジェクトの設定を確認します。"
+            "抽出結果を確認", "抽出済みフォルダを開き、コードやVBAプロジェクトの設定を確認します。", beta=True
         )
         パスカード = ttk.Frame(画面, style="Card.TFrame", padding=(14, 10))
         パスカード.pack(fill="x", pady=(0, 12))
@@ -193,15 +197,16 @@ class メイン画面:
         開く.pack(side="right", padx=(8, 0))
         自身.フォルダボタン = ttk.Button(
             操作欄,
-            text="フォルダを表示",
-            command=自身.フォルダを表示,
-            style="Important.TButton",
+            text="出力フォルダを開く",
+            command=lambda: 自身.フォルダを表示(自身.ビュー.結果.フォルダ),
             state="disabled",
         )
-        自身.フォルダボタン.pack(side="right", padx=(12, 0))
-        自身.操作部品.append(開く)
+        自身.フォルダボタン.pack(side="right", padx=(8, 0))
+        クリア = ttk.Button(操作欄, text="クリア", command=自身.結果をクリア)
+        クリア.pack(side="right", padx=(8, 0))
+        自身.操作部品.extend((開く, クリア))
         自身.結果待ち = ttk.Frame(画面, style="Card.TFrame", padding=22)
-        自身.結果待ち.pack(fill="both", expand=True)
+        自身.結果待ち.pack(fill="x")
         ttk.Label(自身.結果待ち, text="表示する結果を選択", style="Section.TLabel").pack(anchor="w")
         ttk.Label(
             自身.結果待ち,
@@ -212,13 +217,7 @@ class メイン画面:
         return 画面
 
     def 画面を切替(自身, 名前):
-        for 画面名, 画面 in 自身.画面一覧.items():
-            ボタン = 自身.ナビボタン[画面名]
-            ボタン.configure(style="Selected.TButton" if 名前 == 画面名 else "TButton")
-            if 名前 == 画面名:
-                画面.pack(fill="both", expand=True)
-            else:
-                画面.pack_forget()
+        自身.パネル.select(自身.画面一覧[名前])
 
     def 対象を選択(自身):
         全形式 = " ".join(拡張子 for 種類, 拡張子 in 対応形式)
@@ -319,12 +318,19 @@ class メイン画面:
         自身.処理を開始("結果フォルダを読み込んでいます…", lambda: 結果を読む(パス), 自身.読込を完了)
 
     def 結果表示をクリア(自身):
-        自身.ビュー.結果 = None
+        自身.ビュー.クリア()
         自身.ビュー.pack_forget()
-        自身.結果待ち.pack(fill="both", expand=True)
+        自身.結果待ち.pack(fill="x")
         自身.フォルダボタン.state(["disabled"])
         自身.プロジェクト欄.set("")
         自身.プロジェクト欄.configure(values=(), state="disabled")
+
+    def 結果をクリア(自身):
+        if 自身.処理中:
+            return
+        自身.結果表示をクリア()
+        自身.結果パス.set("")
+        自身.状態を表示("表示をクリアしました。")
 
     def 読込を完了(自身, 結果):
         自身.結果を表示(結果)
@@ -352,8 +358,7 @@ class メイン画面:
         if 番号 >= 0:
             自身.ビュー.プロジェクトを表示(番号)
 
-    def フォルダを表示(自身):
-        フォルダ = 自身.ビュー.結果.フォルダ
+    def フォルダを表示(自身, フォルダ):
         try:
             if os.name == "nt":
                 os.startfile(フォルダ)
@@ -426,17 +431,20 @@ class メイン画面:
         自身.設定ウィンドウ = 設定画面(自身.ウィンドウ, 自身.設定, 自身.フォント一覧, 自身.設定を反映)
 
     def 設定を反映(自身, 設定):
-        if パス入力値(自身.保存先) == 自身.設定.保存先:
-            自身.保存先.set(設定.保存先)
+        for 保存先 in (自身.保存先, *(一括.出力先 for 一括 in 自身.一括画面一覧.values())):
+            if パス入力値(保存先) == 自身.設定.保存先:
+                保存先.set(設定.保存先)
+        if 設定.外観 != 自身.設定.外観:
+            外観を設定(自身.ウィンドウ, 設定.外観, 自身.テーマ画像)
         自身.設定 = 設定
         自身.フォントを反映()
         自身.状態を表示("設定を保存しました。")
 
     def フォントを反映(自身):
         フォントを適用(自身.ウィンドウ, 自身.設定, 自身.フォント一覧, 自身.画面標準字体)
-        最小幅 = max(1000, 1000 + (自身.設定.画面サイズ - 10) * 76)
+        最小幅 = 860 + max(0, 自身.設定.画面サイズ - 10) * 54
         幅 = min(最小幅, 自身.ウィンドウ.winfo_screenwidth() - 28)
-        高さ = min(740, 自身.ウィンドウ.winfo_screenheight() - 56)
+        高さ = min(640 + max(0, 自身.設定.画面サイズ - 10) * 18, 自身.ウィンドウ.winfo_screenheight() - 56)
         自身.ウィンドウ.minsize(幅, 高さ)
 
     def ヘルプを開く(自身):

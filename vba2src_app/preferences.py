@@ -17,6 +17,7 @@ class GUI設定:
     コードフォント: str = ""
     コードサイズ: int = 10
     VBA候補: list[str] | None = None
+    外観: str = "light"
 
 
 def 設定を読む():
@@ -35,6 +36,8 @@ def 設定を読む():
         既定値["画面サイズ"] = 10
     if not 8 <= 既定値["コードサイズ"] <= 24:
         既定値["コードサイズ"] = 10
+    if 既定値["外観"] not in ("light", "dark"):
+        既定値["外観"] = "light"
     候補 = 値.get("VBA候補")
     if isinstance(候補, list) and all(isinstance(項目, str) for 項目 in 候補):
         既定値["VBA候補"] = 候補
