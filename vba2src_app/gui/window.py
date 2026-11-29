@@ -17,7 +17,7 @@ from .batch_window import 一括画面
 from .help_dialog import 使い方画面
 from .results import 結果を読む, 閲覧結果を作成
 from .settings_dialog import 設定画面
-from .style import フォントを適用, フォント一覧を取得, 外観を設定, 状態のスタイル, 画面の配色
+from .style import フォントを適用, フォント一覧を取得, 外観を設定, 状態のスタイル
 from .viewer import 結果ビュー
 
 対応形式 = (
@@ -80,7 +80,7 @@ class メイン画面:
 
         自身.パネル = ttk.Notebook(本体, style="Workspace.TNotebook")
         自身.パネル.grid(row=1, column=0, sticky="nsew")
-        自身.画面一覧 = {"VBAを抽出": 自身.入力画面を作成(), "抽出結果を確認": 自身.結果画面を作成()}
+        自身.画面一覧 = {"VBAを抽出": 自身.抽出画面を作成()}
         自身.一括画面一覧 = {名前: 一括画面(自身, 検索) for 名前, 検索 in (("比較", False), ("検索", True))}
         自身.画面一覧.update({名前: 一括.画面 for 名前, 一括 in 自身.一括画面一覧.items()})
         for 名前, 画面 in 自身.画面一覧.items():
@@ -106,7 +106,7 @@ class メイン画面:
         ttk.Label(画面, text=説明, style="WorkspaceMuted.TLabel").pack(anchor="w", pady=(2, 12))
         return 画面
 
-    def パス欄を作成(自身, 親, 変数, 選択処理, *, 入力スタイル="TEntry"):
+    def パス欄を作成(自身, 親, 変数, 選択処理, *, 入力スタイル="TEntry", クリア=False):
         枠スタイル = "Drop.TFrame" if 入力スタイル == "Drop.TEntry" else "TFrame"
         枠 = ttk.Frame(親, style=枠スタイル)
         枠.pack(fill="x", pady=(5, 10))
@@ -115,16 +115,48 @@ class メイン画面:
         ボタン = ttk.Button(枠, text="参照", width=8, command=選択処理)
         ボタン.pack(side="right")
         自身.操作部品.extend((入力欄, ボタン))
+        if クリア:
+            クリアボタン = ttk.Button(枠, text="クリア", command=lambda: 変数.set(""))
+            クリアボタン.pack(side="right", padx=(0, 8))
+            自身.操作部品.append(クリアボタン)
         return 入力欄
 
-    def 入力画面を作成(自身):
+    def 読込ページを作成(自身, タブ, 変数, 参照, 読み込む, 案内):
+        画面 = ttk.Frame(タブ, padding=12)
+        ttk.Label(画面, text="結果フォルダ", style="Section.TLabel").pack(anchor="w")
+        入力欄 = 自身.パス欄を作成(画面, 変数, 参照, クリア=True)
+        入力欄.bind("<Return>", lambda イベント: 読み込む())
+        ttk.Label(画面, text=案内, style="Muted.TLabel").pack(anchor="w")
+        開く = ttk.Button(画面, text="読み込む", command=読み込む, style="Accent.TButton")
+        開く.pack(anchor="e", pady=(12, 0))
+        自身.操作部品.append(開く)
+        タブ.add(画面, text="読み込み")
+        return 画面
+
+    def 抽出画面を作成(自身):
         画面 = 自身.見出しを作成("VBAを抽出", "Excel・Word・Access からVBAソースと設定を抽出します。")
+        自身.抽出タブ = ttk.Notebook(画面)
+        自身.抽出タブ.pack(fill="both", expand=True)
+        自身.抽出タブ.add(自身.入力画面を作成(自身.抽出タブ), text="条件")
+        自身.抽出結果欄 = 自身.結果画面を作成(自身.抽出タブ)
+        自身.抽出タブ.add(自身.抽出結果欄, text="結果")
+        自身.読込ページを作成(
+            自身.抽出タブ, 自身.結果パス, 自身.結果を選択, 自身.結果を開く,
+            "保存済みの「入力情報.json」を含む抽出結果フォルダを指定してください。",
+        )
+        自身.抽出タブ.enable_traversal()
+        return 画面
+
+    def 入力画面を作成(自身, 親):
+        画面 = ttk.Frame(親, padding=12)
         入力カード = ttk.Frame(画面, style="Card.TFrame", padding=14)
         入力カード.pack(fill="x", pady=(0, 12))
         対象枠 = ttk.Frame(入力カード, style="Drop.TFrame", padding=(12, 10))
         対象枠.pack(fill="x")
         ttk.Label(対象枠, text="対象ファイル", style="DropTitle.TLabel").pack(anchor="w")
-        自身.対象欄 = 自身.パス欄を作成(対象枠, 自身.対象, 自身.対象を選択, 入力スタイル="Drop.TEntry")
+        自身.対象欄 = 自身.パス欄を作成(
+            対象枠, 自身.対象, 自身.対象を選択, 入力スタイル="Drop.TEntry", クリア=True
+        )
         案内 = (
             "Officeファイルをここにドラッグ＆ドロップできます。"
             if 自身.ドロップ有効
@@ -132,29 +164,12 @@ class メイン画面:
         )
         ttk.Label(対象枠, text=案内, style="DropHint.TLabel").pack(anchor="w")
         if 自身.ドロップ有効:
-            アイコン = tk.Canvas(自身.対象欄, width=23, height=22, highlightthickness=0)
-            アイコン.create_line(11.5, 2, 11.5, 13, width=2, capstyle="round")
-            アイコン.create_line(7.5, 9, 11.5, 13, 15.5, 9, width=2, joinstyle="round")
-            アイコン.create_line(
-                3.5, 14, 3.5, 19, 19.5, 19, 19.5, 14, width=2, joinstyle="round"
-            )
-
-            def 配色を反映(イベント=None):
-                色 = 画面の配色(アイコン)
-                アイコン.configure(background=色.パネル)
-                アイコン.itemconfigure("all", fill=色.強調)
-
-            アイコン.bind("<<ThemeChanged>>", 配色を反映)
-            アイコン.bind("<Map>", 配色を反映)
-            配色を反映()
-            アイコン.place(relx=1, x=-10, rely=0.5, anchor="e")
-            アイコン.bind("<Button-1>", lambda イベント: 自身.対象欄.focus_set())
-            for 部品 in (対象枠, 自身.対象欄, アイコン):
+            for 部品 in (対象枠, 自身.対象欄):
                 部品.drop_target_register(DND_FILES)
                 部品.dnd_bind("<<Drop>>", 自身.対象をドロップ)
 
         閲覧切替 = ttk.Checkbutton(
-            入力カード, text="閲覧Only（保存せずに表示）", variable=自身.閲覧のみ,
+            入力カード, text="閲覧のみ", variable=自身.閲覧のみ,
             style="Switch.TCheckbutton", command=自身.抽出モードを切替,
         )
         閲覧切替.pack(anchor="w", pady=(10, 0))
@@ -197,23 +212,14 @@ class メイン画面:
             自身.抽出設定カード.pack(fill="x", before=自身.抽出ボタン)
             自身.抽出ボタン.configure(text="出力を実行")
 
-    def 結果画面を作成(自身):
-        画面 = 自身.見出しを作成(
-            "抽出結果を確認", "VBAソースやプロジェクトの設定を確認します。保存済みの結果も開けます。"
-        )
-        パスカード = ttk.Frame(画面, style="Card.TFrame", padding=(14, 10))
-        パスカード.pack(fill="x", pady=(0, 12))
-        ttk.Label(パスカード, text="結果フォルダ", style="Section.TLabel").pack(anchor="w")
-        入力欄 = 自身.パス欄を作成(パスカード, 自身.結果パス, 自身.結果を選択)
-        入力欄.bind("<Return>", lambda イベント: 自身.結果を開く())
-        操作欄 = ttk.Frame(パスカード)
+    def 結果画面を作成(自身, 親):
+        画面 = ttk.Frame(親, padding=12)
+        操作欄 = ttk.Frame(画面, padding=(0, 0, 0, 10))
         操作欄.pack(fill="x")
         ttk.Label(操作欄, text="プロジェクト", style="Muted.TLabel").pack(side="left", padx=(0, 8))
         自身.プロジェクト欄 = ttk.Combobox(操作欄, state="disabled", width=23)
         自身.プロジェクト欄.pack(side="left", fill="x", expand=True)
         自身.プロジェクト欄.bind("<<ComboboxSelected>>", 自身.プロジェクトを切替)
-        開く = ttk.Button(操作欄, text="読み込む", command=自身.結果を開く, style="Accent.TButton")
-        開く.pack(side="right", padx=(8, 0))
         自身.フォルダボタン = ttk.Button(
             操作欄,
             text="出力フォルダを開く",
@@ -223,13 +229,13 @@ class メイン画面:
         自身.フォルダボタン.pack(side="right", padx=(8, 0))
         クリア = ttk.Button(操作欄, text="クリア", command=自身.結果をクリア)
         クリア.pack(side="right", padx=(8, 0))
-        自身.操作部品.extend((開く, クリア))
+        自身.操作部品.append(クリア)
         自身.結果待ち = ttk.Frame(画面, style="Card.TFrame", padding=22)
         自身.結果待ち.pack(fill="x")
         ttk.Label(自身.結果待ち, text="表示する結果を選択", style="Section.TLabel").pack(anchor="w")
         ttk.Label(
             自身.結果待ち,
-            text="保存済みの「入力情報.json」を含むフォルダを選択してください。",
+            text="「条件」でVBAを抽出するか、「読み込み」で保存済みの結果を選択してください。",
             style="Muted.TLabel",
         ).pack(anchor="w", pady=(6, 0))
         自身.ビュー = 結果ビュー(画面)
@@ -279,11 +285,11 @@ class メイン画面:
 
     def 結果を選択(自身):
         パス = filedialog.askdirectory(
-            parent=自身.ウィンドウ, title="保存済みの結果フォルダを選択", initialdir=自身.設定.保存先 or None
+            parent=自身.ウィンドウ, title="保存済みの結果フォルダを選択",
+            initialdir=パス入力値(自身.結果パス) or 自身.設定.保存先 or None,
         )
         if パス:
             自身.結果パス.set(パス)
-            自身.結果を開く()
 
     def 状態を表示(自身, メッセージ, *, 状態=None):
         スタイル = 状態のスタイル.get(状態)
@@ -325,7 +331,7 @@ class メイン画面:
             if 実行.設定の注意:
                 案内 += f"  ・  {実行.設定の注意}"
             if 結果 and 結果.フォルダ is None:
-                案内 = "  ・  閲覧Only" + 案内
+                案内 = "  ・  閲覧のみ" + 案内
             自身.状態を表示(
                 f"抽出結果：{実行.結果.状態}  ・  {実行.経過秒:.2f} 秒{案内}",
                 状態="一部成功" if 実行.設定の注意 and 実行.終了コード == 0 else 実行.結果.状態,
@@ -338,7 +344,6 @@ class メイン画面:
         if not パス:
             自身.状態を表示("結果フォルダを指定してください。", 状態="失敗")
             return
-        自身.結果表示をクリア()
         自身.処理を開始("結果フォルダを読み込んでいます…", lambda: 結果を読む(パス), 自身.読込を完了)
 
     def 結果表示をクリア(自身):
@@ -375,7 +380,8 @@ class メイン画面:
         自身.フォルダボタン.state(["!disabled"] if 結果.フォルダ else ["disabled"])
         自身.結果待ち.pack_forget()
         自身.ビュー.pack(fill="both", expand=True)
-        自身.画面を切替("抽出結果を確認")
+        自身.画面を切替("VBAを抽出")
+        自身.抽出タブ.select(自身.抽出結果欄)
 
     def プロジェクトを切替(自身, イベント):
         番号 = 自身.プロジェクト欄.current()

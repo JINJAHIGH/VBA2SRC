@@ -100,8 +100,12 @@ def 出力内容を読む(フォルダ):
 
 
 def 出力ファイルを列挙(フォルダ):
+    フォルダ = フォルダ.resolve()
     for パス in sorted(フォルダ.rglob("*")):
-        if パス.is_file() and パス.suffix.lower() in {".bas", ".cls", ".vba", ".txt", ".json"}:
+        if (
+            パス.is_file() and パス.suffix.lower() in {".bas", ".cls", ".vba", ".txt", ".json"}
+            and パス.resolve().is_relative_to(フォルダ)
+        ):
             yield パス.relative_to(フォルダ), パス.read_text(encoding="utf-8-sig")
 
 

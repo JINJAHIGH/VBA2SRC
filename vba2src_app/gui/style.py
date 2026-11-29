@@ -182,7 +182,7 @@ def スタイルを作成(ウィンドウ, スタイル, 色, Azureテーマ):
     スタイル.configure("Drop.TFrame", background=色.ホバー)
     スタイル.configure("DropTitle.TLabel", background=色.ホバー)
     スタイル.configure("DropHint.TLabel", foreground=色.補足, background=色.ホバー)
-    スタイル.configure("Drop.TEntry", padding=(10, 7, 37, 7))
+    スタイル.configure("Drop.TEntry", padding=(10, 7))
     スタイル.configure("Metric.TLabel", foreground=色.強調)
     スタイル.configure("Beta.TLabel", foreground=色.強調, background=色.選択, padding=(7, 2))
     スタイル.configure("DiffHeader.TLabel", background=色.ホバー, padding=(8, 6))

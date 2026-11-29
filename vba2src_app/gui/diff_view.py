@@ -3,42 +3,11 @@
 from itertools import groupby
 from tkinter import font, ttk
 
-from ..batch import 差分行, 情報の種類
-from ..file_content import 表示内容を取得
 from .style import テキスト欄, 画面の配色
 
 
-def 表示行(左, 右, 状態):
-    JSON = isinstance(左, dict) or isinstance(右, dict)
-    行一覧 = 差分行(左, 右, 同一の項目を含む=状態 == "同一")
-    if JSON:
-        for 種類, 項目, 旧値, _, 新値 in 行一覧:
-            yield "項目", "", "", 項目
-            if 種類 == "同一":
-                for 行 in 旧値.split("\n"):
-                    yield 種類, "", "", 行
-            else:
-                for 差分, 値 in (("削除", 旧値), ("追加", 新値)):
-                    if 種類 in (差分, "変更"):
-                        for 行 in 値.split("\n"):
-                            yield 差分, "", "", 行
-        return
-    for 種類, グループ in groupby(行一覧, key=lambda 行: 行[0]):
-        if 種類 == "同一":
-            for _, 旧番号, 内容, 新番号, _ in グループ:
-                yield 種類, 旧番号, 新番号, 内容
-            continue
-        行グループ = list(グループ)
-        for _, 旧番号, 内容, _, _ in 行グループ:
-            if 旧番号:
-                yield "削除", 旧番号, "", 内容
-        for _, _, _, 新番号, 内容 in 行グループ:
-            if 新番号:
-                yield "追加", "", 新番号, 内容
-
-
 class 差分ビュー(ttk.Frame):
-    def __init__(自身, 親):
+    def __init__(自身, 親, コメントを開く):
         super().__init__(親, style="Card.TFrame", padding=1)
         自身.columnconfigure(1, weight=1)
         自身.rowconfigure(1, weight=1)
@@ -61,6 +30,8 @@ class 差分ビュー(ttk.Frame):
         自身.本文 = テキスト欄(自身, width=24, padx=7, **設定)
         自身.桁数 = 0
         自身.コード表示 = False
+        自身.行番号一覧 = []
+        自身.コメントを開く = コメントを開く
         自身.番号.grid(row=1, column=0, sticky="ns")
         自身.本文.grid(row=1, column=1, sticky="nsew")
         縦 = ttk.Scrollbar(自身, orient="vertical", command=自身.本文.yview)
@@ -74,9 +45,11 @@ class 差分ビュー(ttk.Frame):
 
         自身.本文.configure(yscrollcommand=縦位置を反映, xscrollcommand=横.set)
         自身.番号.bindtags((str(自身.番号),))
+        自身.番号.bind("<Double-Button-1>", 自身.行番号を選択)
         for 操作 in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
             自身.番号.bind(操作, 自身.ホイールを転送)
         自身.bind("<<ThemeChanged>>", 自身.配色を反映)
+        自身.bind("<Map>", 自身.配色を反映)
         自身.配色を反映()
         自身.書体を反映()
 
@@ -95,22 +68,21 @@ class 差分ビュー(ttk.Frame):
             欄.tag_configure("追加", background=色.追加背景)
             欄.tag_configure("削除", background=色.削除背景)
             欄.tag_raise("sel")
+        自身.番号.tag_configure("コメント付き", background=色.選択, foreground=色.強調, underline=True)
 
     def 案内を表示(自身, 案内):
         自身.名前.configure(text="差分")
         自身.集計を表示("")
         自身.内容を設定([("同一", "", "", 案内)])
 
-    def 表示(自身, パス, 左, 右, 状態):
-        種類一覧 = {情報の種類(パス, 内容) for 内容 in (左, 右) if 内容 is not None}
-        バイナリ = "バイナリファイル" in 種類一覧
-        左, 右 = 表示内容を取得(左, 右)
-        行一覧 = list(表示行(左, 右, 状態))
+    def 表示(自身, 項目, コメント):
+        行一覧 = list(項目.行を列挙())
+        状態 = 項目.状態
         追加数 = sum(種類 == "追加" for 種類, *_ in 行一覧)
         削除数 = sum(種類 == "削除" for 種類, *_ in 行一覧)
-        自身.名前.configure(text=パス.as_posix())
+        自身.名前.configure(text=項目.パス.as_posix())
         状態名 = "差分なし" if 状態 == "同一" else 状態
-        if バイナリ:
+        if 項目.種類 == "バイナリファイル":
             自身.集計を表示(f"バイナリ  ・  {状態名}")
         elif 状態 == "同一":
             自身.集計を表示(状態名)
@@ -118,8 +90,39 @@ class 差分ビュー(ttk.Frame):
             自身.集計を表示(状態, 追加数, 削除数)
         自身.内容を設定(
             行一覧 or [("同一", "", "", "内容は空です。")],
-            コード表示=bool(行一覧) and "VBAコード" in 種類一覧,
+            コード表示=bool(行一覧) and 項目.種類 == "VBAコード",
         )
+        自身.コメントを表示(コメント)
+
+    def 番号の位置を列挙(自身, 表示行番号, 旧番号, 新番号):
+        旧桁 = len(str(旧番号))
+        for 側, 値, 列 in (("old", 旧番号, 1), ("new", 新番号, 旧桁 + 2)):
+            if 値:
+                終端 = 列 + len(str(値))
+                yield 側, 値, f"{表示行番号}.{列}", f"{表示行番号}.{終端}"
+
+    def 行番号を選択(自身, イベント):
+        表示行番号 = int(自身.番号.index(f"@{イベント.x},{イベント.y}").split(".")[0])
+        if 表示行番号 > len(自身.行番号一覧):
+            return
+        旧番号, 新番号 = 自身.行番号一覧[表示行番号 - 1]
+        for 側, 値, 開始, 終端 in 自身.番号の位置を列挙(表示行番号, 旧番号, 新番号):
+            左端 = 自身.番号.bbox(開始)
+            右端 = 自身.番号.bbox(f"{終端} - 1 char")
+            if 左端 and 右端 and 左端[0] <= イベント.x < 右端[0] + 右端[2]:
+                if 左端[1] <= イベント.y < 左端[1] + 左端[3]:
+                    自身.コメントを開く(側, 値)
+                    return "break"
+
+    def コメントを表示(自身, コメント):
+        自身.番号.tag_remove("コメント付き", "1.0", "end")
+        if not コメント:
+            return
+        for 表示行番号, (旧, 新) in enumerate(自身.行番号一覧, 1):
+            for 側, 値, 開始, 終端 in 自身.番号の位置を列挙(表示行番号, 旧, 新):
+                if (側, 値) in コメント:
+                    自身.番号.tag_add("コメント付き", 開始, 終端)
+        自身.番号.tag_raise("コメント付き")
 
     def 集計を表示(自身, 状態, 追加数=None, 削除数=None):
         自身.件数.configure(text=状態)
@@ -151,6 +154,7 @@ class 差分ビュー(ttk.Frame):
         )
 
     def 内容を設定(自身, 行一覧, *, コード表示=False):
+        自身.行番号一覧 = [(旧, 新) for _, 旧, 新, _ in 行一覧]
         最大桁数 = max(len(str(番号)) for 行 in 行一覧 for 番号 in 行[1:3])
         自身.桁数 = max(3, 最大桁数) if 最大桁数 else 0
         自身.コード表示 = コード表示

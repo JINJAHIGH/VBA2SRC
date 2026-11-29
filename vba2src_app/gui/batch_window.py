@@ -8,20 +8,20 @@ from tkinter import filedialog, ttk
 from tkinterdnd2 import COPY, DND_FILES, REFUSE_DROP
 
 from ..batch import (
-    HTMLを保存,
     パス一覧を読む,
     フォルダを検索,
     一括抽出,
     一致箇所を検索,
     作業フォルダを作成,
     対応拡張子,
-    情報の種類,
-    比較に使う内容,
-    比較対象一覧,
 )
+from ..comparison_html import 現在の比較をHTML保存
+from ..comparison_store import コメントを更新, 比較記録を読む, 行参照
 from ..console import 表示値
+from ..diff_rows import 差分一覧を取得
 from ..file_compare import 比較を実行, 比較モード一覧
 from .diff_view import 差分ビュー
+from .line_comment import コメント画面
 from .style import テキスト欄, 画面の配色
 
 
@@ -65,6 +65,13 @@ class 一括画面:
         自身.結果欄 = ttk.Frame(自身.タブ, padding=12)
         自身.タブ.add(条件, text="条件")
         自身.タブ.add(自身.結果欄, text="結果", state="disabled")
+        if not 検索:
+            自身.記録 = None
+            自身.読込パス = tk.StringVar()
+            アプリ.読込ページを作成(
+                自身.タブ, 自身.読込パス, 自身.比較フォルダを参照, 自身.比較結果を開く,
+                "VBA2SRCが出力した比較結果フォルダを指定してください。",
+            )
         自身.タブ.enable_traversal()
         自身.入力方式 = tk.StringVar(value="フォルダ指定" if 検索 else "フルパス指定")
         自身.入力フォルダ = tk.StringVar()
@@ -94,7 +101,7 @@ class 一括画面:
             切替.pack(side="left", padx=(0, 16))
             切替.bind("<<ComboboxSelected>>", 自身.比較モードを反映)
             閲覧切替 = ttk.Checkbutton(
-                モード欄, text="閲覧Only（保存せずに表示）", style="Switch.TCheckbutton",
+                モード欄, text="閲覧のみ", style="Switch.TCheckbutton",
                 variable=自身.閲覧のみ, command=自身.比較モードを反映,
             )
             閲覧切替.pack(side="left")
@@ -119,6 +126,9 @@ class 一括画面:
         スクロール.pack(side="right", fill="y")
         自身.ファイル一覧.configure(yscrollcommand=スクロール.set)
         自身.ファイル一覧.pack(fill="x", expand=True)
+        クリア = ttk.Button(パス操作, text="クリア", command=lambda: 自身.ファイル一覧.delete("1.0", "end"))
+        クリア.pack(side="right", padx=(0, 8))
+        アプリ.操作部品.append(クリア)
         案内 = "フルパスを1行に1件ずつ入力"
         if アプリ.ドロップ有効:
             案内 += "、またはドロップ"
@@ -131,7 +141,7 @@ class 一括画面:
         自身.ファイル一覧.bind("<Return>", 自身.次の行に移る)
         自身.ファイル一覧.bind("<<Paste>>", 自身.ペースト後の位置を予約)
         if 検索:
-            自身.フォルダ入力(自身.フォルダ欄, "検索フォルダ", 自身.入力フォルダ)
+            自身.フォルダ入力(自身.フォルダ欄, "検索フォルダ", 自身.入力フォルダ, クリア=True)
             ttk.Checkbutton(自身.フォルダ欄, text="サブフォルダを含める", variable=自身.再帰).pack(anchor="w")
             除外欄 = ttk.Frame(自身.フォルダ欄)
             除外欄.pack(fill="x", pady=5)
@@ -211,12 +221,28 @@ class 一括画面:
         else:
             自身.抽出オプション.pack(fill="x", pady=6)
 
-    def フォルダ入力(自身, 親, 名前, 変数):
+    def フォルダ入力(自身, 親, 名前, 変数, *, クリア=False):
         ttk.Label(親, text=名前, style="Section.TLabel").pack(anchor="w")
-        行 = ttk.Frame(親)
-        行.pack(fill="x", pady=(4, 8))
-        ttk.Entry(行, textvariable=変数).pack(side="left", fill="x", expand=True, padx=(0, 8))
-        ttk.Button(行, text="参照", command=lambda: 自身.フォルダを選ぶ(変数)).pack(side="right")
+        自身.アプリ.パス欄を作成(親, 変数, lambda: 自身.フォルダを選ぶ(変数), クリア=クリア)
+
+    def 比較フォルダを参照(自身):
+        パス = filedialog.askdirectory(
+            parent=自身.画面, title="保存済みの比較結果フォルダを選択",
+            initialdir=自身.読込パス.get() or 自身.出力先.get() or None,
+        )
+        if パス:
+            自身.読込パス.set(パス)
+
+    def 比較結果を開く(自身):
+        if 自身.アプリ.処理中:
+            return
+        パス = 自身.読込パス.get().strip().strip('"')
+        if not パス:
+            自身.アプリ.状態を表示("比較結果フォルダを指定してください。", 状態="失敗")
+            return
+        自身.アプリ.処理を開始(
+            "比較結果を読み込んでいます…", lambda: 比較記録を読む(パス), 自身.完了
+        )
 
     def フォルダを選ぶ(自身, 変数):
         パス = filedialog.askdirectory(parent=自身.画面, initialdir=変数.get() or None)
@@ -320,11 +346,10 @@ class 一括画面:
         def 処理():
             進捗 = 自身.アプリ.進捗を通知
             if not 検索:
-                フォルダ, 結果 = 比較を実行(
+                return 比較を実行(
                     本文, モード, Path(出力先).resolve() if 保存 else None, 名前, 進捗,
                     まとめ=まとめ and 保存, 詳細ログ=ログ and 保存,
                 )
-                return フォルダ, 結果, []
             if フォルダ方式 and not 入力フォルダ:
                 raise ValueError("検索フォルダを指定してください。")
             パス一覧 = (
@@ -367,13 +392,17 @@ class 一括画面:
             欄.pack(side="left", expand=True, fill="x", padx=(0, 8))
             欄.bind("<<ComboboxSelected>>", 自身.比較を表示)
             自身.比較欄.append(欄)
-        自身.HTMLボタン = ttk.Button(選択欄, text="HTML出力", style="Accent.TButton", command=自身.HTML設定を開く)
+        自身.HTMLボタン = ttk.Button(選択欄, text="HTML出力", style="Accent.TButton", command=自身.HTMLを出力)
+        自身.HTMLボタン.pack(side="right")
         自身.アプリ.操作部品.append(自身.HTMLボタン)
+        ttk.Label(内容, text="行番号をダブルクリックしてコメント", style="Muted.TLabel").pack(
+            side="bottom", anchor="w", pady=(5, 0)
+        )
         左右 = ttk.Panedwindow(内容, orient="horizontal")
         左右.pack(fill="both", expand=True)
         サイドバー = ttk.Frame(左右, padding=(0, 0, 4, 0), width=265)
         左右.add(サイドバー, weight=0)
-        自身.差分 = 差分ビュー(左右)
+        自身.差分 = 差分ビュー(左右, 自身.行コメントを開く)
         左右.add(自身.差分, weight=1)
         自身.全件表示 = tk.BooleanVar()
         ttk.Checkbutton(
@@ -395,7 +424,13 @@ class 一括画面:
             自身.差分一覧.tag_configure(状態, foreground=文字色)
 
     def 完了(自身, 応答):
-        自身.ルート, 自身.結果, 自身.一致 = 応答
+        if 自身.検索:
+            自身.ルート, 自身.結果, 自身.一致 = 応答
+        else:
+            自身.記録 = 応答
+            自身.ルート, 自身.結果 = 応答.フォルダ, 応答.結果
+            if 自身.ルート is not None:
+                自身.読込パス.set(str(自身.ルート))
         if 自身.ルート is None:
             自身.フォルダボタン.pack_forget()
         else:
@@ -416,19 +451,22 @@ class 一括画面:
                 )
             自身.詳細を設定("")
         else:
-            if 自身.ルート is None:
-                自身.HTMLボタン.pack_forget()
-            else:
-                自身.HTMLボタン.pack(side="right")
             件数 = Counter(項目.パス.name for 項目 in 自身.結果)
             表示名 = [str(項目.パス) if 件数[項目.パス.name] > 1 else 項目.パス.name for 項目 in 自身.結果]
             選択肢 = [f"{位置}. {名前}" for 位置, 名前 in enumerate(表示名, 1)]
-            for 番号, 欄 in enumerate(自身.比較欄):
-                欄.configure(values=選択肢)
-                欄.current(番号)
+            基準欄, 対象欄 = 自身.比較欄
+            if 自身.記録.旧版差分 is not None:
+                基準欄.configure(values=選択肢[:1], state="disabled")
+                対象欄.configure(values=選択肢[1:], state="readonly")
+                基準欄.current(0)
+                対象欄.current(0)
+            else:
+                for 番号, 欄 in enumerate(自身.比較欄):
+                    欄.configure(values=選択肢, state="readonly")
+                    欄.current(番号)
             自身.比較を表示()
         失敗数 = sum(項目.状態 != "成功" for 項目 in 自身.結果)
-        閲覧案内 = "  ・  閲覧Only" if 自身.ルート is None else ""
+        閲覧案内 = "  ・  閲覧のみ" if 自身.ルート is None else ""
         自身.アプリ.状態を表示(
             f"処理完了  {len(自身.結果)} 件  ・  確認が必要な対象 {失敗数} 件{閲覧案内}"
         )
@@ -447,20 +485,25 @@ class 一括画面:
     def 比較を表示(自身, イベント=None):
         if not 自身.結果:
             return
-        基準, 対象 = (自身.結果[欄.current()] for 欄 in 自身.比較欄)
+        基準番号, 対象番号 = (欄.current() for 欄 in 自身.比較欄)
+        if 自身.記録.旧版差分 is not None:
+            対象番号 += 1
+        自身.比較組 = 基準番号, 対象番号
+        基準, 対象 = 自身.結果[基準番号], 自身.結果[対象番号]
         自身.表示中のパス = None
         if "失敗" in (基準.状態, 対象.状態):
             自身.比較ファイル = {}
             自身.案内.set("比較できません")
             自身.一覧を表示()
             return
-        自身.比較内容 = 比較に使う内容(基準, 対象)
         自身.比較ファイル = {
-            パス.as_posix(): (パス, 状態)
-            for パス, 状態 in 比較対象一覧(*自身.比較内容, 同一を含む=True)
+            パス.as_posix(): 項目
+            for パス, 項目 in 差分一覧を取得(自身.記録, *自身.比較組).items()
         }
-        変更数 = sum(状態 != "同一" for _, 状態 in 自身.比較ファイル.values())
-        閲覧案内 = "閲覧Only  ・  " if 自身.ルート is None else ""
+        変更数 = sum(項目.状態 != "同一" for 項目 in 自身.比較ファイル.values())
+        閲覧案内 = "閲覧のみ  ・  " if 自身.ルート is None else ""
+        if 自身.記録.旧版差分 is not None:
+            閲覧案内 = "旧版の保存済み差分  ・  "
         自身.案内.set(f"{閲覧案内}差分のあるファイル {変更数}件 / 全{len(自身.比較ファイル)}件")
         自身.一覧を表示()
 
@@ -468,7 +511,8 @@ class 一括画面:
         選択 = 自身.差分一覧.selection()
         自身.差分一覧.delete(*自身.差分一覧.get_children())
         全件 = 自身.全件表示.get()
-        for 名前, (パス, 状態) in 自身.比較ファイル.items():
+        for 名前, 項目 in 自身.比較ファイル.items():
+            パス, 状態 = 項目.パス, 項目.状態
             if 全件 or 状態 != "同一":
                 表示名 = パス.name if パス.parent == Path(".") else f"{パス.name}  /  {パス.parent.as_posix()}"
                 自身.差分一覧.insert("", "end", iid=名前, values=(表示名, 状態), tags=(状態,))
@@ -493,66 +537,45 @@ class 一括画面:
         選択 = 自身.差分一覧.selection()
         if not 選択:
             return
-        パス, 状態 = 自身.比較ファイル[選択[0]]
+        項目 = 自身.比較ファイル[選択[0]]
+        パス = 項目.パス
         if パス == 自身.表示中のパス:
             return
-        基準, 対象 = 自身.比較内容
-        自身.差分.表示(パス, 基準.get(パス), 対象.get(パス), 状態)
+        自身.差分.表示(項目, 自身.記録.ファイルのコメント(*自身.比較組, パス))
         自身.表示中のパス = パス
 
-    def HTML設定を開く(自身):
-        if 自身.アプリ.処理中 or 自身.ルート is None:
+    def 行コメントを開く(自身, 側, 番号):
+        if 自身.アプリ.処理中 or 自身.表示中のパス is None:
             return
-        基準番号, 対象番号 = (欄.current() for 欄 in 自身.比較欄)
-        基準 = 自身.結果[基準番号]
-        画面 = tk.Toplevel(自身.画面)
-        画面.title("HTML出力範囲")
-        画面.transient(自身.画面.winfo_toplevel())
-        枠 = ttk.Frame(画面, padding=16)
-        枠.pack(fill="both", expand=True)
-        ttk.Label(枠, text="比較対象（複数選択可）").pack(anchor="w")
-        選択欄 = tk.Listbox(枠, selectmode="extended", exportselection=False, height=5, width=48)
-        選択欄.pack(fill="x", pady=(4, 8))
-        対象一覧 = [(番号, 項目) for 番号, 項目 in enumerate(自身.結果) if 番号 != 基準番号]
-        for 位置, (番号, 項目) in enumerate(対象一覧):
-            選択欄.insert("end", f"{番号 + 1}. {項目.パス.name}")
-            if 番号 == 対象番号:
-                選択欄.selection_set(位置)
-        if not 選択欄.curselection() and 対象一覧:
-            選択欄.selection_set(0)
-        成果物一覧 = sorted({パス for 項目 in 自身.結果 for パス in 項目.比較内容})
-        分類一覧 = {情報の種類(パス, 内容) for 項目 in 自身.結果 for パス, 内容 in 項目.比較内容.items()}
-        種類 = ttk.Combobox(枠, values=["すべて", *sorted(分類一覧)], state="readonly")
-        ttk.Label(枠, text="情報の種類").pack(anchor="w")
-        種類.pack(fill="x", pady=(4, 8))
-        種類.current(0)
-        ttk.Label(枠, text="成果物の指定（空欄ですべて、複数選択可）").pack(anchor="w")
-        成果物欄 = tk.Listbox(枠, selectmode="extended", exportselection=False, height=6, width=48)
-        成果物欄.pack(fill="x", pady=(4, 8))
-        for パス in 成果物一覧:
-            成果物欄.insert("end", パス.as_posix())
+        記録, パス, 比較組 = 自身.記録, 自身.表示中のパス, 自身.比較組
+        位置 = 行参照(*比較組, パス.as_posix(), 側, 番号)
+        既存 = 記録.コメント.get(位置)
 
-        def 保存():
-            対象 = [対象一覧[番号][1] for 番号 in 選択欄.curselection()]
-            if not 対象:
-                return
-            パス = filedialog.asksaveasfilename(
-                parent=画面,
-                initialdir=自身.ルート,
-                initialfile="比較結果.html",
-                defaultextension=".html",
-                filetypes=[("HTML", "*.html")],
-            )
-            if not パス:
-                return
-            分類 = 種類.get()
-            成果物 = {成果物一覧[番号] for 番号 in 成果物欄.curselection()} or None
-            画面.destroy()
-            自身.アプリ.処理を開始(
-                "HTMLを出力しています…",
-                lambda: HTMLを保存(Path(パス), 基準, 対象, 分類, 成果物),
-                lambda _: 自身.アプリ.状態を表示(f"HTMLを保存しました。{パス}"),
-            )
+        def 確定(コメント):
+            try:
+                コメントを更新(記録, 位置, コメント, 既存)
+            finally:
+                自身.差分.コメントを表示(記録.ファイルのコメント(*比較組, パス))
+            自身.アプリ.状態を表示("コメントを削除しました。" if コメント is None else "コメントを更新しました。")
 
-        ttk.Button(枠, text="保存", style="Accent.TButton", command=保存).pack(anchor="e")
-        画面.grab_set()
+        コメント画面(自身.画面, 位置, 既存, 確定)
+
+    def HTMLを出力(自身):
+        if 自身.アプリ.処理中 or 自身.記録 is None:
+            return
+        保存先 = filedialog.asksaveasfilename(
+            parent=自身.画面,
+            initialdir=自身.ルート or 自身.出力先.get() or None,
+            initialfile="現在の比較.html",
+            defaultextension=".html",
+            filetypes=[("HTML", "*.html")],
+        )
+        if not 保存先:
+            return
+        記録, 比較組 = 自身.記録, 自身.比較組
+        全件, 選択 = 自身.全件表示.get(), 自身.表示中のパス
+        自身.アプリ.処理を開始(
+            "現在の比較をHTMLに出力しています…",
+            lambda: 現在の比較をHTML保存(Path(保存先), 記録, *比較組, 全件=全件, 選択=選択),
+            lambda _: 自身.アプリ.状態を表示(f"HTMLを保存しました。{保存先}"),
+        )
