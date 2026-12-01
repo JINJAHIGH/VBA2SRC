@@ -1,241 +1,170 @@
-"""差分のコメントのアイコン、プレビューと編集画面。"""
+"""行コメントの編集と、固定したコメントの表示。"""
 
-import tkinter as tk
-from bisect import bisect_right
 from dataclasses import replace
 from getpass import getuser
-from tkinter import font, ttk
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QTextDocument, QTextOption
+from PySide6.QtWidgets import (
+    QDialog,
+    QFrame,
+    QPlainTextEdit,
+    QPushButton,
+    QSizePolicy,
+    QVBoxLayout,
+)
 
 from ..comparison_store import 日本日時を表示, 比較日時を取得, 行コメント
-from .icons import アイコン画像
-from .style import テキスト欄
+from .widgets import ボタン, ラベル, 横並び, 読み取り欄
 
 
-class 補足プレビュー(tk.Toplevel):
-    def __init__(自身, 親):
+def 作者と日時(コメント):
+    名前 = f"{コメント.user_id}  ・  {日本日時を表示(コメント.created_at)}"
+    if コメント.updated_at:
+        名前 += f"\n更新  {コメント.updated_by}  ・  {日本日時を表示(コメント.updated_at)}"
+    return 名前
+
+
+class コメントプレビュー(QFrame):
+    """ホバーと固定で共有し、コードのビューポート内で描画する。"""
+
+    def __init__(自身, 親, コメント):
         super().__init__(親)
-        自身.withdraw()
-        自身.overrideredirect(True)
-        自身.枠 = ttk.Frame(自身, style="CommentBorder.TFrame", padding=1)
-        自身.枠.pack(fill="both", expand=True)
-        自身.本文枠 = ttk.Frame(自身.枠, style="Comment.TFrame", padding=(12, 9))
-        自身.本文枠.pack(fill="both", expand=True)
+        自身.setObjectName("commentCard")
+        自身.計測条件 = None
+        自身.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        配置 = QVBoxLayout(自身)
+        配置.setContentsMargins(12, 8, 12, 8)
+        配置.setSpacing(3)
+        自身.作者 = ラベル(作者と日時(コメント), "muted")
+        自身.作者.setWordWrap(True)
+        配置.addWidget(自身.作者)
+        自身.本文 = 読み取り欄()
+        自身.本文.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        自身.本文.setPlainText(コメント.text)
+        配置.addWidget(自身.本文)
 
-    def 位置を表示(自身, 親, 横, 縦):
-        自身.update_idletasks()
-        幅, 高さ = 自身.winfo_reqwidth(), 自身.winfo_reqheight()
-        左 = 横 + 12 if 横 + 幅 + 12 <= 親.winfo_screenwidth() else max(0, 横 - 幅 - 12)
-        上 = max(0, min(縦 + 8, 親.winfo_screenheight() - 高さ))
-        自身.geometry(f"+{左}+{上}")
-        自身.deiconify()
-        自身.lift()
-
-
-class コメントプレビュー(補足プレビュー):
-    def __init__(自身, 親, コメント, 横, 縦, *, 移動=None, 解除=None):
-        super().__init__(親)
-        自身.attributes("-alpha", 0.82)
-        自身.移動 = 移動
-        自身.つかんだ位置 = None
-        枠 = 自身.本文枠
-        if 解除 is not None:
-            閉じる画像 = アイコン画像(枠, "xmark")
-            解除ボタン = ttk.Button(
-                枠, text="固定を解除", image=閉じる画像, compound="image",
-                style="CommentClose.Icon.TButton", command=解除,
-            )
-            解除ボタン.pack(side="right", anchor="n", padx=(7, 0))
-            解除ボタン.bind("<<ThemeChanged>>", lambda _: アイコン画像(解除ボタン, "xmark", 閉じる画像))
-        ttk.Label(
-            枠,
-            text=f"{コメント.user_id}  ・  {日本日時を表示(コメント.created_at)}",
-            style="CommentMeta.TLabel",
-            wraplength=340,
-        ).pack(anchor="w")
-        if コメント.updated_at:
-            ttk.Label(
-                枠,
-                text=f"更新  {コメント.updated_by}  ・  {日本日時を表示(コメント.updated_at)}",
-                style="CommentMeta.TLabel",
-                wraplength=340,
-            ).pack(anchor="w")
-        行一覧 = コメント.text[:601].split("\n", 10)
-        概要 = "\n".join(行一覧[:10])
-        if len(行一覧) > 10 or len(コメント.text) > 600:
-            概要 = 概要[:600].rstrip() + "…"
-        ttk.Label(枠, text=概要, style="Comment.TLabel", wraplength=340, justify="left").pack(
-            anchor="w", pady=(6, 0)
-        )
-        if 移動 is not None:
-            for 部品 in (自身.枠, 枠, *(欄 for 欄 in 枠.winfo_children() if not isinstance(欄, ttk.Button))):
-                部品.configure(cursor="fleur")
-            自身.bind("<ButtonPress-1>", 自身.移動を開始)
-            自身.bind("<B1-Motion>", 自身.マウスで移動)
-            自身.bind("<ButtonRelease-1>", 自身.移動を終える)
-        自身.位置を表示(親, 横, 縦)
-
-    def 移動を開始(自身, イベント):
-        if isinstance(イベント.widget, ttk.Button):
-            return
-        自身.つかんだ位置 = イベント.x_root - 自身.winfo_x(), イベント.y_root - 自身.winfo_y()
-        自身.lift()
-
-    def マウスで移動(自身, イベント):
-        if 自身.つかんだ位置 is None:
-            return
-        横, 縦 = 自身.つかんだ位置
-        自身.移動((
-            max(0, min(イベント.x_root - 横, 自身.winfo_screenwidth() - 自身.winfo_width())),
-            max(0, min(イベント.y_root - 縦, 自身.winfo_screenheight() - 自身.winfo_height())),
-        ))
-
-    def 移動を終える(自身, イベント):
-        自身.つかんだ位置 = None
-
-    def 移動先を表示(自身, 位置):
-        横, 縦 = 位置
-        自身.geometry(f"+{横}+{縦}")
+    def 行に配置(自身, 上, 固定):
+        自身.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, not 固定)
+        親幅 = 自身.parentWidget().width()
+        幅 = max(1, min(360, 親幅 - 24))
+        自身.setFixedWidth(幅)
+        # 文量に応じた高さにし、長文は同じカードの中でスクロールできるようにする。
+        本文幅 = max(1, 幅 - 26)
+        設定 = (本文幅, 自身.本文.font().key())
+        if 設定 != 自身.計測条件:
+            自身.計測条件 = 設定
+            測定用 = QTextDocument()
+            測定用.setDefaultFont(自身.本文.font())
+            折返し = QTextOption()
+            折返し.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+            測定用.setDefaultTextOption(折返し)
+            測定用.setPlainText(自身.本文.toPlainText())
+            測定用.setTextWidth(本文幅)
+            自身.本文.setFixedHeight(min(128, round(測定用.size().height()) + 4))
+            自身.作者.setFixedHeight(自身.作者.heightForWidth(本文幅))
+        自身.adjustSize()
+        自身.move(min(16, max(0, 親幅 - 幅)), 上)
+        自身.show()
+        自身.raise_()
 
 
-class コメント一覧画面(ttk.Frame):
-    def __init__(自身, 親, 閉じる, 移動):
-        super().__init__(親, padding=(10, 4, 4, 4), width=320)
-        見出し = ttk.Frame(自身)
-        見出し.pack(fill="x", pady=(0, 8))
-        閉じる画像 = アイコン画像(見出し, "xmark")
-        閉じるボタン = ttk.Button(
-            見出し, text="コメント一覧を閉じる", image=閉じる画像, compound="image",
-            style="Icon.TButton", command=閉じる,
-        )
-        閉じるボタン.pack(side="left", padx=(0, 7))
-        閉じるボタン.bind("<<ThemeChanged>>", lambda _: アイコン画像(閉じるボタン, "xmark", 閉じる画像))
-        ttk.Label(見出し, text="コメント一覧", style="Section.TLabel").pack(side="left")
-        自身.件数 = ttk.Label(見出し, text="0", style="DiffComment.TLabel")
-        自身.件数.pack(side="left", padx=(8, 0))
-        枠 = ttk.Frame(自身)
-        枠.pack(fill="both", expand=True)
-        自身.本文 = テキスト欄(枠, width=20, height=8, wrap="none", padx=8, pady=5, state="disabled")
-        縦 = ttk.Scrollbar(枠, orient="vertical", command=自身.本文.yview)
-        自身.本文.configure(yscrollcommand=縦.set)
-        縦.pack(side="right", fill="y")
-        自身.本文.pack(fill="both", expand=True)
-        自身.移動 = 移動
-        自身.項目 = []
-        自身.補足書体 = font.Font(root=自身)
-        自身.本文.bind("<Configure>", 自身.描画)
-        自身.本文.bind("<<ThemeChanged>>", 自身.描画)
+class コメント一覧行(QFrame):
+    def __init__(自身, 本文, ファイル名, 記入者, 日時, 移動):
+        super().__init__()
+        自身.setObjectName("commentRow")
+        自身.本文, 自身.ファイル名, 自身.記入者, 自身.日時 = 本文, ファイル名, 記入者, 日時
+        配置 = QVBoxLayout(自身)
+        配置.setContentsMargins(8, 9, 8, 9)
+        配置.setSpacing(3)
+        自身.リンク = QPushButton()
+        自身.リンク.setObjectName("commentLink")
+        自身.リンク.setCursor(Qt.CursorShape.PointingHandCursor)
+        自身.リンク.setAccessibleName(本文)
+        自身.リンク.setToolTip(本文)
+        自身.リンク.clicked.connect(移動)
+        自身.明細 = ラベル("", "commentMeta")
+        自身.明細.setToolTip(f"{ファイル名} · {記入者} · {日時}")
+        for 欄 in (自身.リンク, 自身.明細):
+            欄.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+            配置.addWidget(欄)
 
-    def 表示(自身, 項目):
-        自身.項目 = 項目
-        自身.件数.configure(text=str(len(項目)))
-        自身.描画()
+    def resizeEvent(自身, イベント):
+        super().resizeEvent(イベント)
+        自身.省略を更新()
 
-    def 描画(自身, イベント=None):
-        本文 = 自身.本文
-        標準 = font.nametofont("TkDefaultFont", root=自身)
-        自身.補足書体.configure(family=標準.actual("family"), size=max(7, abs(標準.actual("size")) - 2))
-        暗色 = ttk.Style(自身).theme_use() == "vba2src-dark"
-        本文.tag_configure("リンク", foreground="#FFD65A" if 暗色 else "#785500", underline=True, spacing1=5)
-        本文.tag_configure("補足", foreground="#B3C4D7" if 暗色 else "#52667C",
-                         font=自身.補足書体, spacing3=6)
-        先頭 = 本文.yview()[0]
-        本文.configure(state="normal")
-        本文.delete("1.0", "end")
-        for タグ in 本文.tag_names():
-            if タグ.startswith("位置"):
-                本文.tag_delete(タグ)
-        幅 = max(0, 本文.winfo_width() - 22)
-        for 番号, (位置, コメント) in enumerate(自身.項目):
-            タグ = f"位置{番号}"
-            抜粋 = " ".join(コメント.text.split())
-            補足 = f"{位置.path.rsplit('/', 1)[-1]} · {位置.行表示()} · {コメント.user_id} · {日本日時を表示(コメント.created_at)}"
-            for 文字列, 書体, 種類 in ((抜粋, 標準, "リンク"), (補足, 自身.補足書体, "補足")):
-                # 横幅に合わせて文字列を詰めても、各項目は必ず2行で表示する。
-                表示 = 文字列
-                if 書体.measure(表示) > 幅:
-                    切断 = bisect_right(range(len(文字列)), 幅 - 書体.measure("…"),
-                                      key=lambda 文字数: 書体.measure(文字列[:文字数])) - 1
-                    表示 = 文字列[:max(0, 切断)].rstrip() + "…"
-                本文.insert("end", 表示 + "\n", (種類, タグ) if 種類 == "リンク" else (種類,))
-            本文.tag_bind(タグ, "<Button-1>", lambda イベント, 位置=位置: 自身.移動(位置))
-            本文.tag_bind(タグ, "<Enter>", lambda イベント: 本文.configure(cursor="hand2"))
-            本文.tag_bind(タグ, "<Leave>", lambda イベント: 本文.configure(cursor=""))
-        if not 自身.項目:
-            本文.insert("end", "コメントはありません。")
-        本文.configure(state="disabled")
-        本文.yview_moveto(先頭)
+    def changeEvent(自身, イベント):
+        super().changeEvent(イベント)
+        if hasattr(自身, "明細"):
+            自身.省略を更新()
+
+    def 省略を更新(自身):
+        幅 = max(0, 自身.width() - 20)
+        本文 = 自身.幅内に収める(自身.本文, 自身.リンク.fontMetrics(), 幅)
+        # QPushButtonは&をアクセスキーと解釈するため、コメントの文字として表示する。
+        自身.リンク.setText(本文.replace("&", "&&"))
+        計測 = 自身.明細.fontMetrics()
+        末尾 = f" · {自身.記入者} · {自身.日時}"
+        ファイル幅 = 幅 - 計測.horizontalAdvance(末尾)
+        if ファイル幅 > 計測.horizontalAdvance("..."):
+            ファイル名 = 自身.幅内に収める(自身.ファイル名, 計測, ファイル幅)
+            自身.明細.setText(ファイル名 + 末尾)
+        else:
+            自身.明細.setText(自身.幅内に収める(f"{自身.ファイル名}{末尾}", 計測, 幅))
+
+    @staticmethod
+    def 幅内に収める(本文, 計測, 幅):
+        if 計測.horizontalAdvance(本文) <= 幅:
+            return 本文
+        if 幅 < 計測.horizontalAdvance("..."):
+            return ""
+        差 = max(0, 計測.horizontalAdvance("...") - 計測.horizontalAdvance("…"))
+        return 計測.elidedText(本文, Qt.TextElideMode.ElideRight, 幅 - 差).removesuffix("…") + "..."
 
 
-class コメント画面(tk.Toplevel):
+
+class コメント画面(QDialog):
     def __init__(自身, 親, 位置, 既存, 確定):
         super().__init__(親)
-        自身.title("コメント")
-        自身.transient(親.winfo_toplevel())
-        自身.minsize(420, 240)
-        自身.確定 = 確定
+        自身.setWindowTitle("コメント")
+        自身.resize(470, 295)
         自身.既存 = 既存
-        自身.ユーザー = getuser()
-        枠 = ttk.Frame(自身, padding=16)
-        枠.pack(fill="both", expand=True)
+        自身.確定 = 確定
+        配置 = QVBoxLayout(自身)
         側 = "変更前" if 位置.side == "old" else "変更後"
-        範囲 = (
-            位置.行表示() if 位置.start_column is None else
-            f"{位置.line}行 {位置.start_column + 1}文字目から {位置.end_line}行 {位置.end_column + 1}文字目の手前まで"
-        )
-        ttk.Label(枠, text=f"{側} {範囲}", style="Section.TLabel", wraplength=460).pack(anchor="w")
-        ttk.Label(枠, text=位置.path, wraplength=460, style="Muted.TLabel").pack(anchor="w", pady=(2, 6))
-        作者 = (
-            f"{既存.user_id}  ・  {日本日時を表示(既存.created_at)}"
-            if 既存
-            else f"ユーザーID  {自身.ユーザー}"
-        )
-        ttk.Label(枠, text=作者, style="Muted.TLabel").pack(anchor="w")
-        if 既存 and 既存.updated_at:
-            ttk.Label(
-                枠,
-                text=f"更新  {既存.updated_by}  ・  {日本日時を表示(既存.updated_at)}",
-                style="Muted.TLabel",
-            ).pack(anchor="w")
-
-        自身.入力 = テキスト欄(枠, height=7, width=50, wrap="word", font="TkDefaultFont", padx=8, pady=7)
-        自身.入力.pack(fill="both", expand=True, pady=(8, 0))
+        配置.addWidget(ラベル(f"{側}  {位置.行表示()}", "section"))
+        パス = ラベル(位置.path, "muted")
+        パス.setWordWrap(True)
+        配置.addWidget(パス)
+        配置.addWidget(ラベル(作者と日時(既存) if 既存 else f"ユーザーID  {getuser()}", "muted"))
+        自身.本文 = QPlainTextEdit()
         if 既存:
-            自身.入力.insert("1.0", 既存.text)
-        自身.エラー = tk.StringVar()
-        ttk.Label(枠, textvariable=自身.エラー, anchor="w", wraplength=450).pack(fill="x")
-        操作 = ttk.Frame(枠)
-        操作.pack(fill="x", pady=(8, 0))
-        ttk.Button(
-            操作,
-            text="削除",
-            command=lambda: 自身.保存(None),
-            style="Delete.TButton",
-            state="normal" if 既存 else "disabled",
-        ).pack(side="left")
-        ttk.Button(
-            操作, text="変更" if 既存 else "追加", command=自身.入力を保存, style="Accent.TButton"
-        ).pack(side="right")
-        ttk.Button(操作, text="閉じる", command=自身.destroy).pack(side="right", padx=(0, 8))
-        自身.bind("<Escape>", lambda イベント: 自身.destroy())
-        自身.grab_set()
-        自身.入力.focus_set()
+            自身.本文.setPlainText(既存.text)
+        配置.addWidget(自身.本文, 1)
+        自身.エラー = ラベル("", "muted")
+        自身.エラー.setWordWrap(True)
+        配置.addWidget(自身.エラー)
+        削除 = ボタン("削除", lambda: 自身.保存(None))
+        削除.setEnabled(既存 is not None)
+        横並び(配置, 削除, None, ボタン("閉じる", 自身.reject),
+             ボタン("変更" if 既存 else "追加", 自身.入力を保存, 強調=True))
+        自身.本文.setFocus()
 
     def 入力を保存(自身):
-        本文 = 自身.入力.get("1.0", "end-1c")
+        本文 = 自身.本文.toPlainText()
         if not 本文.strip():
-            自身.エラー.set("コメントを入力してください。")
+            自身.エラー.setText("コメントを入力してください。")
             return
-        日時 = 比較日時を取得()
-        if 自身.既存:
-            新規 = replace(自身.既存, text=本文, updated_at=日時, updated_by=自身.ユーザー)
-        else:
-            新規 = 行コメント(本文, 自身.ユーザー, 日時)
-        自身.保存(新規)
+        日時, ユーザー = 比較日時を取得(), getuser()
+        コメント = replace(自身.既存, text=本文, updated_at=日時, updated_by=ユーザー) if 自身.既存 else (
+            行コメント(本文, ユーザー, 日時)
+        )
+        自身.保存(コメント)
 
     def 保存(自身, コメント):
         try:
             自身.確定(コメント)
         except (OSError, ValueError) as 例外:
-            自身.エラー.set(str(例外))
+            自身.エラー.setText(str(例外))
             return
-        自身.destroy()
+        自身.accept()

@@ -1,0 +1,144 @@
+"""差分全体を右端の小さな画像に圧縮し、表示中の範囲を重ねる。"""
+
+from PySide6.QtCore import QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QImage, QPainter
+from PySide6.QtWidgets import QWidget
+
+
+class ミニマップ(QWidget):
+    移動 = Signal(float)
+
+    def __init__(自身):
+        super().__init__()
+        自身.setFixedWidth(98)
+        自身.setCursor(Qt.CursorShape.PointingHandCursor)
+        自身.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        自身.setAccessibleName("差分のミニマップ")
+        自身.setToolTip("左の赤は削除、右の緑は追加、黄色はコメント。クリック、ドラッグ、またはキーで移動")
+        自身.ダーク = False
+        自身.行一覧 = ()
+        自身.コメント行 = frozenset()
+        自身.画像 = None
+        自身.開始, 自身.終了 = 0, 0
+
+    def 配色を反映(自身, ダーク):
+        自身.ダーク = ダーク
+        自身.画像 = None
+        自身.update()
+
+    def 背景色(自身):
+        return QColor("#262932" if 自身.ダーク else "#ffffff")
+
+    def 行を設定(自身, 行一覧):
+        自身.コメント行 = frozenset()
+        自身.行一覧 = [
+            (種類, len(内容) - len(内容.lstrip()), len(内容.rstrip()))
+            for 種類, _, _, 内容 in 行一覧
+        ]
+        自身.画像 = None
+        自身.update()
+
+    def コメント行を設定(自身, 行一覧):
+        新しい行 = frozenset(行一覧)
+        if 新しい行 != 自身.コメント行:
+            自身.コメント行 = 新しい行
+            自身.画像 = None
+            自身.update()
+
+    def 範囲を設定(自身, 開始, 終了):
+        自身.開始, 自身.終了 = 開始, 終了
+        自身.update()
+
+    def 描画高さ(自身):
+        return max(1, min(自身.height() - 8, len(自身.行一覧) * 3))
+
+    def 画像を作成(自身):
+        # 背景はファイル切替、サイズ変更、DPI変更のときにだけ再作成する。
+        高さ = 自身.描画高さ()
+        倍率 = 自身.devicePixelRatioF()
+        画像 = QImage(round(自身.width() * 倍率), round(高さ * 倍率), QImage.Format.Format_RGB32)
+        画像.setDevicePixelRatio(倍率)
+        画像.fill(自身.背景色())
+        筆 = QPainter(画像)
+        行数 = len(自身.行一覧)
+        幅 = 自身.width()
+        半分 = 幅 / 2
+        コード色 = QColor("#8992a5" if 自身.ダーク else "#a1a9b7")
+        追加色 = QColor("#358464" if 自身.ダーク else "#aee5ca")
+        削除色 = QColor("#a34e60" if 自身.ダーク else "#f5b6c0")
+        項目色 = QColor("#79adf6" if 自身.ダーク else "#4077ba")
+        コメント色 = QColor("#ffd75d" if 自身.ダーク else "#bd8600")
+        if 行数:
+            行高 = max(1 / 倍率, 高さ / 行数 - 0.5)
+            for 番号, (_, インデント, 文字数) in enumerate(自身.行一覧):
+                y = 番号 * 高さ / 行数
+                左 = 5 + min(30, インデント) * 0.7
+                長さ = min(幅 - 左 - 5, max(0, (文字数 - インデント) * 0.85))
+                if 長さ:
+                    筆.fillRect(QRectF(左, y, 長さ, 行高), コード色)
+            # 色を別のパスで重ねると、複数の行が1画素に縮んでも色を維持できる。
+            for 番号, (種類, _, _) in enumerate(自身.行一覧):
+                y = 番号 * 高さ / 行数
+                if 種類 == "削除":
+                    筆.fillRect(QRectF(0, y, 半分, 行高), 削除色)
+                elif 種類 == "追加":
+                    筆.fillRect(QRectF(半分, y, 幅 - 半分, 行高), 追加色)
+                elif 種類 == "項目":
+                    筆.fillRect(QRectF(半分 - 1, y, 2, 行高), 項目色)
+            # 複数行コメントは開始行だけに印を描き、差分色の上でも見えるようにする。
+            for 番号 in 自身.コメント行:
+                y = int(番号 * 画像.height() / 行数) / 倍率
+                筆.fillRect(QRectF(0, y, 幅, 1 / 倍率), コメント色)
+        筆.end()
+        自身.画像 = 画像
+
+    def paintEvent(自身, イベント):
+        if 自身.画像 is None or 自身.画像.devicePixelRatio() != 自身.devicePixelRatioF():
+            自身.画像を作成()
+        筆 = QPainter(自身)
+        筆.fillRect(自身.rect(), 自身.背景色())
+        筆.drawImage(0, 4, 自身.画像)
+        if 自身.行一覧:
+            行数, 高さ = len(自身.行一覧), 自身.描画高さ()
+            上 = min(高さ - 1, 自身.開始 * 高さ / 行数)
+            下 = min(高さ, max(上 + 3, 自身.終了 * 高さ / 行数))
+            範囲 = QRectF(1, 4 + 上, 自身.width() - 2, 下 - 上)
+            # 白い背景でも表示範囲が見えるよう、ライトでは青灰色を薄く重ねる。
+            筆.fillRect(範囲, QColor(255, 255, 255, 44) if 自身.ダーク else QColor(47, 110, 173, 29))
+            筆.setPen(QColor(255, 255, 255, 130) if 自身.ダーク else QColor(47, 110, 173, 125))
+            筆.drawLine(範囲.topLeft(), 範囲.topRight())
+            筆.drawLine(範囲.bottomLeft(), 範囲.bottomRight())
+        if 自身.hasFocus():
+            筆.setPen(QColor("#79adf6"))
+            筆.drawRect(自身.rect().adjusted(0, 0, -1, -1))
+
+    def resizeEvent(自身, イベント):
+        自身.画像 = None
+        super().resizeEvent(イベント)
+
+    def mousePressEvent(自身, イベント):
+        if イベント.button() == Qt.MouseButton.LeftButton:
+            自身.位置へ移動(イベント.position().y())
+
+    def mouseMoveEvent(自身, イベント):
+        if イベント.buttons() & Qt.MouseButton.LeftButton:
+            自身.位置へ移動(イベント.position().y())
+
+    def 位置へ移動(自身, y):
+        if 自身.行一覧:
+            自身.移動.emit(max(0.0, min(1.0, (y - 4) / 自身.描画高さ())))
+
+    def keyPressEvent(自身, イベント):
+        キー = イベント.key()
+        中心 = (自身.開始 + 自身.終了) / 2
+        表示数 = max(1, 自身.終了 - 自身.開始)
+        行数 = len(自身.行一覧)
+        行 = {
+            Qt.Key.Key_Home: 0, Qt.Key.Key_End: 行数,
+            Qt.Key.Key_Up: 中心 - 3, Qt.Key.Key_Down: 中心 + 3,
+            Qt.Key.Key_PageUp: 中心 - 表示数, Qt.Key.Key_PageDown: 中心 + 表示数,
+        }.get(キー)
+        if 行 is None or not 行数:
+            super().keyPressEvent(イベント)
+            return
+        自身.移動.emit(max(0.0, min(1.0, 行 / 行数)))

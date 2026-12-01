@@ -1,0 +1,201 @@
+"""ファイル選択、表、ページ配置を各画面で共有する。"""
+
+from pathlib import Path
+
+from PySide6.QtCore import Qt, QUrl, Signal
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QFileDialog,
+    QFrame,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QPlainTextEdit,
+    QPushButton,
+    QScrollArea,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from .style import コード書体
+
+対応形式 = (
+    "Excel (*.xlsx *.xlsm *.xls *.xla *.xlsb *.xltm *.xlam *.xltx);;"
+    "Word (*.docx *.docm *.dotx *.dotm *.doc *.dot);;Access (*.accdb *.mdb)"
+)
+全形式 = "すべてのファイル (*)"
+
+
+def パス入力値(入力):
+    return 入力.text().strip().strip('"')
+
+
+def ボタン(名前, 処理, *, 強調=False):
+    部品 = QPushButton(名前)
+    部品.clicked.connect(処理)
+    if 強調:
+        部品.setObjectName("accent")
+    return 部品
+
+
+def ラベル(本文, 種類=""):
+    部品 = QLabel(本文)
+    部品.setTextFormat(Qt.TextFormat.PlainText)
+    部品.setObjectName(種類)
+    return 部品
+
+
+def パネル(*, 余白=12, 種類=""):
+    部品 = QFrame() if 種類 else QWidget()
+    部品.setObjectName(種類)
+    配置 = QVBoxLayout(部品)
+    配置.setContentsMargins(余白, 余白, 余白, 余白)
+    配置.setSpacing(9)
+    return 部品, 配置
+
+
+def 横並び(配置, *部品):
+    行 = QHBoxLayout()
+    for 項目 in 部品:
+        if 項目 is None:
+            行.addStretch()
+        else:
+            行.addWidget(項目, 1 if isinstance(項目, QLineEdit) else 0)
+    配置.addLayout(行)
+    return 行
+
+
+def スクロール欄(部品):
+    欄 = QScrollArea()
+    欄.setFrameShape(QFrame.Shape.NoFrame)
+    欄.setWidgetResizable(True)
+    欄.setWidget(部品)
+    return 欄
+
+
+def パス欄(配置, 名前, 初期値="", *, ファイル=False, 選択形式=全形式, 見出し=True):
+    入力 = QLineEdit(初期値)
+    入力.setAccessibleName(名前)
+    入力.setClearButtonEnabled(True)
+    if 見出し:
+        配置.addWidget(ラベル(名前, "section"))
+
+    def 参照():
+        現在値 = パス入力値(入力)
+        if ファイル:
+            選択, _ = QFileDialog.getOpenFileName(入力, 名前, 現在値, 選択形式)
+        else:
+            選択 = QFileDialog.getExistingDirectory(入力, 名前, 現在値)
+        if 選択:
+            入力.setText(選択)
+
+    横並び(配置, 入力, ボタン("参照…", 参照))
+    return 入力
+
+
+def 読み込み欄(タブ, 名前, 読み込む, *, 初期値="", 案内=""):
+    画面, 配置 = パネル()
+    カード, 内容 = パネル(余白=18, 種類="card")
+    配置.addWidget(カード)
+    入力 = パス欄(内容, 名前, 初期値)
+    if 案内:
+        内容.addWidget(ラベル(案内, "muted"))
+    def 操作():
+        読み込む(パス入力値(入力))
+
+    横並び(内容, None, ボタン("読み込む", 操作, 強調=True))
+    入力.returnPressed.connect(操作)
+    配置.addStretch()
+    タブ.addTab(画面, "読み込み")
+    return 入力
+
+
+def パスを開く(パス):
+    return bool(パス) and QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(パス).absolute())))
+
+
+def 表(見出し):
+    欄 = QTableWidget(0, len(見出し))
+    欄.setHorizontalHeaderLabels(見出し)
+    欄.verticalHeader().hide()
+    欄.verticalHeader().setDefaultSectionSize(27)
+    欄.setAlternatingRowColors(True)
+    欄.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+    欄.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+    欄.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+    欄.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+    欄.horizontalHeader().setStretchLastSection(True)
+    return 欄
+
+
+def 表を更新(欄, 行一覧):
+    行一覧 = list(行一覧)
+    欄.setUpdatesEnabled(False)
+    try:
+        欄.clearContents()
+        欄.clearSelection()
+        欄.setCurrentCell(-1, -1)
+        欄.setRowCount(len(行一覧))
+        for 番号, 行 in enumerate(行一覧):
+            for 列, 値 in enumerate(行):
+                本文 = "" if 値 is None else str(値)
+                項目 = QTableWidgetItem(本文)
+                項目.setToolTip(本文)
+                欄.setItem(番号, 列, 項目)
+    finally:
+        欄.setUpdatesEnabled(True)
+
+
+def 読み取り欄(設定=None):
+    欄 = QPlainTextEdit()
+    欄.setReadOnly(True)
+    if 設定 is not None:
+        欄.setProperty("code", True)
+        欄.setFont(コード書体(設定))
+        欄.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+    return 欄
+
+
+def ローカルパス(イベント):
+    """ファイルマネージャーから渡されたローカルファイルだけを受け取る。"""
+    return [URL.toLocalFile() for URL in イベント.mimeData().urls() if URL.isLocalFile()]
+
+
+class ドロップ枠(QFrame):
+    ドロップ = Signal(list)
+
+    def __init__(自身):
+        super().__init__()
+        自身.setObjectName("drop")
+        自身.setAcceptDrops(True)
+
+    def dragEnterEvent(自身, イベント):
+        if ローカルパス(イベント):
+            イベント.acceptProposedAction()
+
+    def dropEvent(自身, イベント):
+        自身.ドロップ.emit(ローカルパス(イベント))
+        イベント.acceptProposedAction()
+
+
+class パス一覧入力(QPlainTextEdit):
+    ドロップ = Signal(list)
+
+    def insertFromMimeData(自身, データ):
+        if データ.hasUrls():
+            パス一覧 = [URL.toLocalFile() for URL in データ.urls() if URL.isLocalFile()]
+            if パス一覧:
+                自身.ドロップ.emit(パス一覧)
+                return
+        super().insertFromMimeData(データ)
+
+    def 追加(自身, 一覧):
+        # 手入力した最後の行に追加分が連結しないよう、改行を補う。
+        本文 = 自身.toPlainText()
+        自身.moveCursor(自身.textCursor().MoveOperation.End)
+        自身.insertPlainText(("\n" if 本文 and not 本文.endswith("\n") else "") + "\n".join(一覧) + "\n")
+        自身.setFocus()

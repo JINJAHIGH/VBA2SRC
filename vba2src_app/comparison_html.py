@@ -15,6 +15,8 @@ from .icons import アイコンのSVG
 :root {
   color-scheme: light dark;
   --page: #f2f5f8; --panel: #fff; --ink: #1c2d40; --muted: #52667c; --line: #d7e1ec;
+  --map-bg: #ffffff; --map-ink: #a1a9b7; --map-add: #aee5ca; --map-remove: #f5b6c0; --map-comment: #bd8600;
+  --map-fill: rgb(47 110 173 / 11%); --map-line: rgb(47 110 173 / 49%);
   --accent: #0b5da1; --select: #dcecfb; --field: #eef3fa;
   --comment: #fff5d9; --comment-ink: #493713; --comment-line: #99701b;
   --comment-glass: rgb(255 248 228 / 80%); --comment-icon: #bd8d00;
@@ -23,6 +25,8 @@ from .icons import アイコンのSVG
 @media (prefers-color-scheme: dark) {
   :root {
     --page: #131b25; --panel: #1d2937; --ink: #eaf1fa; --muted: #b3c4d7; --line: #3b4f66;
+    --map-bg: #262932; --map-ink: #8992a5; --map-add: #358464; --map-remove: #a34e60; --map-comment: #ffd75d;
+    --map-fill: rgb(255 255 255 / 19%); --map-line: rgb(255 255 255 / 52%);
     --accent: #9bcbff; --select: #314b65; --field: #233449;
     --comment: #3c301d; --comment-ink: #fff0cd; --comment-line: #c99635;
     --comment-glass: rgb(56 44 29 / 82%); --comment-icon: #ffd54a;
@@ -60,9 +64,12 @@ button:hover { background: var(--select); }
 .sidebar-list { overflow: auto; padding: 4px 12px; }
 .sidebar-list li { padding: 8px 0; border-bottom: 1px solid var(--line); }
 .sidebar-list a, .sidebar-list small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sidebar-list a { color: #785500; font-weight: 600; }
+.sidebar-list a { color: #825500; font-weight: 700; font-size: 1rem; }
 @media (prefers-color-scheme: dark) { .sidebar-list a { color: #ffd65a; } }
-.sidebar-list small { color: var(--muted); }
+.sidebar-list small { color: var(--muted); font-size: .72rem; margin-top: 3px; display: flex; gap: .4em; }
+.sidebar-list small span { overflow: hidden; text-overflow: ellipsis; }
+.sidebar-list small span + span { max-width: 34%; flex-shrink: 0; }
+.sidebar-list small time { flex: none; }
 .sidebar-resize { position: absolute; inset: 0 auto 0 -7px; width: 12px; cursor: col-resize; touch-action: none; }
 .comment-anchor { position: relative; display: inline-block; width: 0; height: 0; vertical-align: baseline; }
 .hide-comment-icons :is(.comment-marker, .file-comment) { display: none; }
@@ -78,13 +85,11 @@ tr:has(.comment-anchor) td { padding-top: 18px; }
   color: #252015;
 }
 .comment-range.empty.is-lit::before { content: " "; }
-.line-comment.is-pinned { position: relative; inset: auto; margin: 5px 0; pointer-events: auto; overflow: auto; }
-.line-comment.is-pinned.is-floating { position: fixed; z-index: 6; margin: 0; }
-.line-comment.is-pinned header { cursor: grab; touch-action: none; user-select: none; }
-.line-comment.is-pinned header:active { cursor: grabbing; }
+.line-comment.is-pinned { pointer-events: auto; overflow: auto; }
+.line-comment.is-outside { visibility: hidden; }
 .comment-close { display: none; width: 18px; height: 18px; margin-inline-start: 8px; }
 .line-comment.is-pinned .comment-close { display: grid; float: right; }
-.line-comment.is-hovered { position: fixed; z-index: 5; }
+
 
 nav, article { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
 nav { align-self: start; overflow: auto; position: sticky; top: 16px; max-height: calc(100vh - 32px); }
@@ -103,6 +108,11 @@ article { overflow: hidden; margin-bottom: 14px; }
                background: var(--field); border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .counts { display: flex; gap: 8px; color: var(--muted); white-space: nowrap; }
 .table-wrap { overflow: auto; }
+.diff-workspace { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.diff-files { min-width: 0; }
+.diff-minimap { position: sticky; top: 12px; align-self: start; display: block; width: 96px;
+                max-width: 15vw; border-radius: 8px; background: var(--map-bg); box-shadow: 0 0 0 1px var(--line); cursor: pointer; touch-action: none; }
+.diff-minimap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 table { border-collapse: collapse; width: 100%; font-size: .88rem; }
 th { padding: 4px 8px; color: var(--muted); font-weight: 500; text-align: left; }
 td { padding: 0; vertical-align: top; }
@@ -142,6 +152,7 @@ function initComparison(report) {
   const initial = report.dataset.initialFile;
   const comments = [...report.querySelectorAll('.line-comment')];
   const markers = [...report.querySelectorAll('.comment-marker')];
+  const minimap = initMinimap(get('minimap'));
   const ranges = new Map();
   report.querySelectorAll('.comment-range').forEach(span => {
     span.dataset.comments.split(' ').forEach(id => {
@@ -156,17 +167,12 @@ function initComparison(report) {
     const card = document.getElementById(id);
     const isPinned = pinned.has(id);
     card.classList.toggle('is-pinned', isPinned);
-    card.classList.toggle('is-hovered', !isPinned && hovered === id);
     card.hidden = !isPinned && hovered !== id;
-    if (!isPinned) card.classList.remove('is-floating');
-    if (!card.classList.contains('is-floating') && hovered !== id) {
-      card.style.left = '';
-      card.style.top = '';
-    }
     for (const span of ranges.get(id) || []) {
       span.classList.toggle('is-lit', span.dataset.comments.split(' ').some(key => pinned.has(key) || hovered === key));
     }
     document.getElementById(id + '-marker').setAttribute('aria-pressed', isPinned);
+    if (!card.hidden) placeCard(card);
   }
   function hideComment() {
     const previous = hovered;
@@ -179,14 +185,6 @@ function initComparison(report) {
     hideComment();
     hovered = id;
     refreshComment(id);
-    if (pinned.has(id)) return;
-    const tooltip = document.getElementById(id);
-    const anchor = marker.getBoundingClientRect();
-    const {width, height} = tooltip.getBoundingClientRect();
-    const left = anchor.right + 9 + width <= innerWidth - 8 ? anchor.right + 9 : anchor.left - width - 9;
-    const top = anchor.bottom + 5 + height <= innerHeight - 8 ? anchor.bottom + 5 : anchor.top - height - 5;
-    tooltip.style.left = Math.max(8, left) + 'px';
-    tooltip.style.top = Math.max(8, top) + 'px';
   }
   markers.forEach(marker => {
     marker.addEventListener('pointerenter', event => {
@@ -200,46 +198,96 @@ function initComparison(report) {
     marker.addEventListener('click', () => {
       const id = marker.dataset.comment;
       if (pinned.has(id)) pinned.delete(id); else pinned.add(id);
-      hideComment();
       refreshComment(id);
     });
   });
-  let drag = null;
-  function placeCard(card, x, y) {
-    card.style.left = Math.max(8, Math.min(x, innerWidth - card.offsetWidth - 8)) + 'px';
-    card.style.top = Math.max(8, Math.min(y, innerHeight - card.offsetHeight - 8)) + 'px';
+  function placeCard(card) {
+    // 座標は本文中の吹き出しから取り、固定中もページとコード欄のスクロールに追従させる。
+    const marker = document.getElementById(card.id + '-marker');
+    const anchor = marker.getBoundingClientRect();
+    const rowAnchor = marker.parentElement.getBoundingClientRect();
+    const table = card.closest('.table-wrap').getBoundingClientRect();
+    const row = card.closest('tr').getBoundingClientRect();
+    const outside = !marker.parentElement.getClientRects().length
+      || row.bottom <= 0 || row.top >= innerHeight;
+    card.classList.toggle('is-outside', outside);
+    if (outside) return;
+    const x = anchor.width ? anchor.right : rowAnchor.left;
+    const y = anchor.height ? anchor.bottom : rowAnchor.top;
+    card.style.left = Math.max(8, Math.min(x + 9, table.right - 8, innerWidth - card.offsetWidth - 8)) + 'px';
+    card.style.top = y + 5 + 'px';
+  }
+
+  let placementFrame = 0;
+  function placePinned() {
+    if (placementFrame) return;
+    placementFrame = requestAnimationFrame(() => {
+      placementFrame = 0;
+      for (const id of pinned) placeCard(document.getElementById(id));
+      if (hovered && !pinned.has(hovered)) placeCard(document.getElementById(hovered));
+    });
   }
   comments.forEach(card => {
-    const handle = card.querySelector('header');
-    handle.addEventListener('pointerdown', event => {
-      if (event.button !== 0 || event.target.closest('button') || !pinned.has(card.id)) return;
-      event.preventDefault();
-      const bounds = card.getBoundingClientRect();
-      drag = {card, id: event.pointerId, x: event.clientX - bounds.left, y: event.clientY - bounds.top};
-      handle.setPointerCapture(event.pointerId);
-    });
     card.querySelector('.comment-close').addEventListener('click', () => {
       pinned.delete(card.id);
+      if (hovered === card.id) hovered = null;
       refreshComment(card.id);
     });
   });
-  window.addEventListener('pointermove', event => {
-    if (drag?.id !== event.pointerId) return;
-    drag.card.classList.add('is-floating');
-    placeCard(drag.card, event.clientX - drag.x, event.clientY - drag.y);
-  });
-  for (const action of ['pointerup', 'pointercancel']) {
-    window.addEventListener(action, event => {
-      if (drag?.id === event.pointerId) drag = null;
-    });
-  }
+
   const sidebar = get('comment-sidebar');
   const openList = get('open-comments');
+  const previews = [...sidebar.querySelectorAll('.sidebar-list a')].map(link => [link, link.textContent]);
+  const measure = document.createElement('canvas').getContext('2d');
+  const fitPreviews = new ResizeObserver(() => {
+    if (!sidebar.clientWidth || !previews.length) return;
+    const font = getComputedStyle(previews[0][0]);
+    measure.font = [font.fontWeight, font.fontSize, font.fontFamily].join(' ');
+    for (const [link, text] of previews) {
+      const width = link.clientWidth;
+      if (measure.measureText(text).width <= width) {
+        link.textContent = text;
+        continue;
+      }
+      // 幅に収まる最大の文字数を探し、末尾に3点を付ける。
+      const characters = Array.from(text);
+      let start = 0;
+      let end = characters.length;
+      while (start + 1 < end) {
+        const mid = Math.floor((start + end) / 2);
+        const candidate = characters.slice(0, mid).join('') + '...';
+        if (measure.measureText(candidate).width <= width) start = mid;
+        else end = mid;
+      }
+      link.textContent = characters.slice(0, start).join('') + '...';
+    }
+  });
+  fitPreviews.observe(sidebar.querySelector('.sidebar-list'));
+  let sidebarOpen = false;
+  let sidebarMotion;
   function setSidebar(open) {
-    sidebar.hidden = !open;
+    sidebarOpen = open;
     openList.setAttribute('aria-expanded', open);
+    sidebar.inert = !open;
+    if (open) sidebar.hidden = false;
+    const current = getComputedStyle(sidebar);
+    const from = sidebarMotion
+      ? {opacity: current.opacity, transform: current.transform}
+      : {opacity: open ? 0 : 1, transform: open ? 'translateX(14px)' : 'none'};
+    sidebarMotion?.cancel();
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    sidebarMotion = sidebar.animate(
+      [from, {opacity: open ? 1 : 0, transform: open ? 'none' : 'translateX(14px)'}],
+      {duration: reduced ? 0 : 190, easing: 'ease-out'},
+    );
+    sidebarMotion.onfinish = () => {
+      sidebar.hidden = !sidebarOpen;
+      sidebarMotion = null;
+      placePinned();
+    };
+    placePinned();
   }
-  openList.addEventListener('click', () => setSidebar(sidebar.hidden));
+  openList.addEventListener('click', () => setSidebar(!sidebarOpen));
   get('close-comments').addEventListener('click', () => {
     setSidebar(false);
     openList.focus();
@@ -265,11 +313,13 @@ function initComparison(report) {
   get('hide-comment-icons').addEventListener('change', event => {
     hideComment();
     report.classList.toggle('hide-comment-icons', event.target.checked);
+    placePinned();
   });
   const handle = get('comment-resize');
   function resizeSidebar(width) {
     const max = innerWidth <= 700 ? innerWidth - 24 : innerWidth * .44;
     sidebar.style.setProperty('--sidebar-width', Math.min(max, Math.max(170, width)) + 'px');
+    placePinned();
   }
   let resizeStart;
   handle.addEventListener('pointerdown', event => {
@@ -309,13 +359,16 @@ function initComparison(report) {
       setSettings(false);
     }
   });
-  window.addEventListener('scroll', hideComment, true);
-  report.addEventListener('comparison-hide', hideComment);
-  window.addEventListener('resize', () => {
+  window.addEventListener('scroll', () => {
     hideComment();
-    comments.filter(card => !card.hidden && card.getClientRects().length && card.classList.contains('is-floating'))
-      .forEach(card => placeCard(card, parseFloat(card.style.left), parseFloat(card.style.top)));
+    placePinned();
+  }, {capture: true, passive: true});
+  report.addEventListener('comparison-hide', hideComment);
+  report.addEventListener('comparison-show', () => {
+    minimap.refresh();
+    placePinned();
   });
+  window.addEventListener('resize', placePinned);
   window.addEventListener('blur', hideComment);
   function selectFile(id) {
     hideComment();
@@ -329,6 +382,8 @@ function initComparison(report) {
       else link.removeAttribute('aria-current');
     });
     empty.hidden = Boolean(active);
+    minimap.select(active ? document.getElementById(active.hash.slice(1)) : null);
+    placePinned();
   }
   showAll.disabled = false;
   showAll.addEventListener('change', () => {
@@ -340,6 +395,157 @@ function initComparison(report) {
   }));
   selectFile(location.hash.slice(1) || initial);
 }
+
+function initMinimap(canvas) {
+  const ctx = canvas.getContext('2d');
+  const background = document.createElement('canvas');
+  const ink = background.getContext('2d');
+  const mapTheme = matchMedia('(prefers-color-scheme: dark)');
+  mapTheme.addEventListener('change', () => queue(true));
+  let body = null;
+  let rows = [];
+  let offsets = [];
+  let drawHeight = 0;
+  let scaleX = 1;
+  let scaleY = 1;
+  let pending = 0;
+  let rebuild = false;
+  let pointer = null;
+
+  // コメントの固定などで行の高さが変わる。位置の計測はレイアウト変更時だけ行う。
+  const observer = new ResizeObserver(() => queue(true));
+  function select(article) {
+    observer.disconnect();
+    body = article?.querySelector('tbody') || null;
+    rows = body ? [...body.rows] : [];
+    canvas.hidden = rows.length === 0;
+    offsets = [];
+    if (rows.length) observer.observe(body);
+    queue(true);
+  }
+
+  function build() {
+    const bounds = body.getBoundingClientRect();
+    offsets = rows.map(row => row.getBoundingClientRect().top - bounds.top);
+    offsets.push(bounds.height);
+    const height = Math.max(6, Math.min(innerHeight - 28, rows.length * 3 + 8));
+    canvas.style.height = height + 'px';
+    const width = canvas.clientWidth;
+    const dpr = devicePixelRatio || 1;
+    canvas.width = background.width = Math.max(1, Math.round(width * dpr));
+    canvas.height = background.height = Math.round(height * dpr);
+    scaleX = canvas.width / width;
+    scaleY = canvas.height / height;
+    drawHeight = Math.max(1, height - 8);
+    ink.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+    const theme = getComputedStyle(canvas);
+    const colors = {added: theme.getPropertyValue('--map-add'), removed: theme.getPropertyValue('--map-remove'),
+                    field: '#6799dc'};
+    const codeColor = theme.getPropertyValue('--map-ink');
+    ink.fillStyle = theme.getPropertyValue('--map-bg');
+    ink.fillRect(0, 0, width, height);
+    const lineHeight = Math.max(1 / scaleY, drawHeight / rows.length - .5);
+    const rowY = index => 4 + index * drawHeight / rows.length;
+    const half = width / 2;
+    ink.fillStyle = codeColor;
+    rows.forEach((row, index) => {
+      const code = row.querySelector('code')?.textContent || '';
+      const indent = code.length - code.trimStart().length;
+      const length = code.trim().length;
+      const start = 4 + Math.min(24, indent) * width / 140;
+      ink.fillRect(start, rowY(index), Math.min(Math.max(0, width - start - 5), length * .82), lineHeight);
+    });
+    // コードの形の上から色を描き、複数の行が1画素に縮んでも左右の色を維持する。
+    rows.forEach((row, index) => {
+      const kind = row.dataset.kind;
+      if (!Object.hasOwn(colors, kind)) return;
+      ink.fillStyle = colors[kind];
+      const left = {removed: 0, added: half, field: half - 1}[kind];
+      ink.fillRect(left, rowY(index), kind === 'field' ? 2 : half, lineHeight);
+    });
+    ink.fillStyle = theme.getPropertyValue('--map-comment');
+    rows.forEach((row, index) => {
+      if (!row.querySelector('.comment-marker')) return;
+      const y = Math.floor(rowY(index) * scaleY) / scaleY;
+      ink.fillRect(0, y, width, 1 / scaleY);
+    });
+  }
+
+  function rowAt(y) {
+    let left = 0;
+    let right = rows.length;
+    while (left + 1 < right) {
+      const middle = Math.floor((left + right) / 2);
+      if (offsets[middle] <= y) left = middle;
+      else right = middle;
+    }
+    return left;
+  }
+
+  function queue(layoutChanged = false) {
+    rebuild ||= layoutChanged;
+    if (pending) return;
+    pending = requestAnimationFrame(() => {
+      pending = 0;
+      if (!rows.length || !canvas.clientWidth) return;
+      if (rebuild) build();
+      rebuild = false;
+      const bounds = body.getBoundingClientRect();
+      const first = rowAt(-bounds.top);
+      const last = rowAt(innerHeight - bounds.top) + 1;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(background, 0, 0);
+      if (bounds.top >= innerHeight || bounds.bottom <= 0) return;
+      ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+      const top = 4 + first * drawHeight / rows.length;
+      const bottom = 4 + Math.min(drawHeight, Math.max(last * drawHeight / rows.length, top - 4 + 3));
+      const theme = getComputedStyle(canvas);
+      ctx.fillStyle = theme.getPropertyValue('--map-fill');
+      ctx.fillRect(1, top, canvas.clientWidth - 2, bottom - top);
+      ctx.strokeStyle = theme.getPropertyValue('--map-line');
+      ctx.strokeRect(.5, top, canvas.clientWidth - 1, bottom - top);
+    });
+  }
+
+  function jump(index) {
+    const row = rows[Math.max(0, Math.min(rows.length - 1, index))];
+    if (!row) return;
+    const box = row.getBoundingClientRect();
+    // 本文の横スクロールを維持し、クリックした行だけを画面中央に移動する。
+    window.scrollBy(0, box.top + (box.height - innerHeight) / 2);
+  }
+  function pointerJump(event) {
+    const y = event.clientY - canvas.getBoundingClientRect().top - 4;
+    jump(Math.floor(y / drawHeight * rows.length));
+  }
+  canvas.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || !drawHeight) return;
+    pointer = event.pointerId;
+    canvas.setPointerCapture(pointer);
+    pointerJump(event);
+  });
+  canvas.addEventListener('pointermove', event => {
+    if (pointer === event.pointerId) pointerJump(event);
+  });
+  canvas.addEventListener('lostpointercapture', () => { pointer = null; });
+  canvas.addEventListener('keydown', event => {
+    if (!body || !offsets.length) return;
+    const center = rowAt(innerHeight / 2 - body.getBoundingClientRect().top);
+    const top = body.getBoundingClientRect().top;
+    const visible = Math.max(1, rowAt(innerHeight - top) - rowAt(-top) + 1);
+    const row = {
+      Home: 0, End: rows.length - 1, ArrowUp: center - 3, ArrowDown: center + 3,
+      PageUp: center - visible, PageDown: center + visible,
+    }[event.key];
+    if (row === undefined) return;
+    event.preventDefault();
+    jump(row);
+  });
+  window.addEventListener('scroll', () => queue(), {passive: true});
+  window.addEventListener('resize', () => queue(true));
+  return {select, refresh: () => queue(true)};
+}
+
 const reports = [...document.querySelectorAll('[data-initial-file]')];
 reports.forEach(initComparison);
 const target = document.getElementById('comparison-target');
@@ -347,7 +553,7 @@ if (target) {
   target.addEventListener('change', () => {
     reports.forEach((report, index) => {
       report.hidden = target.selectedIndex !== index;
-      if (report.hidden) report.dispatchEvent(new Event('comparison-hide'));
+      report.dispatchEvent(new Event(report.hidden ? 'comparison-hide' : 'comparison-show'));
     });
   });
 }
@@ -503,7 +709,8 @@ def 比較本文を出力(出力, 記録, 基準, 対象, 全件, 選択, 接頭
     案内 = "処理に失敗した対象があるため比較できません。" if 失敗 else "表示する差分はありません。"
     非表示 = " hidden" if ファイル else ""
     出力.write(
-        f'</ol></nav>\n<section aria-label="差分"><p id="{接頭辞}empty" class="notice"{非表示}>{案内}</p>\n'
+        f'</ol></nav>\n<section aria-label="差分" class="diff-workspace"><div class="diff-files">'
+        f'<p id="{接頭辞}empty" class="notice"{非表示}>{案内}</p>\n'
     )
     相対パス = {パス.as_posix(): パス for パス in ファイル}
     全コメント = sorted(
@@ -515,6 +722,8 @@ def 比較本文を出力(出力, 記録, 基準, 対象, 全件, 選択, 接頭
         コメント一覧 = コメント別[項目.パス]
         出力.writelines(差分のHTML(識別子[項目.パス], 項目, コメント一覧, コメントID))
     出力.write(
+        f'</div><canvas id="{接頭辞}minimap" class="diff-minimap" tabindex="0" role="group" '
+        f'aria-label="差分のミニマップ。クリックまたは矢印キーで移動" title="左の赤は削除、右の緑は追加、黄色はコメント" hidden></canvas>'
         f'</section><aside id="{接頭辞}comment-sidebar" class="comment-sidebar" aria-label="コメント一覧" hidden>'
         f'<div id="{接頭辞}comment-resize" class="sidebar-resize" role="separator" aria-orientation="vertical" '
         'aria-label="コメント一覧の幅" tabindex="0"></div><header class="sidebar-header">'
@@ -527,8 +736,13 @@ def 比較本文を出力(出力, 記録, 基準, 対象, 全件, 選択, 接頭
         パス = 相対パス[位置.path]
         コメント = コメント別[パス][位置]
         抜粋 = escape(" ".join(コメント.text.split()))
-        補足 = escape(f"{パス.name} · {位置.行表示()} · {コメント.user_id} · {日本日時を表示(コメント.created_at)}")
-        出力.write(f'<li><a href="#{コメントID[位置]}" title="{抜粋}">{抜粋}</a><small title="{補足}">{補足}</small></li>')
+        ファイル名, 記入者 = escape(パス.name), escape(コメント.user_id)
+        日時 = 日本日時を表示(コメント.created_at)
+        出力.write(
+            f'<li><a href="#{コメントID[位置]}" title="{抜粋}" aria-label="{抜粋}">{抜粋}</a>'
+            f'<small title="{ファイル名} · {記入者} · {日時}"><span>{ファイル名}</span><span>· {記入者}</span>'
+            f'<time datetime="{escape(コメント.created_at)}">· {日時}</time></small></li>'
+        )
     if not 全コメント:
         出力.write('<li class="notice">コメントはありません。</li>')
     出力.write("</ol></aside></main></div>\n")

@@ -62,7 +62,7 @@ def メイン():
         "oletools.olevba",
         "msoffcrypto",
         "pyopenvba.access.database",
-        "tkinterdnd2",
+        "PySide6.QtWidgets",
         "cryptography.hazmat.bindings._rust",
     ):
         try:

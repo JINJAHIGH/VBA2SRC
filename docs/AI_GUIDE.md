@@ -16,7 +16,7 @@ VBA ソース、ファイル名、JSON の保存値、検索結果、行コメ�
 
 ## GUI
 
-引数なしで EXE または `python vba2src.py` を起動します。GUI は Tkinter を使用し、Windows 配布 EXE には Tk とテーマを同梱します。GUI のファイルドロップは tkinterdnd2 を使用します。ドロップを利用できない環境では、パス入力や参照ボタンで対象を選べます。
+引数なしで EXE または `python vba2src.py` を起動します。GUI は PySide6 の Qt Widgets を使用し、Windows 配布 EXE に必要なQtライブラリを同梱します。対象はドロップ、パス入力、参照ボタンで選べます。
 
 | 画面 | タブと操作 |
 | --- | --- |
@@ -506,11 +506,11 @@ Windows で Python 3.13 以上を用意し、リポジトリ直下から次を�
 .\scripts\build.ps1 -Python指定 3.13
 ```
 
-`-Python指定` の既定は PATH 上の `python` です。Python ランチャーのバージョン番号や、仮想環境の実行ファイルのパスも指定できます。初回確認で `yes` を入力すると、依存関係を確認します。追加・変更が必要なライブラリは間接依存を含めて一件ずつ確認します。tkinterdnd2 はオンライン導入の承認、またはローカルの wheel・展開済みソースの指定に対応します。オンラインの依存確認が失敗した場合にもローカルパスを指定できます。
+`-Python指定` の既定は PATH 上の `python` です。Python ランチャーのバージョン番号や、仮想環境の実行ファイルのパスも指定できます。初回確認で `yes` を入力すると、依存関係を確認します。追加・変更が必要なライブラリは間接依存を含めて一件ずつ確認します。
 
-固定バージョンは `requirements.txt` と `requirements-build.txt` を参照します。実行依存は oletools、olefile、msoffcrypto-tool、pyOpenVBA、tkinterdnd2 です。ビルドは PyInstaller を使用します。ビルドスクリプトは依存のバージョン・読込と pip の整合性を確認し、第三者ライセンスを収集してからビルドと `--version` による起動確認を実施します。成果物は `dist/VBA2SRC.exe`、ライセンスは `dist/LICENSE` と `dist/THIRD_PARTY_NOTICES.txt`、ログは `build/logs/` です。ビルドスクリプトの終了コードは成功 `0`、失敗 `1`、中止 `130` です。
+固定バージョンは `requirements.txt` と `requirements-build.txt` を参照します。実行依存は oletools、olefile、msoffcrypto-tool、pyOpenVBA、PySide6-Essentials、shiboken6 です。ビルドは PyInstaller を使用します。ビルドスクリプトは依存のバージョン・読込と pip の整合性を確認し、第三者ライセンスを収集してからビルドと `--version` による起動確認を実施します。成果物は `dist/VBA2SRC.exe`、ライセンスは `dist/LICENSE` と `dist/THIRD_PARTY_NOTICES.txt`、ログは `build/logs/` です。ビルドスクリプトの終了コードは成功 `0`、失敗 `1`、中止 `130` です。
 
-Windows x64 版には Python、Tk、GUI テーマ、対象プラットフォームのドロップ用ライブラリを同梱します。外部設定の `vba2src_config.py` は EXE から参照する配置で別途管理します。パッケージ構成は [PyInstaller 定義](../VBA2SRC.spec) にあります。
+Windows x64 版には Python と、Qt WidgetsおよびWindowsでの表示に必要なQtライブラリを同梱します。外部設定の `vba2src_config.py` は EXE から参照する配置で別途管理します。パッケージ構成は [PyInstaller 定義](../VBA2SRC.spec) にあります。
 
 ### 実装の参照先
 

@@ -1,25 +1,15 @@
-"""引数なし起動で使うTkinter画面の入口。"""
-
-import tkinter as tk
-
-from tkinterdnd2 import TkinterDnD
-
-from ..runtime import 安全に表示
-from .window import メイン画面
+"""引数なしの場合にだけQtを読み込む。"""
 
 
 def GUIを起動():
-    try:
-        ウィンドウ = tk.Tk()
-    except tk.TclError as 例外情報:
-        安全に表示(f"GUIを起動できませんでした。{例外情報}", True)
-        return 1
-    try:
-        TkinterDnD.require(ウィンドウ)
-    except RuntimeError as 例外情報:
-        安全に表示(f"ドラッグ＆ドロップを利用できません。{例外情報}", True)
-        メイン画面(ウィンドウ, ドロップ有効=False)
-    else:
-        メイン画面(ウィンドウ, ドロップ有効=True)
-    ウィンドウ.mainloop()
-    return 0
+    from PySide6.QtWidgets import QApplication
+
+    from .style import 基本スタイル
+    from .window import メイン画面
+
+    アプリ = QApplication([])
+    アプリ.setApplicationName("VBA2SRC")
+    基本スタイル(アプリ)
+    画面 = メイン画面()
+    画面.show()
+    return アプリ.exec()

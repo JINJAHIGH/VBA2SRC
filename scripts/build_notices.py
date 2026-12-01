@@ -10,10 +10,9 @@ from packaging.requirements import Requirement
 
 
 def メイン():
-    未処理一覧 = ["oletools", "olefile", "msoffcrypto-tool", "pyOpenVBA", "tkinterdnd2", "PyInstaller"]
+    未処理一覧 = ["oletools", "olefile", "msoffcrypto-tool", "pyOpenVBA", "PySide6-Essentials", "PyInstaller"]
     処理済み = set()
-    Azureライセンス = リポジトリルート / "vba2src_app/gui/assets/azure/LICENSE"
-    章一覧 = [f"\n{'=' * 72}\nAzure-ttk-theme\n" + Azureライセンス.read_text(encoding="utf-8")]
+    章一覧 = []
     FontAwesome = リポジトリルート / "vba2src_app/assets/fontawesome"
     章一覧.append(f"\n{'=' * 72}\n" + (FontAwesome / "README.md").read_text(encoding="utf-8"))
     章一覧.append((FontAwesome / "LICENSE.txt").read_text(encoding="utf-8"))
@@ -25,6 +24,9 @@ def メイン():
             continue
         処理済み.add(正規化名)
         章一覧.append(f"\n{'=' * 72}\n{配布情報.metadata['Name']} {配布情報.version}\n")
+        ライセンス式 = 配布情報.metadata.get("License-Expression")
+        if ライセンス式:
+            章一覧.append(ライセンス式)
         検出済み = False
         for 対象ファイル in sorted(配布情報.files or [], key=str):
             if any(
@@ -35,11 +37,10 @@ def メイン():
                 if パス.is_file():
                     章一覧.append(f"\n{対象ファイル}\n" + パス.read_text(encoding="utf-8", errors="replace"))
                     検出済み = True
-        if not 検出済み:
+        if not 検出済み and not ライセンス式:
             章一覧.append(
                 str(
-                    配布情報.metadata.get("License-Expression")
-                    or 配布情報.metadata.get("License")
+                    配布情報.metadata.get("License")
                     or "See installed distribution metadata."
                 )
             )
