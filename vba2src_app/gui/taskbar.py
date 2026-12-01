@@ -1,23 +1,40 @@
-"""Windowsのスタートメニューにタスクバー固定用のショートカットを用意する。"""
+"""一時ドライブを使い、Windowsのタスクバー固定用ショートカットを用意する。"""
 
 import os
 import subprocess
 import sys
 from pathlib import Path
+from string import ascii_uppercase
+from tempfile import TemporaryDirectory
 
 ショートカット作成 = r"""
 $ErrorActionPreference = 'Stop'
 $shell = New-Object -ComObject WScript.Shell
-$path = $env:VBA2SRC_SHORTCUT_PATH
-if (-not $path) {
-    $path = Join-Path ($shell.SpecialFolders.Item('Programs')) 'VBA2SRC.lnk'
-}
-$link = $shell.CreateShortcut($path)
+$link = $shell.CreateShortcut($env:VBA2SRC_SHORTCUT_STAGING)
 $link.TargetPath = $env:VBA2SRC_SHORTCUT_TARGET
 $link.Arguments = $env:VBA2SRC_SHORTCUT_ARGUMENTS
 $link.WorkingDirectory = $env:VBA2SRC_SHORTCUT_DIRECTORY
 $link.Description = 'VBA2SRC'
 $link.Save()
+$path = $env:VBA2SRC_SHORTCUT_PATH
+if ($path) {
+    Copy-Item -LiteralPath $env:VBA2SRC_SHORTCUT_STAGING -Destination $path -Force
+} else {
+    $appPath = Join-Path $env:VBA2SRC_SHORTCUT_DIRECTORY 'VBA2SRC.lnk'
+    $programsPath = Join-Path ($shell.SpecialFolders.Item('Programs')) 'VBA2SRC.lnk'
+    $path = $programsPath
+    $fallback = $appPath
+    if ([IO.Path]::GetPathRoot($appPath).TrimEnd('\') -ne $env:SystemDrive) {
+        $path = $appPath
+        $fallback = $programsPath
+    }
+    try {
+        Copy-Item -LiteralPath $env:VBA2SRC_SHORTCUT_STAGING -Destination $path -Force
+    } catch {
+        $path = $fallback
+        Copy-Item -LiteralPath $env:VBA2SRC_SHORTCUT_STAGING -Destination $path -Force
+    }
+}
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 [Console]::WriteLine($path)
 """
@@ -34,20 +51,40 @@ def ショートカットを用意(保存先=None):
         if ウィンドウ版.is_file():
             実行先 = ウィンドウ版
         引数 = subprocess.list2cmdline([str(スクリプト)])
-    Windows = Path(os.environ["SystemRoot"])
-    PowerShell = Windows / "System32/WindowsPowerShell/v1.0/powershell.exe"
-    結果 = subprocess.run(
-        [str(PowerShell), "-NoProfile", "-NonInteractive", "-Command", ショートカット作成],
-        env={
-            **os.environ,
-            "VBA2SRC_SHORTCUT_PATH": str(保存先) if 保存先 is not None else "",
-            "VBA2SRC_SHORTCUT_TARGET": str(実行先),
-            "VBA2SRC_SHORTCUT_ARGUMENTS": 引数,
-            "VBA2SRC_SHORTCUT_DIRECTORY": str(作業先),
-        },
-        creationflags=subprocess.CREATE_NO_WINDOW,
-        capture_output=True,
-        check=True,
-        timeout=15,
-    )
+    システム = Path(os.environ["SystemRoot"]) / "System32"
+    PowerShell = システム / "WindowsPowerShell/v1.0/powershell.exe"
+    subst = システム / "subst.exe"
+    非表示 = dict(creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True)
+    try:
+        一時フォルダ = TemporaryDirectory(prefix="VBA2SRC-", dir=作業先 if len(作業先.drive) == 2 else None)
+    except OSError:
+        一時フォルダ = TemporaryDirectory(prefix="VBA2SRC-")
+    with 一時フォルダ as 作成先:
+        使用中 = {パス[:2].upper() for パス in os.listdrives()}
+        for 文字 in reversed(ascii_uppercase[3:]):
+            ドライブ = f"{文字}:"
+            if ドライブ not in 使用中:
+                割当 = subprocess.run([str(subst), ドライブ, 作成先], **非表示)
+                if 割当.returncode == 0:
+                    break
+        else:
+            raise OSError("ショートカット作成用の一時ドライブを割り当てられません。")
+        try:
+            # ピン留めで使うリンクとリンク先は、割り当て解除後も有効なパスを保存する。
+            結果 = subprocess.run(
+                [str(PowerShell), "-NoProfile", "-NonInteractive", "-Command", ショートカット作成],
+                env={
+                    **os.environ,
+                    "VBA2SRC_SHORTCUT_STAGING": f"{ドライブ}\\VBA2SRC.lnk",
+                    "VBA2SRC_SHORTCUT_PATH": str(Path(保存先).absolute()) if 保存先 is not None else "",
+                    "VBA2SRC_SHORTCUT_TARGET": str(実行先),
+                    "VBA2SRC_SHORTCUT_ARGUMENTS": 引数,
+                    "VBA2SRC_SHORTCUT_DIRECTORY": str(作業先),
+                },
+                check=True,
+                timeout=15,
+                **非表示,
+            )
+        finally:
+            subprocess.run([str(subst), ドライブ, "/d"], check=True, **非表示)
     return Path(結果.stdout.decode("utf-8").strip())
