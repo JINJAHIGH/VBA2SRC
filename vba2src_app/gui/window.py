@@ -15,6 +15,7 @@ from ..preferences import 設定を読む
 from ..run import 抽出を実行
 from .batch_window import 一括画面
 from .help_dialog import 使い方画面
+from .icons import アイコン画像
 from .results import 結果を読む, 閲覧結果を作成
 from .settings_dialog import 設定画面
 from .style import フォントを適用, フォント一覧を取得, 外観を設定, 状態のスタイル
@@ -55,6 +56,8 @@ class メイン画面:
         自身.操作部品 = []
 
         ウィンドウ.title("VBA2SRC")
+        自身.アプリアイコン = アイコン画像(ウィンドウ, "app")
+        ウィンドウ.iconphoto(True, 自身.アプリアイコン)
         幅 = min(1140, ウィンドウ.winfo_screenwidth() - 36)
         高さ = min(800, ウィンドウ.winfo_screenheight() - 70)
         ウィンドウ.geometry(f"{幅}x{高さ}")
@@ -162,9 +165,13 @@ class メイン画面:
             if 自身.ドロップ有効
             else "パスを入力するか、参照ボタンでOfficeファイルを選択してください。"
         )
-        ttk.Label(対象枠, text=案内, style="DropHint.TLabel").pack(anchor="w")
+        案内欄 = ttk.Label(対象枠, text=案内, style="DropHint.TLabel")
+        案内欄.pack(anchor="w")
         if 自身.ドロップ有効:
-            for 部品 in (対象枠, 自身.対象欄):
+            ドロップ画像 = アイコン画像(案内欄, "file-arrow-up")
+            案内欄.configure(image=ドロップ画像, compound="left")
+            案内欄.bind("<<ThemeChanged>>", lambda _: アイコン画像(案内欄, "file-arrow-up", ドロップ画像))
+            for 部品 in (対象枠, 自身.対象欄, 案内欄):
                 部品.drop_target_register(DND_FILES)
                 部品.dnd_bind("<<Drop>>", 自身.対象をドロップ)
 

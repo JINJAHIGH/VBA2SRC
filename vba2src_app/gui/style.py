@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from tkinter import font, ttk
 
+from .icons import アイコン画像
+
 状態のスタイル = {"成功": "Success", "失敗": "Error", "一部成功": "Partial"}
 
 
@@ -200,6 +202,12 @@ def スタイルを作成(ウィンドウ, スタイル, 色, Azureテーマ):
     スタイル.configure("Comment.TFrame", background=色.注意背景)
     スタイル.configure("Comment.TLabel", background=色.注意背景, foreground=色.本文)
     スタイル.configure("CommentMeta.TLabel", background=色.注意背景, foreground=色.注意)
+    スタイル.layout("Icon.TButton", [("Button.border", {"children": [
+        ("Button.padding", {"children": [("Button.label", {})]}),
+    ]})])
+    スタイル.configure("Icon.TButton", padding=4, borderwidth=0, relief="flat", background=色.パネル)
+    スタイル.map("Icon.TButton", background=[("active", 色.ホバー), ("focus", 色.選択)])
+    スタイル.configure("CommentClose.Icon.TButton", background=色.注意背景)
     スタイル.configure("DiffHeader.TFrame", background=色.ホバー)
     スタイル.configure("Treeview", fieldbackground=色.パネル, borderwidth=1)
     スタイル.configure("Treeview.Heading", padding=(6, 5), background=色.ホバー, relief="flat")
@@ -345,9 +353,8 @@ def プルダウンのスタイルを作成(ウィンドウ, スタイル, 色):
             (色.パネル, 色.罫線), (色.ホバー, 色.罫線), (色.パネル, 色.強調), (色.背景, 色.罫線)
         )
     ]
-    矢印, 強調矢印 = [
-        矢印画像を作成(ウィンドウ, 文字色) for 文字色 in (色.補足, 色.強調)
-    ]
+    矢印 = アイコン画像(ウィンドウ, "chevron-down")
+    強調矢印 = アイコン画像(ウィンドウ, "chevron-down-focus")
     スタイル.element_create(
         "Combobox.field", "image", 通常, ("disabled", 無効), ("pressed", フォーカス),
         ("focus", フォーカス), ("hover", ホバー), border=7, padding=2, width=21, height=21, sticky="nsew",
@@ -371,14 +378,6 @@ def プルダウンのスタイルを作成(ウィンドウ, スタイル, 色):
     )
     スタイル.configure("ComboboxPopdownFrame", padding=(3, 4), borderwidth=1, relief="solid")
     return [通常, ホバー, フォーカス, 無効, 矢印, 強調矢印]
-
-
-def 矢印画像を作成(ウィンドウ, 色):
-    画像 = tk.PhotoImage(master=ウィンドウ, width=27, height=12)
-    for 位置 in range(5):
-        for 横 in (7 + 位置, 15 - 位置):
-            画像.put(色, to=(横, 3 + 位置, 横 + 2, 5 + 位置))
-    return 画像
 
 
 def タブ画像を作成(ウィンドウ, 背景, 下線, 太さ):

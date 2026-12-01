@@ -121,16 +121,14 @@ class 設定画面(tk.Toplevel):
         from .taskbar import ショートカットを用意
 
         try:
-            パス = ショートカットを用意()
-            subprocess.Popen(["explorer.exe", f'/select,"{パス}"'])
+            ショートカットを用意()
         except (OSError, subprocess.SubprocessError) as 例外情報:
             自身.エラーを表示(f"タスクバー固定用のショートカットを用意できませんでした。{type(例外情報).__name__}")
             return
         自身.エラー欄.pack_forget()
         messagebox.showinfo(
             "タスクバーに追加",
-            "VBA2SRC のショートカットを右クリックし、「タスクバーにピン留めする」を選んでください。"
-            "\nメニューに見当たらない場合は、起動中のVBA2SRCのタスクバーアイコンを右クリックしてください。",
+            "タスクバーの VBA2SRC アイコンを右クリックし、「タスク バーにピン留めする」を選んでください。",
             parent=自身,
         )
 

@@ -6,16 +6,10 @@ from html import escape
 
 from .comparison_store import コメント範囲を割り当て, ファイルを書き出す, 日本日時を表示
 from .diff_rows import 差分一覧を取得
+from .icons import アイコンのSVG
 
 状態名 = {"変更": "changed", "追加": "added", "削除": "removed", "同一": "equal", "項目": "field"}
 記号 = {"追加": "+", "削除": "−"}
-吹き出し = (
-    '<svg viewBox="0 0 16 14" aria-hidden="true" fill="none">'
-    '<path d="M5 2h6a3 3 0 0 1 3 3v2a3 3 0 0 1-3 3H6l-3 2V9.3A3 3 0 0 1 2 7V5a3 3 0 0 1 3-3Z" '
-    'stroke="currentColor" stroke-width="1.25" stroke-linejoin="round"/>'
-    '<path d="M5.5 6h.01M8 6h.01M10.5 6h.01" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>'
-    '</svg>'
-)
 
 スタイル = """
 :root {
@@ -23,7 +17,7 @@ from .diff_rows import 差分一覧を取得
   --page: #f2f5f8; --panel: #fff; --ink: #1c2d40; --muted: #52667c; --line: #d7e1ec;
   --accent: #0b5da1; --select: #dcecfb; --field: #eef3fa;
   --comment: #fff5d9; --comment-ink: #493713; --comment-line: #99701b;
-  --comment-glass: rgb(255 248 228 / 91%); --comment-icon: #855d12;
+  --comment-glass: rgb(255 248 228 / 80%); --comment-icon: #bd8d00;
   --added: #e5f5ed; --removed: #fdecef; --good: #136045; --bad: #a5243e;
 }
 @media (prefers-color-scheme: dark) {
@@ -31,7 +25,7 @@ from .diff_rows import 差分一覧を取得
     --page: #131b25; --panel: #1d2937; --ink: #eaf1fa; --muted: #b3c4d7; --line: #3b4f66;
     --accent: #9bcbff; --select: #314b65; --field: #233449;
     --comment: #3c301d; --comment-ink: #fff0cd; --comment-line: #c99635;
-    --comment-glass: rgb(56 44 29 / 92%); --comment-icon: #f0cb7b;
+    --comment-glass: rgb(56 44 29 / 82%); --comment-icon: #ffd54a;
     --added: #174838; --removed: #562d3c; --good: #a9e5bc; --bad: #ffb6c3;
   }
 }
@@ -61,7 +55,8 @@ button:hover { background: var(--select); }
                    max-width: 44vw; height: calc(100vh - 32px); display: flex; flex-direction: column;
                    border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
 .sidebar-header { display: flex; align-items: center; gap: 9px; padding: 10px; border-bottom: 1px solid var(--line); }
-.sidebar-header button { padding: 1px 8px; }
+.icon-button { display: grid; place-items: center; width: 23px; height: 23px; padding: 0; color: var(--muted); }
+.icon-button svg { width: 10px; height: 10px; pointer-events: none; }
 .sidebar-list { overflow: auto; padding: 4px 12px; }
 .sidebar-list li { padding: 8px 0; border-bottom: 1px solid var(--line); }
 .sidebar-list a, .sidebar-list small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -71,21 +66,24 @@ button:hover { background: var(--select); }
 .sidebar-resize { position: absolute; inset: 0 auto 0 -7px; width: 12px; cursor: col-resize; touch-action: none; }
 .comment-anchor { position: relative; display: inline-block; width: 0; height: 0; vertical-align: baseline; }
 .hide-comment-icons :is(.comment-marker, .file-comment) { display: none; }
-.comment-marker, .file-comment { width: 15px; height: 13px; color: var(--comment-icon); }
-.comment-marker { position: absolute; top: -24px; left: calc(var(--slot, 0) * 16px); z-index: 1;
+.comment-marker, .file-comment { width: 21px; height: 19px; color: var(--comment-icon); }
+.comment-marker { position: absolute; top: -30px; left: calc(var(--slot, 0) * 22px); z-index: 1;
                   padding: 0; border: 0; border-radius: 4px; background: transparent; }
 .comment-marker:hover, .comment-marker:focus-visible { background: var(--comment); }
 .comment-marker svg, .file-comment svg { display: block; width: 100%; height: 100%; pointer-events: none; }
-.file-comment { flex: none; align-self: start; margin-top: .44em; }
-tr:has(.comment-anchor) td { padding-top: 11px; }
-.comment-range.is-lit { background: #f3cb58; color: #252015; }
+.file-comment { flex: none; align-self: start; margin-top: .12em; }
+tr:has(.comment-anchor) td { padding-top: 18px; }
+.comment-range.is-lit {
+  background: linear-gradient(#f3cb58, #f3cb58) center / 100% calc(100% - 4px) no-repeat;
+  color: #252015;
+}
 .comment-range.empty.is-lit::before { content: " "; }
 .line-comment.is-pinned { position: relative; inset: auto; margin: 5px 0; pointer-events: auto; overflow: auto; }
 .line-comment.is-pinned.is-floating { position: fixed; z-index: 6; margin: 0; }
 .line-comment.is-pinned header { cursor: grab; touch-action: none; user-select: none; }
 .line-comment.is-pinned header:active { cursor: grabbing; }
-.comment-close { display: none; padding: 0 4px; margin-inline-start: 8px; line-height: 1.2; }
-.line-comment.is-pinned .comment-close { display: block; float: right; }
+.comment-close { display: none; width: 18px; height: 18px; margin-inline-start: 8px; }
+.line-comment.is-pinned .comment-close { display: grid; float: right; }
 .line-comment.is-hovered { position: fixed; z-index: 5; }
 
 nav, article { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
@@ -372,8 +370,8 @@ def コメントのHTML(識別子, 位置, コメント):
     return (
         f'<aside class="line-comment" id="{識別子}" hidden data-side="{位置.side}" data-line="{位置.line}" '
         f'data-start-column="{開始}" data-end-line="{位置.end_line or 位置.line}" data-end-column="{終了}" '
-        f'data-user-id="{作者}"><header><button type="button" class="comment-close" '
-        f'aria-label="コメントの固定を解除">×</button>{側名} {位置.行表示()} ・ {作者} '
+        f'data-user-id="{作者}"><header><button type="button" class="comment-close icon-button" '
+        f'aria-label="コメントの固定を解除">{アイコンのSVG("xmark")}</button>{側名} {位置.行表示()} ・ {作者} '
         f'<time datetime="{日時}">{日時表示}</time>{更新}</header>'
         f"<p>{escape(コメント.text)}</p></aside>"
     )
@@ -386,7 +384,8 @@ def コードのHTML(本文, コメント範囲, 開始位置):
             yield (
                 f'<span class="comment-anchor"><button type="button" class="comment-marker" '
                 f'id="{識別子}-marker" data-comment="{識別子}" aria-label="コメントを固定または解除" '
-                f'aria-controls="{識別子}" aria-pressed="false" style="--slot:{位置}">{吹き出し}</button></span>'
+                f'aria-controls="{識別子}" aria-pressed="false" style="--slot:{位置}">'
+                f'{アイコンのSVG("comment")}</button></span>'
             )
         終了 = 境界[番号 + 1] if 番号 + 1 < len(境界) else 開始
         対象 = " ".join(
@@ -491,7 +490,8 @@ def 比較本文を出力(出力, 記録, 基準, 対象, 全件, 選択, 接頭
     コメント別 = {パス: 記録.ファイルのコメント(基準, 対象, パス) for パス in ファイル}
     for 項目 in ファイル.values():
         印 = (
-            f'<span class="file-comment" title="コメントあり" role="img" aria-label="コメントあり">{吹き出し}</span>'
+            '<span class="file-comment" title="コメントあり" role="img" aria-label="コメントあり">'
+            f'{アイコンのSVG("comment")}</span>'
             if コメント別[項目.パス]
             else ""
         )
@@ -518,7 +518,8 @@ def 比較本文を出力(出力, 記録, 基準, 対象, 全件, 選択, 接頭
         f'</section><aside id="{接頭辞}comment-sidebar" class="comment-sidebar" aria-label="コメント一覧" hidden>'
         f'<div id="{接頭辞}comment-resize" class="sidebar-resize" role="separator" aria-orientation="vertical" '
         'aria-label="コメント一覧の幅" tabindex="0"></div><header class="sidebar-header">'
-        f'<button id="{接頭辞}close-comments" aria-label="コメント一覧を閉じる">×</button><h2>コメント一覧</h2>'
+        f'<button id="{接頭辞}close-comments" class="icon-button" aria-label="コメント一覧を閉じる">'
+        f'{アイコンのSVG("xmark")}</button><h2>コメント一覧</h2>'
         f'<b class="count-comment" title="コメント数">{len(全コメント)}</b></header>'
         '<ol class="sidebar-list">'
     )

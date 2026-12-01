@@ -19,6 +19,7 @@ for ディレクトリ in (Path(sys.base_prefix), Path(sys.base_prefix) / "abi3t
 for 名前 in ("oletools", "olefile", "msoffcrypto-tool", "cryptography", "pyOpenVBA"):
     同梱データ += copy_metadata(名前)
 同梱データ += [("LICENSE", "."), ("vba2src_app/gui/assets/azure", "vba2src_app/gui/assets/azure")]
+同梱データ += [("vba2src_app/assets/fontawesome", "vba2src_app/assets/fontawesome")]
 ライセンス通知 = Path(SPECPATH) / "build/THIRD_PARTY_NOTICES.txt"
 if ライセンス通知.is_file():
     同梱データ += [(str(ライセンス通知), ".")]
@@ -32,4 +33,4 @@ Pythonアーカイブ = PYZ(解析定義.pure)
 実行オプション = [("X utf8", None, "OPTION")]
 実行ファイル = EXE(Pythonアーカイブ, 解析定義.scripts, 解析定義.binaries, 解析定義.datas, 実行オプション, name="VBA2SRC",
           debug=False, bootloader_ignore_signals=False, strip=False, upx=False,
-          console=False, disable_windowed_traceback=True)
+          console=False, disable_windowed_traceback=True, icon="vba2src_app/assets/fontawesome/app.ico")

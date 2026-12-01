@@ -1,6 +1,7 @@
 """一括抽出を使う比較画面と検索画面。"""
 
 import tkinter as tk
+import webbrowser
 from collections import Counter
 from pathlib import Path
 from tkinter import filedialog, ttk
@@ -21,7 +22,8 @@ from ..console import 表示値
 from ..diff_rows import 差分一覧を取得
 from ..file_compare import 比較を実行, 比較モード一覧
 from .diff_view import 差分ビュー
-from .line_comment import コメント一覧画面, コメント画面, 吹き出しアイコン
+from .icons import アイコン画像
+from .line_comment import コメント一覧画面, コメント画面
 from .style import テキスト欄, 画面の配色
 
 
@@ -425,7 +427,7 @@ class 一括画面:
         枠.pack(fill="both", expand=True)
         自身.差分一覧.configure(show=("tree", "headings"))
         自身.差分一覧.column("#0", width=34, minwidth=34, stretch=False)
-        自身.ファイル印 = 吹き出しアイコン(自身.差分一覧)
+        自身.ファイル印 = アイコン画像(自身.差分一覧, "comment")
         自身.差分一覧.column(0, stretch=True, minwidth=125)
         自身.差分一覧.column(1, stretch=False)
         自身.差分一覧.bind("<<TreeviewSelect>>", 自身.差分を表示)
@@ -436,7 +438,7 @@ class 一括画面:
 
     def 一覧の配色を反映(自身, イベント=None):
         色 = 画面の配色(自身.差分一覧)
-        吹き出しアイコン(自身.差分一覧, 自身.ファイル印)
+        アイコン画像(自身.差分一覧, "comment", 自身.ファイル印)
         for 状態, 文字色 in (("追加", 色.成功), ("削除", 色.エラー), ("変更", 色.強調)):
             自身.差分一覧.tag_configure(状態, foreground=文字色)
 
@@ -654,10 +656,19 @@ class 一括画面:
         )
         if not 保存先:
             return
+        パス = Path(保存先).resolve()
         記録, 比較組 = 自身.記録, 自身.比較組
         全件, 選択 = 自身.全件表示.get(), 自身.表示中のパス
         自身.アプリ.処理を開始(
             "現在の比較をHTMLに出力しています…",
-            lambda: 現在の比較をHTML保存(Path(保存先), 記録, *比較組, 全件=全件, 選択=選択),
-            lambda _: 自身.アプリ.状態を表示(f"HTMLを保存しました。{保存先}"),
+            lambda: 現在の比較をHTML保存(パス, 記録, *比較組, 全件=全件, 選択=選択),
+            lambda _: 自身.出力したHTMLを開く(パス),
         )
+
+    def 出力したHTMLを開く(自身, パス):
+        try:
+            開いた = webbrowser.open(パス.as_uri())
+        except (OSError, webbrowser.Error):
+            開いた = False
+        案内 = "HTMLを保存しました。" if 開いた else "HTMLを保存しました。ブラウザーで自動表示できませんでした。"
+        自身.アプリ.状態を表示(f"{案内}{パス}")

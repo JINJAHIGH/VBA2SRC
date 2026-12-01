@@ -7,30 +7,8 @@ from getpass import getuser
 from tkinter import font, ttk
 
 from ..comparison_store import 日本日時を表示, 比較日時を取得, 行コメント
-from .style import テキスト欄, 画面の配色
-
-
-def 吹き出しアイコン(親, 画像=None):
-    画像 = 画像 or tk.PhotoImage(master=親, width=15, height=13)
-    色 = 画面の配色(親).注意
-    輪郭 = (
-        "   #########",
-        "  #         #",
-        " #           #",
-        " #           #",
-        " #  #  #  #  #",
-        " #           #",
-        " #           #",
-        "  #         #",
-        "  #  #######",
-        "  # #",
-        "  ##",
-    )
-    for 行, 形 in enumerate(輪郭, 1):
-        for 列, 点 in enumerate(形):
-            if 点 == "#":
-                画像.put(色, to=(列, 行))
-    return 画像
+from .icons import アイコン画像
+from .style import テキスト欄
 
 
 class 補足プレビュー(tk.Toplevel):
@@ -56,12 +34,18 @@ class 補足プレビュー(tk.Toplevel):
 class コメントプレビュー(補足プレビュー):
     def __init__(自身, 親, コメント, 横, 縦, *, 移動=None, 解除=None):
         super().__init__(親)
-        自身.attributes("-alpha", 0.93)
+        自身.attributes("-alpha", 0.82)
         自身.移動 = 移動
         自身.つかんだ位置 = None
         枠 = 自身.本文枠
         if 解除 is not None:
-            ttk.Button(枠, text="×", width=2, command=解除).pack(side="right", anchor="n", padx=(8, 0))
+            閉じる画像 = アイコン画像(枠, "xmark")
+            解除ボタン = ttk.Button(
+                枠, text="固定を解除", image=閉じる画像, compound="image",
+                style="CommentClose.Icon.TButton", command=解除,
+            )
+            解除ボタン.pack(side="right", anchor="n", padx=(7, 0))
+            解除ボタン.bind("<<ThemeChanged>>", lambda _: アイコン画像(解除ボタン, "xmark", 閉じる画像))
         ttk.Label(
             枠,
             text=f"{コメント.user_id}  ・  {日本日時を表示(コメント.created_at)}",
@@ -118,7 +102,13 @@ class コメント一覧画面(ttk.Frame):
         super().__init__(親, padding=(10, 4, 4, 4), width=320)
         見出し = ttk.Frame(自身)
         見出し.pack(fill="x", pady=(0, 8))
-        ttk.Button(見出し, text="×", width=3, command=閉じる).pack(side="left", padx=(0, 7))
+        閉じる画像 = アイコン画像(見出し, "xmark")
+        閉じるボタン = ttk.Button(
+            見出し, text="コメント一覧を閉じる", image=閉じる画像, compound="image",
+            style="Icon.TButton", command=閉じる,
+        )
+        閉じるボタン.pack(side="left", padx=(0, 7))
+        閉じるボタン.bind("<<ThemeChanged>>", lambda _: アイコン画像(閉じるボタン, "xmark", 閉じる画像))
         ttk.Label(見出し, text="コメント一覧", style="Section.TLabel").pack(side="left")
         自身.件数 = ttk.Label(見出し, text="0", style="DiffComment.TLabel")
         自身.件数.pack(side="left", padx=(8, 0))

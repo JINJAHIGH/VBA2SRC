@@ -14,6 +14,9 @@ def メイン():
     処理済み = set()
     Azureライセンス = リポジトリルート / "vba2src_app/gui/assets/azure/LICENSE"
     章一覧 = [f"\n{'=' * 72}\nAzure-ttk-theme\n" + Azureライセンス.read_text(encoding="utf-8")]
+    FontAwesome = リポジトリルート / "vba2src_app/assets/fontawesome"
+    章一覧.append(f"\n{'=' * 72}\n" + (FontAwesome / "README.md").read_text(encoding="utf-8"))
+    章一覧.append((FontAwesome / "LICENSE.txt").read_text(encoding="utf-8"))
     while 未処理一覧:
         名前 = 未処理一覧.pop(0)
         配布情報 = メタデータ.distribution(名前)
