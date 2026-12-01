@@ -5,7 +5,7 @@ import os
 import re
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
@@ -13,6 +13,7 @@ from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 from .batch import 出力内容を読む, 抽出項目
 from .file_content import 表示内容を取得, 通常ファイル情報
 from .json_output import スキーマバージョン
+from .paths import 日本時間
 
 結果ファイル = "比較結果.json"
 コメントファイル = "コメント.json"
@@ -21,14 +22,13 @@ from .json_output import スキーマバージョン
 コメント形式 = "vba2src.line-comments"
 形式バージョン = 1
 処理状態 = {"成功", "一部成功", "失敗"}
-日本時間 = timezone(timedelta(hours=9), "JST")
 
 
 def 比較日時を取得():
-    return datetime.now().astimezone().isoformat(timespec="seconds")
+    return datetime.now(日本時間).isoformat(timespec="seconds")
 
 
-def コメント日時を表示(値):
+def 日本日時を表示(値):
     日時 = datetime.fromisoformat(値).astimezone(日本時間)
     return f"{日時.year:04d}/{日時.month}/{日時.day} {日時:%H:%M:%S}"
 

@@ -37,7 +37,7 @@ function ビルドログを表示 {
     param([string]$内容, [ConsoleColor]$色 = [ConsoleColor]::Gray)
     Write-Host $内容 -ForegroundColor $色
     if ($script:ログ書込器) {
-        $script:ログ書込器.WriteLine(('{0:yyyy-MM-dd HH:mm:ss} {1}' -f (Get-Date), $内容))
+        $script:ログ書込器.WriteLine(('{0:yyyy-MM-dd HH:mm:ss} {1}' -f ([DateTimeOffset]::UtcNow.ToOffset([TimeSpan]::FromHours(9))), $内容))
     }
 }
 
@@ -179,7 +179,7 @@ $終了コード = 1
 try {
     $ログフォルダ = Join-Path $script:ルート 'build/logs'
     [void][System.IO.Directory]::CreateDirectory($ログフォルダ)
-    $ログ保存先 = Join-Path $ログフォルダ ('build_{0}_{1}.log' -f (Get-Date -Format 'yyyyMMdd_HHmmss'), [Guid]::NewGuid().ToString('N').Substring(0, 8))
+    $ログ保存先 = Join-Path $ログフォルダ ('build_{0}_{1}.log' -f ([DateTimeOffset]::UtcNow.ToOffset([TimeSpan]::FromHours(9)).ToString('yyyyMMdd_HHmmss')), [Guid]::NewGuid().ToString('N').Substring(0, 8))
     $script:ログ書込器 = New-Object System.IO.StreamWriter($ログ保存先, $false, (New-Object System.Text.UTF8Encoding($false)))
     $script:ログ書込器.AutoFlush = $true
     $script:ログ書込器.NewLine = "`n"

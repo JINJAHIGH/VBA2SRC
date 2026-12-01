@@ -1,8 +1,10 @@
 """保存先の規則と、Windows互換の名前・衝突回避を管理する。"""
 
 import re
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+日本時間 = timezone(timedelta(hours=9), "JST")
 
 
 # ── 1. 保存先の決定 ──────────────────────────
@@ -50,7 +52,7 @@ def 結果フォルダを作成(親, ファイル名, 現在時刻=None):
     """ローカル時刻の名前を原子的に確保し、既存結果を上書きしない。"""
     親 = Path(親)
     親.mkdir(parents=True, exist_ok=True)
-    基準名 = f"{安全な保存名(ファイル名)}_{(現在時刻 or datetime.now()):%Y%m%d_%H%M%S}"
+    基準名 = f"{安全な保存名(ファイル名)}_{(現在時刻 or datetime.now(日本時間)):%Y%m%d_%H%M%S}"
     連番 = 0
     while True:
         パス = 親 / (基準名 if 連番 == 0 else f"{基準名}_{連番:03d}")

@@ -5,6 +5,7 @@ import stat
 import sys
 import time
 from dataclasses import dataclass
+from datetime import datetime
 from importlib import metadata as メタデータ
 from pathlib import Path
 from threading import get_ident
@@ -12,7 +13,7 @@ from threading import get_ident
 from . import __version__
 from .candidate_config import 候補設定エラー, 既定候補を読む
 from .model import 抽出結果
-from .paths import 保存先の親を決定, 結果フォルダを作成
+from .paths import 保存先の親を決定, 日本時間, 結果フォルダを作成
 from .preferences import 設定を読む
 from .runtime import LFログハンドラー, 例外を記録
 
@@ -74,7 +75,9 @@ def 抽出を実行(対象パス, 保存先=None, *, 詳細ログ=False, 種類�
             ログフォルダ = フォルダ / "ログ"
             ログフォルダ.mkdir()
             ログハンドラー = LFログハンドラー(ログフォルダ / "実行ログ.txt", encoding="utf-8")
-            ログハンドラー.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+            書式 = logging.Formatter("%(asctime)s %(levelname)s %(message)s")
+            書式.converter = lambda 時刻: datetime.fromtimestamp(時刻, 日本時間).timetuple()
+            ログハンドラー.setFormatter(書式)
             # 同じプロセスから並行実行しても、対象ごとのログを混在させない。
             実行スレッド = get_ident()
             ログハンドラー.addFilter(lambda レコード: レコード.thread == 実行スレッド)
@@ -92,6 +95,7 @@ def 抽出を実行(対象パス, 保存先=None, *, 詳細ログ=False, 種類�
 
         処理段階 = "入力ファイルの解析"
         from .extract import 抽出
+
         結果 = 抽出(対象, 候補)
         if 保存:
             from .output import 抽出結果を保存

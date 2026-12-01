@@ -410,6 +410,11 @@ class 一括画面:
         ).pack(anchor="w", pady=(0, 4))
         枠, 自身.差分一覧 = 表を作成(サイドバー, [("ファイル", 205), ("差分", 50)], 8)
         枠.pack(fill="both", expand=True)
+        自身.差分一覧.configure(show=("tree", "headings"))
+        自身.差分一覧.column("#0", width=34, minwidth=34, stretch=False)
+        自身.ファイル印 = tk.PhotoImage(master=自身.差分一覧, width=10, height=10)
+        for 行, 左右余白 in enumerate((3, 2, 1, 0, 0, 0, 0, 1, 2, 3)):
+            自身.ファイル印.put("#E9AA13", to=(左右余白, 行, 10 - 左右余白, 行 + 1))
         自身.差分一覧.column(0, stretch=True, minwidth=125)
         自身.差分一覧.column(1, stretch=False)
         自身.差分一覧.bind("<<TreeviewSelect>>", 自身.差分を表示)
@@ -513,9 +518,19 @@ class 一括画面:
         全件 = 自身.全件表示.get()
         for 名前, 項目 in 自身.比較ファイル.items():
             パス, 状態 = 項目.パス, 項目.状態
-            if 全件 or 状態 != "同一":
-                表示名 = パス.name if パス.parent == Path(".") else f"{パス.name}  /  {パス.parent.as_posix()}"
-                自身.差分一覧.insert("", "end", iid=名前, values=(表示名, 状態), tags=(状態,))
+            コメントあり = bool(自身.記録.ファイルのコメント(*自身.比較組, パス))
+            if 全件 or 状態 != "同一" or コメントあり:
+                表示名 = (
+                    パス.name if パス.parent == Path(".") else f"{パス.name}  /  {パス.parent.as_posix()}"
+                )
+                自身.差分一覧.insert(
+                    "",
+                    "end",
+                    iid=名前,
+                    values=(表示名, 状態),
+                    tags=(状態,),
+                    image=自身.ファイル印 if コメントあり else "",
+                )
         一覧 = 自身.差分一覧.get_children()
         if 一覧:
             初期選択 = 選択[0] if 選択 and 自身.差分一覧.exists(選択[0]) else 一覧[0]
@@ -555,8 +570,15 @@ class 一括画面:
             try:
                 コメントを更新(記録, 位置, コメント, 既存)
             finally:
-                自身.差分.コメントを表示(記録.ファイルのコメント(*比較組, パス))
-            自身.アプリ.状態を表示("コメントを削除しました。" if コメント is None else "コメントを更新しました。")
+                コメント一覧 = 記録.ファイルのコメント(*比較組, パス)
+                自身.差分.コメントを表示(コメント一覧)
+                if 自身.差分一覧.exists(パス.as_posix()):
+                    自身.差分一覧.item(パス.as_posix(), image=自身.ファイル印 if コメント一覧 else "")
+                if not コメント一覧 and 自身.比較ファイル[パス.as_posix()].状態 == "同一":
+                    自身.一覧を表示()
+            自身.アプリ.状態を表示(
+                "コメントを削除しました。" if コメント is None else "コメントを更新しました。"
+            )
 
         コメント画面(自身.画面, 位置, 既存, 確定)
 

@@ -35,7 +35,7 @@ class 配色:
     ),
     "vba2src-dark": 配色(
         "#141B25", "#1C2633", "#EDF3FB", "#AEBFD2", "#8BBEFF", "#3A4A60", "#263548",
-        "#324A65", "#A6E6BC", "#FFB1B7", "#F2D595", "#1B3B36", "#462C38", "#423823",
+        "#324A65", "#A6E6BC", "#FFB1B7", "#F2D595", "#174838", "#562D3C", "#3C301D",
     ),
 }
 
@@ -189,6 +189,11 @@ def スタイルを作成(ウィンドウ, スタイル, 色, Azureテーマ):
     スタイル.configure("DiffSummary.TLabel", foreground=色.補足, background=色.ホバー, padding=(8, 6))
     スタイル.configure("DiffAdded.TLabel", foreground=色.成功, background=色.追加背景, padding=(6, 2))
     スタイル.configure("DiffRemoved.TLabel", foreground=色.エラー, background=色.削除背景, padding=(6, 2))
+    スタイル.configure("DiffComment.TLabel", foreground=色.注意, background=色.注意背景, padding=(6, 2))
+    スタイル.configure("CommentBorder.TFrame", background=色.注意)
+    スタイル.configure("Comment.TFrame", background=色.注意背景)
+    スタイル.configure("Comment.TLabel", background=色.注意背景, foreground=色.本文)
+    スタイル.configure("CommentMeta.TLabel", background=色.注意背景, foreground=色.注意)
     スタイル.configure("DiffHeader.TFrame", background=色.ホバー)
     スタイル.configure("Treeview", fieldbackground=色.パネル, borderwidth=1)
     スタイル.configure("Treeview.Heading", padding=(6, 5), background=色.ホバー, relief="flat")

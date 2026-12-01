@@ -3,7 +3,7 @@
 from itertools import groupby
 from tkinter import font, ttk
 
-from .line_comment import コメントプレビュー
+from .line_comment import コメントプレビュー, 補足プレビュー
 from .style import テキスト欄, 画面の配色
 
 
@@ -21,11 +21,25 @@ class 差分ビュー(ttk.Frame):
         自身.件数.pack(side="left")
         自身.追加件数 = ttk.Label(集計, style="DiffAdded.TLabel")
         自身.削除件数 = ttk.Label(集計, style="DiffRemoved.TLabel")
+        自身.コメント件数 = ttk.Label(集計, style="DiffComment.TLabel")
+        for 欄, 説明 in (
+            (自身.追加件数, "コード追加"),
+            (自身.削除件数, "コード削除"),
+            (自身.コメント件数, "コメント数"),
+        ):
+            欄.bind("<Enter>", lambda イベント, 説明=説明: 自身.集計の説明を表示(イベント.widget, 説明))
+            欄.bind("<Leave>", 自身.プレビューを閉じる)
+            欄.bind("<Unmap>", 自身.プレビューを閉じる)
         自身.名前 = ttk.Label(ヘッダー, style="DiffHeader.TLabel")
         自身.名前.pack(side="left", fill="x", expand=True)
 
         設定 = dict(
-            highlightthickness=0, wrap="none", height=8, font="TkDefaultFont", state="disabled", pady=5,
+            highlightthickness=0,
+            wrap="none",
+            height=8,
+            font="TkDefaultFont",
+            state="disabled",
+            pady=5,
         )
         自身.番号 = テキスト欄(自身, width=13, padx=6, takefocus=False, tabstyle="wordprocessor", **設定)
         自身.本文 = テキスト欄(自身, width=24, padx=7, **設定)
@@ -130,12 +144,16 @@ class 差分ビュー(ttk.Frame):
 
     def コメントを表示(自身, コメント):
         自身.プレビューを閉じる()
-        更新 = {
-            終端: コメント[側, 値]
-            for 表示行番号, (旧, 新) in enumerate(自身.行番号一覧, 1)
-            for 側, 値, _, 終端 in 自身.番号の位置を列挙(表示行番号, 旧, 新)
-            if (側, 値) in コメント
-        } if コメント else {}
+        更新 = (
+            {
+                終端: コメント[側, 値]
+                for 表示行番号, (旧, 新) in enumerate(自身.行番号一覧, 1)
+                for 側, 値, _, 終端 in 自身.番号の位置を列挙(表示行番号, 旧, 新)
+                if (側, 値) in コメント
+            }
+            if コメント
+            else {}
+        )
         if 更新.keys() != 自身.コメント印.keys():
             自身.番号.configure(state="normal")
             for 印 in 更新.keys() ^ 自身.コメント印.keys():
@@ -148,6 +166,16 @@ class 差分ビュー(ttk.Frame):
             自身.番号.configure(state="disabled")
             自身.番号.tag_raise("コメント付き")
         自身.コメント印 = 更新
+        自身.コメント件数.pack_forget()
+        if コメント:
+            自身.コメント件数.configure(text=f"・{len(コメント)}")
+            自身.コメント件数.pack(side="left", padx=(0, 4))
+
+    def 集計の説明を表示(自身, 欄, 説明):
+        自身.プレビューを閉じる()
+        自身.プレビュー = 補足プレビュー(欄)
+        ttk.Label(自身.プレビュー.本文枠, text=説明, style="Comment.TLabel").pack()
+        自身.プレビュー.位置を表示(欄, 欄.winfo_rootx(), 欄.winfo_rooty() + 欄.winfo_height())
 
     def プレビューを反映(自身, イベント):
         if not 自身.コメント印:
@@ -165,7 +193,10 @@ class 差分ビュー(ttk.Frame):
             自身.プレビューを閉じる()
             自身.表示中の印 = 印
             自身.プレビュー = コメントプレビュー(
-                自身.番号, 自身.コメント印[印], 自身.番号.winfo_rootx() + 横 + 幅, 自身.番号.winfo_rooty() + 縦,
+                自身.番号,
+                自身.コメント印[印],
+                自身.番号.winfo_rootx() + 横 + 幅,
+                自身.番号.winfo_rooty() + 縦,
             )
 
     def プレビューを閉じる(自身, イベント=None):
@@ -209,6 +240,7 @@ class 差分ビュー(ttk.Frame):
     def 内容を設定(自身, 行一覧, *, コード表示=False):
         自身.プレビューを閉じる()
         自身.コメント印 = {}
+        自身.コメント件数.pack_forget()
         自身.行番号一覧 = [(旧, 新) for _, 旧, 新, _ in 行一覧]
         最大桁数 = max(len(str(番号)) for 行 in 行一覧 for 番号 in 行[1:3])
         自身.桁数 = max(3, 最大桁数) if 最大桁数 else 0

@@ -10,7 +10,7 @@ from tempfile import NamedTemporaryFile
 
 from .file_content import 表示内容を取得, 通常ファイル情報
 from .output import 抽出出力を列挙
-from .paths import 安全な保存名
+from .paths import 安全な保存名, 日本時間
 from .run import 抽出を実行
 
 対応拡張子 = frozenset(
@@ -58,7 +58,7 @@ def フォルダを検索(親, 再帰, 除外フォルダ, 除外ファイル):
 def 作業フォルダを作成(親, 名前, モード):
     if 名前 and (名前 != 安全な保存名(名前) or 名前 in (".", "..")):
         raise ValueError("フォルダ名にはWindowsで使用できる名前を入力してください。")
-    名前 = 名前 or f"{モード}_{datetime.now():%Y%m%d_%H%M%S}"
+    名前 = 名前 or f"{モード}_{datetime.now(日本時間):%Y%m%d_%H%M%S}"
     親.mkdir(parents=True, exist_ok=True)
     番号 = 0
     while True:
