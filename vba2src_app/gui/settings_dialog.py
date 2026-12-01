@@ -1,7 +1,9 @@
 """保存先、外観、書体の初期値を編集する設定画面。"""
 
+import os
+import subprocess
 import tkinter as tk
-from tkinter import filedialog, ttk
+from tkinter import filedialog, messagebox, ttk
 
 from ..preferences import GUI設定, 設定を保存
 from .password_settings import 候補設定
@@ -82,6 +84,10 @@ class 設定画面(tk.Toplevel):
                 row=行, column=2, sticky="w", pady=(6, 0)
             )
 
+        if os.name == "nt":
+            ttk.Separator(基本).pack(fill="x", pady=12)
+            ttk.Button(基本, text="タスクバーに追加", command=自身.タスクバーへ追加).pack(anchor="w")
+
         自身.エラー欄 = ttk.Label(枠, textvariable=自身.エラー, style="Error.TLabel", wraplength=455)
         操作欄 = ttk.Frame(枠, style="Workspace.TFrame")
         自身.操作欄 = 操作欄
@@ -110,6 +116,23 @@ class 設定画面(tk.Toplevel):
         )
         if パス:
             自身.保存先.set(パス)
+
+    def タスクバーへ追加(自身):
+        from .taskbar import ショートカットを用意
+
+        try:
+            パス = ショートカットを用意()
+            subprocess.Popen(["explorer.exe", f'/select,"{パス}"'])
+        except (OSError, subprocess.SubprocessError) as 例外情報:
+            自身.エラーを表示(f"タスクバー固定用のショートカットを用意できませんでした。{type(例外情報).__name__}")
+            return
+        自身.エラー欄.pack_forget()
+        messagebox.showinfo(
+            "タスクバーに追加",
+            "VBA2SRC のショートカットを右クリックし、「タスクバーにピン留めする」を選んでください。"
+            "\nメニューに見当たらない場合は、起動中のVBA2SRCのタスクバーアイコンを右クリックしてください。",
+            parent=自身,
+        )
 
     def 初期化(自身):
         自身.保存先.set("")
