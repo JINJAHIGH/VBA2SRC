@@ -1,14 +1,12 @@
-"""通常の抽出結果を使った比較、検索、HTMLレポート。"""
+"""通常の抽出結果を使った比較と検索。"""
 
 import json
 from dataclasses import dataclass
 from datetime import datetime
 from difflib import SequenceMatcher
-from html import escape
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 
-from .file_content import 表示内容を取得, 通常ファイル情報
+from .file_content import 通常ファイル情報
 from .output import 抽出出力を列挙
 from .paths import 安全な保存名, 日本時間
 from .run import 抽出を実行
@@ -229,66 +227,3 @@ def 一致箇所を検索(結果, キーワード, 種類, 進捗):
                 if 検索語 in 検索値.casefold():
                     一致.append((str(項目.パス), 分類, f"{パス.as_posix()} / {場所}", 値))
     return 一致
-
-
-def HTML明細を列挙(基準, 対象一覧, 種類, 成果物一覧):
-    for 対象 in 対象一覧:
-        左, 右 = 比較に使う内容(基準, 対象)
-        yield f"<section><h2>{escape(str(基準.パス))} ⇄ {escape(str(対象.パス))}</h2>\n"
-        for 項目 in (基準, 対象):
-            yield f"<p>{escape(項目.パス.name)}　{escape(項目.状態)}　{escape(項目.診断)}</p>\n"
-        if "失敗" in (基準.状態, 対象.状態):
-            yield "<p>読込みまたは抽出に失敗した対象との比較は行えません。</p></section>\n"
-            continue
-        件数 = 0
-        for 相対, 状態 in 比較対象一覧(左, 右):
-            左内容, 右内容 = 左.get(相対), 右.get(相対)
-            分類 = {
-                情報の種類(相対, 内容) for 内容 in (左内容, 右内容) if 内容 is not None
-            }
-            if 種類 != "すべて" and 種類 not in 分類:
-                continue
-            if 成果物一覧 is not None and 相対 not in 成果物一覧:
-                continue
-            件数 += 1
-            表示状態 = f"{状態}（バイナリ）" if "バイナリファイル" in 分類 else 状態
-            yield f"<details open><summary>{escape(表示状態)}　{escape(相対.as_posix())}</summary>\n"
-            yield (
-                "<table><thead><tr><th>差分</th><th>位置</th><th>基準</th><th>位置</th><th>比較対象</th></tr></thead><tbody>"
-            )
-            for 行 in 差分行(*表示内容を取得(左内容, 右内容)):
-                色 = {"追加": "add", "削除": "del", "変更": "edit"}.get(行[0], "")
-                yield (
-                    f'<tr class="{色}">' + "".join(f"<td>{escape(str(値))}</td>" for 値 in 行) + "</tr>\n"
-                )
-            yield "</tbody></table></details>\n"
-        if not 件数:
-            yield "<p>選択された範囲に差分はありません。</p>\n"
-        yield "</section>\n"
-
-
-def HTMLを保存(パス, 基準, 対象一覧, 種類, 成果物一覧=None):
-    パス = Path(パス)
-    パス.parent.mkdir(parents=True, exist_ok=True)
-    一時パス = None
-    try:
-        with NamedTemporaryFile(
-            mode="w", encoding="utf-8", newline="\n", dir=パス.parent, delete=False
-        ) as 出力:
-            一時パス = Path(出力.name)
-            出力.write("""<!doctype html><html lang="ja"><meta charset="utf-8">
-<title>VBA2SRC 比較結果</title><style>
-body{font:16px system-ui,sans-serif;color:#17243a;background:#f4f6fa;margin:2rem}
-section,details{background:white;border:1px solid #d7dfeb;border-radius:8px;padding:1rem;margin:1rem 0}
-h2{font-size:1rem;overflow-wrap:anywhere}summary{font-weight:bold}table{width:100%;border-collapse:collapse;margin-top:1rem;table-layout:fixed}
-td,th{text-align:left;vertical-align:top;padding:.3rem;border-bottom:1px solid #d7dfeb;overflow-wrap:anywhere}
-td{white-space:pre-wrap;font-family:monospace}th:nth-child(1),th:nth-child(2),th:nth-child(4){width:8%}
-.add{background:#e7f5ed}.del{background:#fcebed}.edit{background:#fff2d9}
-</style><h1>VBA2SRC 比較結果</h1>
-""")
-            出力.writelines(HTML明細を列挙(基準, 対象一覧, 種類, 成果物一覧))
-            出力.write("</html>\n")
-        一時パス.replace(パス)
-    finally:
-        if 一時パス is not None:
-            一時パス.unlink(missing_ok=True)

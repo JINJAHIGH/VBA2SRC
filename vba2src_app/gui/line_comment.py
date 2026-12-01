@@ -1,12 +1,22 @@
-"""差分の行に付けるコメントを編集する。"""
+"""差分のコメントのアイコン、プレビューと編集画面。"""
 
 import tkinter as tk
+from bisect import bisect_right
 from dataclasses import replace
 from getpass import getuser
-from tkinter import ttk
+from tkinter import font, ttk
 
 from ..comparison_store import 日本日時を表示, 比較日時を取得, 行コメント
 from .style import テキスト欄
+
+
+def 吹き出しアイコン(親):
+    画像 = tk.PhotoImage(master=親, width=12, height=11)
+    for 行, 左, 右 in ((1, 2, 10), (2, 1, 11), (3, 1, 11), (4, 1, 11), (5, 1, 11),
+                      (6, 1, 11), (7, 2, 10), (8, 3, 6), (9, 3, 5)):
+        画像.put("#D7A016", to=(左, 行, 右, 行 + 1))
+    画像.put("#644900", to=(3, 4, 9, 5))
+    return 画像
 
 
 class 補足プレビュー(tk.Toplevel):
@@ -56,10 +66,70 @@ class コメントプレビュー(補足プレビュー):
         自身.位置を表示(親, 横, 縦)
 
 
+class コメント一覧画面(ttk.Frame):
+    def __init__(自身, 親, 閉じる, 移動):
+        super().__init__(親, padding=(10, 4, 4, 4), width=320)
+        見出し = ttk.Frame(自身)
+        見出し.pack(fill="x", pady=(0, 8))
+        ttk.Button(見出し, text="×", width=3, command=閉じる).pack(side="left", padx=(0, 7))
+        ttk.Label(見出し, text="コメント一覧", style="Section.TLabel").pack(side="left")
+        枠 = ttk.Frame(自身)
+        枠.pack(fill="both", expand=True)
+        自身.本文 = テキスト欄(枠, width=20, height=8, wrap="none", padx=8, pady=5, state="disabled")
+        縦 = ttk.Scrollbar(枠, orient="vertical", command=自身.本文.yview)
+        自身.本文.configure(yscrollcommand=縦.set)
+        縦.pack(side="right", fill="y")
+        自身.本文.pack(fill="both", expand=True)
+        自身.移動 = 移動
+        自身.項目 = []
+        自身.補足書体 = font.Font(root=自身)
+        自身.本文.bind("<Configure>", 自身.描画)
+        自身.本文.bind("<<ThemeChanged>>", 自身.描画)
+
+    def 表示(自身, 項目):
+        自身.項目 = 項目
+        自身.描画()
+
+    def 描画(自身, イベント=None):
+        本文 = 自身.本文
+        標準 = font.nametofont("TkDefaultFont", root=自身)
+        自身.補足書体.configure(family=標準.actual("family"), size=max(7, abs(標準.actual("size")) - 2))
+        暗色 = ttk.Style(自身).theme_use() == "vba2src-dark"
+        本文.tag_configure("リンク", foreground="#FFD65A" if 暗色 else "#785500", underline=True, spacing1=5)
+        本文.tag_configure("補足", foreground="#B3C4D7" if 暗色 else "#52667C",
+                         font=自身.補足書体, spacing3=6)
+        先頭 = 本文.yview()[0]
+        本文.configure(state="normal")
+        本文.delete("1.0", "end")
+        for タグ in 本文.tag_names():
+            if タグ.startswith("位置"):
+                本文.tag_delete(タグ)
+        幅 = max(0, 本文.winfo_width() - 22)
+        for 番号, (位置, コメント) in enumerate(自身.項目):
+            タグ = f"位置{番号}"
+            抜粋 = " ".join(コメント.text.split())
+            補足 = f"{位置.path.rsplit('/', 1)[-1]} · {位置.行表示()} · {コメント.user_id} · {日本日時を表示(コメント.created_at)}"
+            for 文字列, 書体, 種類 in ((抜粋, 標準, "リンク"), (補足, 自身.補足書体, "補足")):
+                # 横幅に合わせて文字列を詰めても、各項目は必ず2行で表示する。
+                表示 = 文字列
+                if 書体.measure(表示) > 幅:
+                    切断 = bisect_right(range(len(文字列)), 幅 - 書体.measure("…"),
+                                      key=lambda 文字数: 書体.measure(文字列[:文字数])) - 1
+                    表示 = 文字列[:max(0, 切断)].rstrip() + "…"
+                本文.insert("end", 表示 + "\n", (種類, タグ) if 種類 == "リンク" else (種類,))
+            本文.tag_bind(タグ, "<Button-1>", lambda イベント, 位置=位置: 自身.移動(位置))
+            本文.tag_bind(タグ, "<Enter>", lambda イベント: 本文.configure(cursor="hand2"))
+            本文.tag_bind(タグ, "<Leave>", lambda イベント: 本文.configure(cursor=""))
+        if not 自身.項目:
+            本文.insert("end", "コメントはありません。")
+        本文.configure(state="disabled")
+        本文.yview_moveto(先頭)
+
+
 class コメント画面(tk.Toplevel):
     def __init__(自身, 親, 位置, 既存, 確定):
         super().__init__(親)
-        自身.title("行コメント")
+        自身.title("コメント")
         自身.transient(親.winfo_toplevel())
         自身.minsize(420, 240)
         自身.確定 = 確定
@@ -68,7 +138,11 @@ class コメント画面(tk.Toplevel):
         枠 = ttk.Frame(自身, padding=16)
         枠.pack(fill="both", expand=True)
         側 = "変更前" if 位置.side == "old" else "変更後"
-        ttk.Label(枠, text=f"{側} {位置.line}行", style="Section.TLabel").pack(anchor="w")
+        範囲 = (
+            位置.行表示() if 位置.start_column is None else
+            f"{位置.line}行 {位置.start_column + 1}文字目から {位置.end_line}行 {位置.end_column + 1}文字目の手前まで"
+        )
+        ttk.Label(枠, text=f"{側} {範囲}", style="Section.TLabel", wraplength=460).pack(anchor="w")
         ttk.Label(枠, text=位置.path, wraplength=460, style="Muted.TLabel").pack(anchor="w", pady=(2, 6))
         作者 = (
             f"{既存.user_id}  ・  {日本日時を表示(既存.created_at)}"

@@ -21,6 +21,7 @@ from .paths import 日本時間
 比較形式 = "vba2src.comparison"
 コメント形式 = "vba2src.line-comments"
 形式バージョン = 1
+コメントバージョン = 2
 処理状態 = {"成功", "一部成功", "失敗"}
 
 
@@ -40,6 +41,31 @@ class 行参照:
     path: str
     side: str
     line: int
+    start_column: int | None = None
+    end_line: int | None = None
+    end_column: int | None = None
+
+    def 行表示(自身):
+        終了行 = 自身.end_line or 自身.line
+        return f"{自身.line}行" if 終了行 == 自身.line else f"{自身.line}–{終了行}行"
+
+
+def コメント範囲を割り当て(行一覧, コメント一覧):
+    """各コメントの範囲を、差分に表示する行と文字位置に変換する。"""
+    if not コメント一覧:
+        return
+    行位置 = {
+        (側, 番号): (表示行, len(内容))
+        for 表示行, (_, 旧, 新, 内容) in enumerate(行一覧, 1)
+        for 側, 番号 in (("old", 旧), ("new", 新))
+        if 番号
+    }
+    for 位置 in コメント一覧:
+        for 番号 in range(位置.line, (位置.end_line or 位置.line) + 1):
+            表示行, 長さ = 行位置[位置.side, 番号]
+            開始 = (位置.start_column or 0) if 番号 == 位置.line else 0
+            終了 = 位置.end_column if 番号 == (位置.end_line or 位置.line) else None
+            yield 位置, 表示行, 開始, 長さ if 終了 is None else 終了
 
 
 @dataclass(frozen=True)
@@ -63,7 +89,7 @@ class 比較記録:
 
     def ファイルのコメント(自身, 基準, 対象, パス):
         return {
-            (位置.side, 位置.line): コメント
+            位置: コメント
             for 位置, コメント in 自身.コメント.items()
             if (位置.base, 位置.target, 位置.path) == (基準, 対象, パス.as_posix())
         }
@@ -123,12 +149,12 @@ def 比較記録を保存(記録):
     )
 
 
-def JSONを読み込む(パス, 形式):
+def JSONを読み込む(パス, 形式, 対応バージョン=(形式バージョン,)):
     try:
         値 = json.loads(フォルダ内のデータを読む(パス), object_pairs_hook=JSON項目を確認)
         if not isinstance(値, dict) or 値.get("schema") != 形式:
             raise ValueError("ファイル形式が異なります。")
-        if type(値.get("version")) is not int or 値["version"] != 形式バージョン:
+        if type(値.get("version")) is not int or 値["version"] not in 対応バージョン:
             raise ValueError("このバージョンには対応していません。")
         return 値
     except ValueError as 例外:
@@ -250,7 +276,7 @@ def コメントを読む(記録):
     from .diff_rows import 差分一覧を取得
 
     try:
-        値 = JSONを読み込む(記録.フォルダ / コメントファイル, コメント形式)
+        値 = JSONを読み込む(記録.フォルダ / コメントファイル, コメント形式, (1, コメントバージョン))
     except FileNotFoundError:
         return {}
     try:
@@ -281,11 +307,28 @@ def コメントを読む(記録):
                 差分 = 差分一覧[比較組][パス]
                 側 = 0 if 位置.side == "old" else 1
                 if 差分.既存行 is not None:
-                    番号一覧[番号キー] = {行[側 + 1] for 行 in 差分.既存行 if 行[側 + 1]}
+                    番号一覧[番号キー] = {行[側 + 1]: len(行[3]) for 行 in 差分.既存行 if 行[側 + 1]}
                 else:
                     本文 = 表示内容を取得(差分.左, 差分.右)[側]
-                    番号一覧[番号キー] = range(1, len(本文.splitlines()) + 1) if isinstance(本文, str) else ()
-            値を確認(位置.line in 番号一覧[番号キー])
+                    番号一覧[番号キー] = (
+                        {番号: len(行) for 番号, 行 in enumerate(本文.splitlines(), 1)}
+                        if isinstance(本文, str) else {}
+                    )
+            行の長さ = 番号一覧[番号キー]
+            値を確認(位置.line in 行の長さ)
+            if (位置.start_column, 位置.end_line, 位置.end_column) != (None, None, None):
+                値を確認(
+                    all(type(値) is int for 値 in (位置.start_column, 位置.end_line, 位置.end_column))
+                    and 0 <= 位置.start_column <= 行の長さ[位置.line]
+                    and 位置.line <= 位置.end_line
+                    and 位置.end_line in 行の長さ
+                    and 0 <= 位置.end_column <= 行の長さ[位置.end_line]
+                    and (
+                        (位置.end_line, 位置.end_column) > (位置.line, 位置.start_column)
+                        or 位置.end_line == 位置.line and 行の長さ[位置.line] == 0
+                    )
+                    and all(番号 in 行の長さ for 番号 in range(位置.line, 位置.end_line + 1))
+                )
             コメント一覧[位置] = コメント
         return コメント一覧
     except (AttributeError, KeyError, TypeError, ValueError) as 例外:
@@ -295,9 +338,11 @@ def コメントを読む(記録):
 def コメントを書き出す(記録, 一覧):
     JSONを書き出す(
         記録.フォルダ / コメントファイル,
-        {"schema": コメント形式, "version": 形式バージョン, "comparison_id": 記録.識別子,
+        {"schema": コメント形式, "version": コメントバージョン, "comparison_id": 記録.識別子,
          "comments": [{"location": asdict(位置), "comment": asdict(一覧[位置])}
-                      for 位置 in sorted(一覧, key=lambda 行: (行.base, 行.target, 行.path, 行.side, 行.line))]},
+                      for 位置 in sorted(一覧, key=lambda 行: (
+                          行.base, 行.target, 行.path, 行.side, 行.line, 行.start_column or 0
+                      ))]},
     )
 
 

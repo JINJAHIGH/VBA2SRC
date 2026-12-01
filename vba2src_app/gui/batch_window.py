@@ -21,7 +21,7 @@ from ..console import 表示値
 from ..diff_rows import 差分一覧を取得
 from ..file_compare import 比較を実行, 比較モード一覧
 from .diff_view import 差分ビュー
-from .line_comment import コメント画面
+from .line_comment import コメント一覧画面, コメント画面, 吹き出しアイコン
 from .style import テキスト欄, 画面の配色
 
 
@@ -91,7 +91,7 @@ class 一括画面:
             切替.bind("<<ComboboxSelected>>", 自身.入力を切替)
         else:
             自身.比較モード = tk.StringVar(value=比較モード一覧[0])
-            自身.閲覧のみ = tk.BooleanVar()
+            自身.閲覧のみ = tk.BooleanVar(value=True)
             モード欄 = ttk.Frame(条件)
             モード欄.pack(fill="x", pady=(0, 6))
             ttk.Label(モード欄, text="比較モード", style="Section.TLabel").pack(side="left", padx=(0, 8))
@@ -395,15 +395,28 @@ class 一括画面:
         自身.HTMLボタン = ttk.Button(選択欄, text="HTML出力", style="Accent.TButton", command=自身.HTMLを出力)
         自身.HTMLボタン.pack(side="right")
         自身.アプリ.操作部品.append(自身.HTMLボタン)
-        ttk.Label(内容, text="黄色の点にカーソルを重ねて表示  ・  行番号をダブルクリックして編集", style="Muted.TLabel").pack(
+        ttk.Button(選択欄, text="コメント一覧", command=自身.コメント一覧を開く).pack(side="right", padx=(0, 6))
+        自身.アイコン非表示 = tk.BooleanVar()
+        コメント設定 = ttk.Menubutton(選択欄, text="コメント設定")
+        メニュー = tk.Menu(コメント設定, tearoff=False)
+        メニュー.add_command(label="全てのコメントを表示", command=lambda: 自身.差分.コメント設定を反映(全固定=True))
+        メニュー.add_command(label="全てのコメントを非表示", command=lambda: 自身.差分.コメント設定を反映(全固定=False))
+        メニュー.add_separator()
+        メニュー.add_checkbutton(label="コメントアイコンを非表示", variable=自身.アイコン非表示, command=自身.印を切替)
+        コメント設定.configure(menu=メニュー)
+        コメント設定.pack(side="right", padx=(0, 6))
+        ttk.Label(内容, text="行番号をクリックで行にコメント  ・  文字を選択して右クリックで範囲にコメント",
+                  style="Muted.TLabel").pack(
             side="bottom", anchor="w", pady=(5, 0)
         )
-        左右 = ttk.Panedwindow(内容, orient="horizontal")
+        左右 = 自身.差分領域 = ttk.Panedwindow(内容, orient="horizontal")
         左右.pack(fill="both", expand=True)
         サイドバー = ttk.Frame(左右, padding=(0, 0, 4, 0), width=265)
         左右.add(サイドバー, weight=0)
         自身.差分 = 差分ビュー(左右, 自身.行コメントを開く)
         左右.add(自身.差分, weight=1)
+        自身.コメント欄 = コメント一覧画面(左右, 自身.コメント一覧を閉じる, 自身.コメントへ移動)
+        自身.コメント欄の幅 = 320
         自身.全件表示 = tk.BooleanVar()
         ttk.Checkbutton(
             サイドバー, text="すべてのファイルを表示", variable=自身.全件表示, command=自身.一覧を表示
@@ -412,9 +425,7 @@ class 一括画面:
         枠.pack(fill="both", expand=True)
         自身.差分一覧.configure(show=("tree", "headings"))
         自身.差分一覧.column("#0", width=34, minwidth=34, stretch=False)
-        自身.ファイル印 = tk.PhotoImage(master=自身.差分一覧, width=10, height=10)
-        for 行, 左右余白 in enumerate((3, 2, 1, 0, 0, 0, 0, 1, 2, 3)):
-            自身.ファイル印.put("#E9AA13", to=(左右余白, 行, 10 - 左右余白, 行 + 1))
+        自身.ファイル印 = 吹き出しアイコン(自身.差分一覧)
         自身.差分一覧.column(0, stretch=True, minwidth=125)
         自身.差分一覧.column(1, stretch=False)
         自身.差分一覧.bind("<<TreeviewSelect>>", 自身.差分を表示)
@@ -529,7 +540,7 @@ class 一括画面:
                     iid=名前,
                     values=(表示名, 状態),
                     tags=(状態,),
-                    image=自身.ファイル印 if コメントあり else "",
+                    image=自身.ファイル印 if コメントあり and not 自身.アイコン非表示.get() else "",
                 )
         一覧 = 自身.差分一覧.get_children()
         if 一覧:
@@ -547,6 +558,43 @@ class 一括画面:
             else:
                 案内 = "比較できるファイルはありません。"
             自身.差分.案内を表示(案内)
+        自身.コメント一覧を反映()
+
+    def コメント一覧を開く(自身):
+        if str(自身.コメント欄) not in map(str, 自身.差分領域.panes()):
+            自身.差分領域.add(自身.コメント欄, weight=0)
+            自身.差分領域.update_idletasks()
+            幅 = 自身.差分領域.winfo_width()
+            自身.差分領域.sashpos(1, max(幅 // 2, 幅 - 自身.コメント欄の幅))
+        自身.コメント一覧を反映()
+
+    def コメント一覧を閉じる(自身):
+        自身.コメント欄の幅 = 自身.コメント欄.winfo_width()
+        自身.差分領域.forget(自身.コメント欄)
+
+    def コメント一覧を反映(自身):
+        if str(自身.コメント欄) not in map(str, 自身.差分領域.panes()):
+            return
+        一覧 = [
+            (位置, コメント)
+            for 項目 in 自身.比較ファイル.values()
+            for 位置, コメント in 自身.記録.ファイルのコメント(*自身.比較組, 項目.パス).items()
+        ]
+        自身.コメント欄.表示(sorted(一覧, key=lambda 項目: (
+            項目[0].path, 項目[0].line, 項目[0].start_column or 0, 項目[0].side
+        )))
+
+    def コメントへ移動(自身, 位置):
+        自身.差分一覧.selection_set(位置.path)
+        自身.差分一覧.focus(位置.path)
+        自身.差分一覧.see(位置.path)
+        自身.差分を表示()
+        自身.差分.コメントへ移動(位置)
+
+    def 印を切替(自身):
+        非表示 = 自身.アイコン非表示.get()
+        自身.差分.コメント設定を反映(アイコン非表示=非表示)
+        自身.一覧を表示()
 
     def 差分を表示(自身, イベント=None):
         選択 = 自身.差分一覧.selection()
@@ -559,11 +607,18 @@ class 一括画面:
         自身.差分.表示(項目, 自身.記録.ファイルのコメント(*自身.比較組, パス))
         自身.表示中のパス = パス
 
-    def 行コメントを開く(自身, 側, 番号):
+    def 行コメントを開く(自身, 側, 番号, 開始列=None, 終了行=None, 終了列=None):
         if 自身.アプリ.処理中 or 自身.表示中のパス is None:
             return
         記録, パス, 比較組 = 自身.記録, 自身.表示中のパス, 自身.比較組
-        位置 = 行参照(*比較組, パス.as_posix(), 側, 番号)
+        位置 = 行参照(*比較組, パス.as_posix(), 側, 番号, 開始列, 終了行, 終了列)
+        if 位置 not in 記録.コメント and 開始列 == 0 and 終了行 == 番号:
+            旧位置 = 行参照(*比較組, パス.as_posix(), 側, 番号)
+            if 旧位置 in 記録.コメント:
+                番号列 = 1 if 側 == "old" else 2
+                行 = next(行 for 行 in 自身.差分.差分行 if 行[番号列] == 番号)
+                if 終了列 == len(行[3]):
+                    位置 = 旧位置
         既存 = 記録.コメント.get(位置)
 
         def 確定(コメント):
@@ -573,9 +628,11 @@ class 一括画面:
                 コメント一覧 = 記録.ファイルのコメント(*比較組, パス)
                 自身.差分.コメントを表示(コメント一覧)
                 if 自身.差分一覧.exists(パス.as_posix()):
-                    自身.差分一覧.item(パス.as_posix(), image=自身.ファイル印 if コメント一覧 else "")
+                    印 = 自身.ファイル印 if コメント一覧 and not 自身.アイコン非表示.get() else ""
+                    自身.差分一覧.item(パス.as_posix(), image=印)
                 if not コメント一覧 and 自身.比較ファイル[パス.as_posix()].状態 == "同一":
                     自身.一覧を表示()
+                自身.コメント一覧を反映()
             自身.アプリ.状態を表示(
                 "コメントを削除しました。" if コメント is None else "コメントを更新しました。"
             )

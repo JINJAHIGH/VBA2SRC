@@ -1,6 +1,6 @@
 # VBA2SRC AI・連携ツール向けガイド
 
-VBA2SRC 1.7.0 は、保存済みの Office ファイルから VBA ソースと設定情報を読み取り専用で抽出し、ファイルやフォルダの比較と、Office の抽出結果の検索を行います。抽出・検索の成果物は日本語キーの JSON スキーマ `2` を使用します。比較アーカイブ、行コメント、HTML レポートはそれぞれ独立した形式で、現行バージョンは各 `1` です。
+VBA2SRC 1.7.0 は、保存済みの Office ファイルから VBA ソースと設定情報を読み取り専用で抽出し、ファイルやフォルダの比較と、Office の抽出結果の検索を行います。抽出・検索の成果物は日本語キーの JSON スキーマ `2` を使用します。比較アーカイブとHTMLレポートのバージョンは `1`、コメントのバージョンは `2` です。
 
 ## 目的別に参照するファイル
 
@@ -168,7 +168,7 @@ Option Explicit
 
 - 保存する場合は出力先を指定します。既定の結果フォルダ名は `比較結果_YYYYMMDD_HHMMSS` で、任意名を指定できます。競合時は `_001` などの連番を付けます。
 - 保存先に `比較結果.json`、`比較日時.txt`、`コメント.json` を作ります。Office を抽出した場合、個別の抽出フォルダも作ります。Office を処理するモードではモジュール別まとめと詳細ログを有効にできます。「自動」「通常ファイル」では、先頭を基準に残りと比較した `比較結果.html` も作ります。
-- 「閲覧のみ」では比較結果とコメントをメモリで扱います。「HTML出力」を明示的に選んだ場合は、現在の組み合わせを指定先に保存できます。
+- 既定の「閲覧のみ」では比較結果とコメントをメモリで扱います。「HTML出力」を明示的に選んだ場合は、現在の組み合わせを指定先に保存できます。
 - 「比較 → 読み込み」で保存済みの比較結果フォルダを指定します。現行形式は `比較結果.json` を起点にスキーマと必須項目を確認し、同じ比較 ID のコメントを読み込みます。比較結果のデータはアーカイブ内に入っているため、元の入力ファイルが移動していても再表示できます。
 - 旧形式は、旧版 HTML `比較結果.html` に記録された組み合わせと差分、または個別の `入力情報.json` を含む旧 Office 比較フォルダから復元します。旧版 HTML を読む場合、基準はレポートに記録された対象に固定され、レポートに含まれるファイルを表示します。
 
@@ -194,9 +194,9 @@ Option Explicit
 
 ### 行コメントと HTML 出力
 
-数値のある行番号をダブルクリックすると、行コメントを追加・変更・削除できます。アプリと出力 HTML では行番号横の黄色い点にカーソルを重ねてプレビューを表示します。作成者・更新者には OS のアカウント名を使います。作成日時・更新日時の表示は日本時間の `yyyy/m/d hh:mm:ss` です。
+行番号のクリックで行全体を指定します。文字を選択して右クリックすると、開始位置と終了位置が同じ側にある範囲にコメントを付けられます。範囲の開始位置の吹き出しを右クリックすると編集できます。アプリと出力HTMLでは吹き出しのホバーで本文とハイライトを表示し、クリックで固定できます。コメント一覧で別のファイルのコメントにも移動でき、コメント設定で一括固定・解除や吹き出しの表示切替ができます。作成者・更新者には OS のアカウント名を使います。作成日時・更新日時の表示は日本時間の `yyyy/m/d hh:mm:ss` です。
 
-`コメント.json` は `schema: "vba2src.line-comments"`、整数の `version: 1`、`比較結果.json` の `id` に対応する `comparison_id`、`comments` 配列を持ちます。各要素の `location` は `base` と `target`（`targets` の 0 始まりの位置）、`path`（比較パス）、`side`（基準側は `old`、対象側は `new`）、`line`（該当する側の 1 始まり行番号）を含みます。`comment` の `text` が本文、`user_id` と `created_at` が作成者と作成時刻、`updated_by` と `updated_at` が更新者と更新時刻です。未編集の更新情報は `null` です。保存値はオフセット付き ISO 8601 です。
+`コメント.json` は `schema: "vba2src.line-comments"`、整数の `version: 2`、`比較結果.json` の `id` に対応する `comparison_id`、`comments` 配列を持ちます。各要素の `location` は `base` と `target`（`targets` の 0 始まりの位置）、`path`（比較パス）、`side`（基準側は `old`、対象側は `new`）、`line` と `end_line`（該当する側の 1 始まり行番号）、`start_column` と `end_column`（0 始まりの Unicode コードポイント位置。終了位置は含めない）を持ちます。バージョン1の行コメントも読み込めます。開始列・終了行・終了列が省略またはすべて `null` の場合は `line` の行全体です。`comment` の `text` が本文、`user_id` と `created_at` が作成者と作成時刻、`updated_by` と `updated_at` が更新者と更新時刻です。未編集の更新情報は `null` です。保存値はオフセット付き ISO 8601 です。
 
 「結果 → HTML出力」は、現在の基準と対象の差分・コメントを、単体で開ける HTML に書き出します。保存ダイアログの既定名は `現在の比較.html` です。AI やスクリプトから読む場合は次の構造を対応付けます。
 
@@ -205,7 +205,7 @@ Option Explicit
 | `script#comparison-metadata[type="application/json"]` | `schema: "vba2src.diff-report"`、`version: 1`、`comparison_id`、`compared_at`、`mode`、`base`、`target` |
 | `article[data-path][data-status][data-type]` | 比較パス、ファイルの状態、情報の種類 |
 | `tr[data-kind][data-before-line][data-after-line]` | 行の区分、基準側・対象側の行番号。空文字は該当する行番号がないことを表す。`td.code > code` が本文 |
-| `aside.line-comment[data-side][data-line][data-user-id]` | 該当側、行番号、作成者、コメント本文。機械処理用の日時は `time[datetime]` に入る |
+| `aside.line-comment[data-side][data-line][data-user-id]` | 該当側、開始行、作成者、コメント本文。終了行は `data-end-line`、列は `data-start-column` と `data-end-column`、日時は `time[datetime]` に入る |
 
 ファイルの `data-status` は `changed`、`added`、`removed`、`equal` です。表示行の `data-kind` は `added`、`removed`、`equal`、`field` で、変更は削除行と追加行に分かれます。ブラウザのファイル選択や全件表示は表示状態を切り替えます。解析時は必要に応じて非表示のファイルやコメント要素も対象に含めます。
 

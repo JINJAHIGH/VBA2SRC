@@ -3,7 +3,6 @@
 from pathlib import Path
 
 from .batch import (
-    HTMLを保存,
     Officeを抽出,
     パス一覧を読む,
     一括抽出,
@@ -11,6 +10,7 @@ from .batch import (
     対応拡張子,
     抽出項目,
 )
+from .comparison_html import 現在の比較をHTML保存
 from .comparison_store import 比較日時を取得, 比較記録, 比較記録を保存
 from .file_content import 内容を読む
 
@@ -106,6 +106,9 @@ def 比較を実行(本文, モード, 出力先, 出力名, 進捗, *, まと�
         結果 = ファイルを比較(対象, モード, フォルダ, 進捗, まとめ, 詳細ログ)
     記録 = 比較記録(フォルダ, 日時, モード, 結果)
     if フォルダ is not None:
+        if モード != "Officeファイル":
+            進捗("比較結果をHTMLに保存しています…")
+            現在の比較をHTML保存(フォルダ / "比較結果.html", 記録, 0, 1, 他の対象=range(2, len(結果)))
         進捗("比較結果を保存しています…")
         比較記録を保存(記録)
     return 記録
@@ -126,14 +129,9 @@ def ファイルを比較(対象, モード, フォルダ, 進捗, まとめ, �
             結果 = 通常ファイルを処理(パス)
         処理結果[パス] = 結果
 
-    比較結果 = [
+    return [
         処理結果[パス] if 子一覧 is None else フォルダ結果を作成(
             パス, (処理結果[子] for 子 in 子一覧), モード
         )
         for パス, 子一覧 in 対象.items()
     ]
-    if フォルダ is not None:
-        進捗("比較結果をHTMLに保存しています…")
-        基準, *残り = 比較結果
-        HTMLを保存(フォルダ / "比較結果.html", 基準, 残り, "すべて")
-    return 比較結果
