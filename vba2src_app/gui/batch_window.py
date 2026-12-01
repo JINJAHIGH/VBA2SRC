@@ -398,7 +398,7 @@ class 一括画面:
         ttk.Button(選択欄, text="コメント一覧", command=自身.コメント一覧を開く).pack(side="right", padx=(0, 6))
         自身.アイコン非表示 = tk.BooleanVar()
         コメント設定 = ttk.Menubutton(選択欄, text="コメント設定")
-        メニュー = tk.Menu(コメント設定, tearoff=False)
+        メニュー = tk.Menu(コメント設定, tearoff=False, font="TkMenuFont")
         メニュー.add_command(label="全てのコメントを表示", command=lambda: 自身.差分.コメント設定を反映(全固定=True))
         メニュー.add_command(label="全てのコメントを非表示", command=lambda: 自身.差分.コメント設定を反映(全固定=False))
         メニュー.add_separator()
@@ -436,6 +436,7 @@ class 一括画面:
 
     def 一覧の配色を反映(自身, イベント=None):
         色 = 画面の配色(自身.差分一覧)
+        吹き出しアイコン(自身.差分一覧, 自身.ファイル印)
         for 状態, 文字色 in (("追加", 色.成功), ("削除", 色.エラー), ("変更", 色.強調)):
             自身.差分一覧.tag_configure(状態, foreground=文字色)
 
@@ -443,6 +444,8 @@ class 一括画面:
         if 自身.検索:
             自身.ルート, 自身.結果, 自身.一致 = 応答
         else:
+            if 自身.記録 is None or 自身.記録.識別子 != 応答.識別子:
+                自身.差分.固定位置を初期化()
             自身.記録 = 応答
             自身.ルート, 自身.結果 = 応答.フォルダ, 応答.結果
             if 自身.ルート is not None:

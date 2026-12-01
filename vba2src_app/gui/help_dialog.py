@@ -69,7 +69,7 @@ class 使い方画面(tk.Toplevel):
             ttk.Label(コマンド, text=見出し, style="Muted.TLabel").pack(anchor="w", pady=(5, 3))
             行 = ttk.Frame(コマンド)
             行.pack(fill="x", pady=(0, 7))
-            欄 = ttk.Entry(行, font="TkFixedFont", width=66)
+            欄 = ttk.Entry(行, width=66)
             欄.insert(0, 例)
             欄.state(["readonly"])
             欄.pack(side="left", fill="x", expand=True, padx=(0, 8))

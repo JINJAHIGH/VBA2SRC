@@ -44,7 +44,7 @@ class 差分ビュー(ttk.Frame):
         )
         自身.番号 = テキスト欄(自身, width=13, padx=6, takefocus=False, tabstyle="wordprocessor", **設定)
         自身.本文 = テキスト欄(自身, width=24, padx=7, exportselection=False, **設定)
-        自身.範囲操作 = Menu(自身, tearoff=False)
+        自身.範囲操作 = Menu(自身, tearoff=False, font="TkMenuFont")
         自身.桁数 = 0
         自身.コード表示 = False
         自身.行番号一覧 = []
@@ -57,6 +57,7 @@ class 差分ビュー(ttk.Frame):
         自身.全固定 = False
         自身.アイコン非表示 = False
         自身.固定表示 = {}
+        自身.固定の移動先 = {}
         自身.表示中の印 = None
         自身.プレビュー = None
         自身.印の更新 = None
@@ -99,6 +100,7 @@ class 差分ビュー(ttk.Frame):
 
     def 配色を反映(自身, イベント=None):
         色 = 画面の配色(自身)
+        吹き出しアイコン(自身, 自身.アイコン)
         自身.番号.tag_configure("同一", foreground=色.補足, background=色.背景)
         自身.本文.tag_configure("項目", foreground=色.強調, background=色.ホバー)
         自身.番号.tag_configure("項目", background=色.ホバー)
@@ -210,7 +212,7 @@ class 差分ビュー(ttk.Frame):
             自身.コメント位置[位置].append((行, f"{行}.{開始列}", 終点))
         自身.コメント件数.pack_forget()
         if コメント:
-            自身.コメント件数.configure(text=f"コメント {len(コメント)}")
+            自身.コメント件数.configure(text=str(len(コメント)))
             自身.コメント件数.pack(side="left", padx=(0, 4))
         自身.強調を反映()
         自身.印の更新を予約()
@@ -219,6 +221,8 @@ class 差分ビュー(ttk.Frame):
         if 全固定 is not None:
             自身.全固定 = 全固定
             自身.固定.clear()
+            if not 全固定:
+                自身.固定の移動先.clear()
         if アイコン非表示 is not None:
             自身.アイコン非表示 = アイコン非表示
         自身.プレビューを閉じる()
@@ -228,10 +232,20 @@ class 差分ビュー(ttk.Frame):
     def 固定されている(自身, 位置):
         return 自身.全固定 != (位置 in 自身.固定)
 
+    def 固定位置を初期化(自身):
+        自身.固定.clear()
+        自身.固定の移動先.clear()
+
     def 固定を切り替える(自身, 位置):
         自身.固定.symmetric_difference_update({位置})
+        if not 自身.固定されている(位置):
+            自身.固定の移動先.pop(位置, None)
         自身.強調を反映()
         自身.印の更新を予約()
+
+    def 固定を移動(自身, 位置, 座標):
+        自身.固定の移動先[位置] = 座標
+        自身.固定表示[位置].移動先を表示(座標)
 
     def 強調を反映(自身):
         自身.本文.tag_remove("コメント付き", "1.0", "end")
@@ -273,7 +287,7 @@ class 差分ビュー(ttk.Frame):
             if not 座標:
                 if 印:
                     印.place_forget()
-                if 固定:
+                if 固定 and (位置 not in 自身.固定の移動先 or not 自身.固定されている(位置)):
                     固定.destroy()
                     del 自身.固定表示[位置]
                 if 位置 == 自身.表示中の印:
@@ -282,7 +296,7 @@ class 差分ビュー(ttk.Frame):
             横, 縦, _, 高さ = 座標
             同位置 = 使用位置.get((横, 縦), 0)
             使用位置[横, 縦] = 同位置 + 1
-            横 += 同位置 * 13
+            横 += 同位置 * 16
             if not 自身.アイコン非表示:
                 if not 印:
                     印 = 自身.印一覧[位置] = ttk.Label(本文, image=自身.アイコン, cursor="hand2")
@@ -290,7 +304,7 @@ class 差分ビュー(ttk.Frame):
                     印.bind("<Leave>", 自身.プレビューを閉じる)
                     印.bind("<Button-1>", lambda イベント, 位置=位置: 自身.固定を切り替える(位置))
                     印.bind("<Button-3>", lambda イベント, 位置=位置: 自身.既存コメントを開く(位置))
-                印.place(x=横, y=max(0, 縦 - 10))
+                印.place(x=横, y=max(0, 縦 - 12))
             elif 印:
                 印.place_forget()
             if 自身.固定されている(位置):
@@ -298,12 +312,15 @@ class 差分ビュー(ttk.Frame):
                 画面縦 = max(本文.winfo_rooty() + 縦 + 高さ, 固定の下端)
                 if not 固定:
                     固定 = 自身.固定表示[位置] = コメントプレビュー(
-                        本文, 自身.コメント一覧[位置], 画面横, 画面縦
+                        本文, 自身.コメント一覧[位置], 画面横, 画面縦,
+                        移動=lambda 座標, 位置=位置: 自身.固定を移動(位置, 座標),
+                        解除=lambda 位置=位置: 自身.固定を切り替える(位置),
                     )
-                    固定.bind("<Button-1>", lambda イベント, 位置=位置: 自身.固定を切り替える(位置))
+                if 位置 in 自身.固定の移動先:
+                    固定.移動先を表示(自身.固定の移動先[位置])
                 else:
                     固定.位置を表示(本文, 画面横, 画面縦)
-                固定の下端 = 画面縦 + 固定.winfo_reqheight() + 8
+                    固定の下端 = 画面縦 + 固定.winfo_reqheight() + 8
             elif 固定:
                 固定.destroy()
                 del 自身.固定表示[位置]
@@ -355,7 +372,7 @@ class 差分ビュー(ttk.Frame):
         # 書体やサイズが異なる場合も、行番号と本文が同じ位置でスクロールするようにする。
         for 欄, 書体, 高さ in ((自身.番号, 画面書体, 番号行高), (自身.本文, 本文書体, 本文行高)):
             余白 = 行高 - 高さ
-            欄.configure(font=書体, spacing1=9 + 余白 // 2, spacing3=2 + (余白 + 1) // 2)
+            欄.configure(font=書体, spacing1=12 + 余白 // 2, spacing3=2 + (余白 + 1) // 2)
         if not 自身.桁数:
             自身.番号.configure(width=3, tabs=())
             return

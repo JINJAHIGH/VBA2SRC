@@ -7,15 +7,29 @@ from getpass import getuser
 from tkinter import font, ttk
 
 from ..comparison_store import 日本日時を表示, 比較日時を取得, 行コメント
-from .style import テキスト欄
+from .style import テキスト欄, 画面の配色
 
 
-def 吹き出しアイコン(親):
-    画像 = tk.PhotoImage(master=親, width=12, height=11)
-    for 行, 左, 右 in ((1, 2, 10), (2, 1, 11), (3, 1, 11), (4, 1, 11), (5, 1, 11),
-                      (6, 1, 11), (7, 2, 10), (8, 3, 6), (9, 3, 5)):
-        画像.put("#D7A016", to=(左, 行, 右, 行 + 1))
-    画像.put("#644900", to=(3, 4, 9, 5))
+def 吹き出しアイコン(親, 画像=None):
+    画像 = 画像 or tk.PhotoImage(master=親, width=15, height=13)
+    色 = 画面の配色(親).注意
+    輪郭 = (
+        "   #########",
+        "  #         #",
+        " #           #",
+        " #           #",
+        " #  #  #  #  #",
+        " #           #",
+        " #           #",
+        "  #         #",
+        "  #  #######",
+        "  # #",
+        "  ##",
+    )
+    for 行, 形 in enumerate(輪郭, 1):
+        for 列, 点 in enumerate(形):
+            if 点 == "#":
+                画像.put(色, to=(列, 行))
     return 画像
 
 
@@ -40,9 +54,14 @@ class 補足プレビュー(tk.Toplevel):
 
 
 class コメントプレビュー(補足プレビュー):
-    def __init__(自身, 親, コメント, 横, 縦):
+    def __init__(自身, 親, コメント, 横, 縦, *, 移動=None, 解除=None):
         super().__init__(親)
+        自身.attributes("-alpha", 0.93)
+        自身.移動 = 移動
+        自身.つかんだ位置 = None
         枠 = 自身.本文枠
+        if 解除 is not None:
+            ttk.Button(枠, text="×", width=2, command=解除).pack(side="right", anchor="n", padx=(8, 0))
         ttk.Label(
             枠,
             text=f"{コメント.user_id}  ・  {日本日時を表示(コメント.created_at)}",
@@ -63,7 +82,35 @@ class コメントプレビュー(補足プレビュー):
         ttk.Label(枠, text=概要, style="Comment.TLabel", wraplength=340, justify="left").pack(
             anchor="w", pady=(6, 0)
         )
+        if 移動 is not None:
+            for 部品 in (自身.枠, 枠, *(欄 for 欄 in 枠.winfo_children() if not isinstance(欄, ttk.Button))):
+                部品.configure(cursor="fleur")
+            自身.bind("<ButtonPress-1>", 自身.移動を開始)
+            自身.bind("<B1-Motion>", 自身.マウスで移動)
+            自身.bind("<ButtonRelease-1>", 自身.移動を終える)
         自身.位置を表示(親, 横, 縦)
+
+    def 移動を開始(自身, イベント):
+        if isinstance(イベント.widget, ttk.Button):
+            return
+        自身.つかんだ位置 = イベント.x_root - 自身.winfo_x(), イベント.y_root - 自身.winfo_y()
+        自身.lift()
+
+    def マウスで移動(自身, イベント):
+        if 自身.つかんだ位置 is None:
+            return
+        横, 縦 = 自身.つかんだ位置
+        自身.移動((
+            max(0, min(イベント.x_root - 横, 自身.winfo_screenwidth() - 自身.winfo_width())),
+            max(0, min(イベント.y_root - 縦, 自身.winfo_screenheight() - 自身.winfo_height())),
+        ))
+
+    def 移動を終える(自身, イベント):
+        自身.つかんだ位置 = None
+
+    def 移動先を表示(自身, 位置):
+        横, 縦 = 位置
+        自身.geometry(f"+{横}+{縦}")
 
 
 class コメント一覧画面(ttk.Frame):
@@ -73,6 +120,8 @@ class コメント一覧画面(ttk.Frame):
         見出し.pack(fill="x", pady=(0, 8))
         ttk.Button(見出し, text="×", width=3, command=閉じる).pack(side="left", padx=(0, 7))
         ttk.Label(見出し, text="コメント一覧", style="Section.TLabel").pack(side="left")
+        自身.件数 = ttk.Label(見出し, text="0", style="DiffComment.TLabel")
+        自身.件数.pack(side="left", padx=(8, 0))
         枠 = ttk.Frame(自身)
         枠.pack(fill="both", expand=True)
         自身.本文 = テキスト欄(枠, width=20, height=8, wrap="none", padx=8, pady=5, state="disabled")
@@ -88,6 +137,7 @@ class コメント一覧画面(ttk.Frame):
 
     def 表示(自身, 項目):
         自身.項目 = 項目
+        自身.件数.configure(text=str(len(項目)))
         自身.描画()
 
     def 描画(自身, イベント=None):

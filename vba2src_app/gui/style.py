@@ -45,6 +45,7 @@ def 画面の配色(部品):
 
 
 def テキスト欄(親, *, highlightthickness=1, **設定):
+    設定.setdefault("font", "TkTextFont")
     欄 = tk.Text(親, relief="flat", borderwidth=0, highlightthickness=highlightthickness, **設定)
 
     def 配色を反映(イベント=None):
@@ -84,7 +85,11 @@ def フォントを適用(ウィンドウ, 設定, フォント一覧, 画面標
 
     字体 = font.nametofont("TkDefaultFont").actual("family")
     サイズ = 設定.画面サイズ
-    font.nametofont("TkTextFont").configure(family=字体, size=サイズ)
+    for 名前 in ("TkTextFont", "TkMenuFont", "TkHeadingFont", "TkCaptionFont",
+                 "TkSmallCaptionFont", "TkIconFont", "TkTooltipFont"):
+        font.nametofont(名前, root=ウィンドウ).configure(family=字体, size=サイズ)
+    for 部品 in ("Entry", "TEntry", "TCombobox", "TSpinbox"):
+        ウィンドウ.option_add(f"*{部品}.font", "TkTextFont")
     スタイル = ttk.Style(ウィンドウ)
     for 名前, 大きさ, 太さ in (
         (".", サイズ, "normal"),
@@ -106,6 +111,7 @@ def フォントを適用(ウィンドウ, 設定, フォント一覧, 画面標
         ("Beta.TLabel", max(9, サイズ - 1), "bold"),
         ("DiffAdded.TLabel", サイズ, "bold"),
         ("DiffRemoved.TLabel", サイズ, "bold"),
+        ("DiffComment.TLabel", サイズ, "bold"),
         ("TNotebook.Tab", サイズ, "bold"),
     ):
         スタイル.configure(名前, font=(字体, 大きさ, 太さ))

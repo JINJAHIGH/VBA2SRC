@@ -9,6 +9,13 @@ from .diff_rows import 差分一覧を取得
 
 状態名 = {"変更": "changed", "追加": "added", "削除": "removed", "同一": "equal", "項目": "field"}
 記号 = {"追加": "+", "削除": "−"}
+吹き出し = (
+    '<svg viewBox="0 0 16 14" aria-hidden="true" fill="none">'
+    '<path d="M5 2h6a3 3 0 0 1 3 3v2a3 3 0 0 1-3 3H6l-3 2V9.3A3 3 0 0 1 2 7V5a3 3 0 0 1 3-3Z" '
+    'stroke="currentColor" stroke-width="1.25" stroke-linejoin="round"/>'
+    '<path d="M5.5 6h.01M8 6h.01M10.5 6h.01" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>'
+    '</svg>'
+)
 
 スタイル = """
 :root {
@@ -16,6 +23,7 @@ from .diff_rows import 差分一覧を取得
   --page: #f2f5f8; --panel: #fff; --ink: #1c2d40; --muted: #52667c; --line: #d7e1ec;
   --accent: #0b5da1; --select: #dcecfb; --field: #eef3fa;
   --comment: #fff5d9; --comment-ink: #493713; --comment-line: #99701b;
+  --comment-glass: rgb(255 248 228 / 91%); --comment-icon: #855d12;
   --added: #e5f5ed; --removed: #fdecef; --good: #136045; --bad: #a5243e;
 }
 @media (prefers-color-scheme: dark) {
@@ -23,12 +31,14 @@ from .diff_rows import 差分一覧を取得
     --page: #131b25; --panel: #1d2937; --ink: #eaf1fa; --muted: #b3c4d7; --line: #3b4f66;
     --accent: #9bcbff; --select: #314b65; --field: #233449;
     --comment: #3c301d; --comment-ink: #fff0cd; --comment-line: #c99635;
+    --comment-glass: rgb(56 44 29 / 92%); --comment-icon: #f0cb7b;
     --added: #174838; --removed: #562d3c; --good: #a9e5bc; --bad: #ffb6c3;
   }
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.5 system-ui, sans-serif; }
+body { margin: 0; background: var(--page); color: var(--ink);
+       font: 15px/1.5 "BIZ UDPGothic", "BIZ UDPゴシック", system-ui, sans-serif; }
 header.report { padding: 20px 24px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
 h1 { font-size: 1.45rem; margin: 0 0 6px; }
 h2 { font-size: 1rem; margin: 0; }
@@ -61,18 +71,21 @@ button:hover { background: var(--select); }
 .sidebar-resize { position: absolute; inset: 0 auto 0 -7px; width: 12px; cursor: col-resize; touch-action: none; }
 .comment-anchor { position: relative; display: inline-block; width: 0; height: 0; vertical-align: baseline; }
 .hide-comment-icons :is(.comment-marker, .file-comment) { display: none; }
-.comment-marker, .file-comment { width: 12px; height: 9px; border-radius: 3px; background: #ffd54a; position: relative; }
-.comment-marker::after, .file-comment::after { content: ""; position: absolute; top: 7px; left: 2px;
-                                              border: 3px solid transparent; border-top-color: #ffd54a; }
-.comment-marker { position: absolute; top: -23px; left: calc(var(--slot, 0) * 13px); z-index: 1;
-                  padding: 0; border: 0; color: #644900; }
-.comment-marker:hover, .comment-marker:focus-visible { background: #f6bd26; }
-.comment-marker::before, .file-comment::before { content: ""; position: absolute; inset: 4px 3px auto; border-top: 1px solid #644900; }
+.comment-marker, .file-comment { width: 15px; height: 13px; color: var(--comment-icon); }
+.comment-marker { position: absolute; top: -24px; left: calc(var(--slot, 0) * 16px); z-index: 1;
+                  padding: 0; border: 0; border-radius: 4px; background: transparent; }
+.comment-marker:hover, .comment-marker:focus-visible { background: var(--comment); }
+.comment-marker svg, .file-comment svg { display: block; width: 100%; height: 100%; pointer-events: none; }
 .file-comment { flex: none; align-self: start; margin-top: .44em; }
 tr:has(.comment-anchor) td { padding-top: 11px; }
 .comment-range.is-lit { background: #f3cb58; color: #252015; }
 .comment-range.empty.is-lit::before { content: " "; }
-.line-comment.is-pinned { position: relative; inset: auto; margin: 5px 0; pointer-events: auto; box-shadow: none; }
+.line-comment.is-pinned { position: relative; inset: auto; margin: 5px 0; pointer-events: auto; overflow: auto; }
+.line-comment.is-pinned.is-floating { position: fixed; z-index: 6; margin: 0; }
+.line-comment.is-pinned header { cursor: grab; touch-action: none; user-select: none; }
+.line-comment.is-pinned header:active { cursor: grabbing; }
+.comment-close { display: none; padding: 0 4px; margin-inline-start: 8px; line-height: 1.2; }
+.line-comment.is-pinned .comment-close { display: block; float: right; }
 .line-comment.is-hovered { position: fixed; z-index: 5; }
 
 nav, article { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
@@ -106,8 +119,9 @@ tr[data-kind="field"] { background: var(--field); color: var(--accent); }
 .count-comment { color: var(--comment-ink); background: var(--comment); border-radius: 4px; padding: 0 4px; }
 .line-comment { position: fixed; z-index: 2; width: max-content; max-width: min(360px, calc(100vw - 16px));
                 max-height: calc(100vh - 16px); overflow: hidden; padding: 8px 10px;
-                border: 1px solid var(--comment-line); border-radius: 6px; box-shadow: 0 4px 16px #0006;
-                color: var(--ink); background: var(--comment); text-align: start; white-space: normal;
+                border: 1px solid var(--comment-line); border-radius: 10px; box-shadow: 0 5px 18px #0003;
+                color: var(--ink); background: var(--comment-glass); text-align: start; white-space: normal;
+                backdrop-filter: blur(8px);
                 pointer-events: none; }
 .line-comment header { color: var(--comment-ink); font-size: .8rem; font-weight: 600; overflow-wrap: anywhere; }
 .line-comment p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -146,7 +160,8 @@ function initComparison(report) {
     card.classList.toggle('is-pinned', isPinned);
     card.classList.toggle('is-hovered', !isPinned && hovered === id);
     card.hidden = !isPinned && hovered !== id;
-    if (isPinned) {
+    if (!isPinned) card.classList.remove('is-floating');
+    if (!card.classList.contains('is-floating') && hovered !== id) {
       card.style.left = '';
       card.style.top = '';
     }
@@ -191,6 +206,35 @@ function initComparison(report) {
       refreshComment(id);
     });
   });
+  let drag = null;
+  function placeCard(card, x, y) {
+    card.style.left = Math.max(8, Math.min(x, innerWidth - card.offsetWidth - 8)) + 'px';
+    card.style.top = Math.max(8, Math.min(y, innerHeight - card.offsetHeight - 8)) + 'px';
+  }
+  comments.forEach(card => {
+    const handle = card.querySelector('header');
+    handle.addEventListener('pointerdown', event => {
+      if (event.button !== 0 || event.target.closest('button') || !pinned.has(card.id)) return;
+      event.preventDefault();
+      const bounds = card.getBoundingClientRect();
+      drag = {card, id: event.pointerId, x: event.clientX - bounds.left, y: event.clientY - bounds.top};
+      handle.setPointerCapture(event.pointerId);
+    });
+    card.querySelector('.comment-close').addEventListener('click', () => {
+      pinned.delete(card.id);
+      refreshComment(card.id);
+    });
+  });
+  window.addEventListener('pointermove', event => {
+    if (drag?.id !== event.pointerId) return;
+    drag.card.classList.add('is-floating');
+    placeCard(drag.card, event.clientX - drag.x, event.clientY - drag.y);
+  });
+  for (const action of ['pointerup', 'pointercancel']) {
+    window.addEventListener(action, event => {
+      if (drag?.id === event.pointerId) drag = null;
+    });
+  }
   const sidebar = get('comment-sidebar');
   const openList = get('open-comments');
   function setSidebar(open) {
@@ -269,7 +313,11 @@ function initComparison(report) {
   });
   window.addEventListener('scroll', hideComment, true);
   report.addEventListener('comparison-hide', hideComment);
-  window.addEventListener('resize', hideComment);
+  window.addEventListener('resize', () => {
+    hideComment();
+    comments.filter(card => !card.hidden && card.getClientRects().length && card.classList.contains('is-floating'))
+      .forEach(card => placeCard(card, parseFloat(card.style.left), parseFloat(card.style.top)));
+  });
   window.addEventListener('blur', hideComment);
   function selectFile(id) {
     hideComment();
@@ -324,7 +372,8 @@ def コメントのHTML(識別子, 位置, コメント):
     return (
         f'<aside class="line-comment" id="{識別子}" hidden data-side="{位置.side}" data-line="{位置.line}" '
         f'data-start-column="{開始}" data-end-line="{位置.end_line or 位置.line}" data-end-column="{終了}" '
-        f'data-user-id="{作者}"><header>{側名} {位置.行表示()} ・ {作者} '
+        f'data-user-id="{作者}"><header><button type="button" class="comment-close" '
+        f'aria-label="コメントの固定を解除">×</button>{側名} {位置.行表示()} ・ {作者} '
         f'<time datetime="{日時}">{日時表示}</time>{更新}</header>'
         f"<p>{escape(コメント.text)}</p></aside>"
     )
@@ -337,7 +386,7 @@ def コードのHTML(本文, コメント範囲, 開始位置):
             yield (
                 f'<span class="comment-anchor"><button type="button" class="comment-marker" '
                 f'id="{識別子}-marker" data-comment="{識別子}" aria-label="コメントを固定または解除" '
-                f'aria-controls="{識別子}" aria-pressed="false" style="--slot:{位置}"></button></span>'
+                f'aria-controls="{識別子}" aria-pressed="false" style="--slot:{位置}">{吹き出し}</button></span>'
             )
         終了 = 境界[番号 + 1] if 番号 + 1 < len(境界) else 開始
         対象 = " ".join(
@@ -359,7 +408,7 @@ def 差分のHTML(識別子, 項目, コメント一覧, コメントID):
     削除 = sum(種類 == "削除" for 種類, *_ in 行一覧)
     状態表示 = "差分なし" if 項目.状態 == "同一" else 項目.状態
     コメント数 = (
-        f'<b class="count-comment" title="コメント数">コメント {len(コメント一覧)}</b>' if コメント一覧 else ""
+        f'<b class="count-comment" title="コメント数">{len(コメント一覧)}</b>' if コメント一覧 else ""
     )
     yield (
         f'<article id="{識別子}" data-path="{パス}" data-status="{状態}" data-type="{escape(項目.種類)}">\n'
@@ -442,7 +491,7 @@ def 比較本文を出力(出力, 記録, 基準, 対象, 全件, 選択, 接頭
     コメント別 = {パス: 記録.ファイルのコメント(基準, 対象, パス) for パス in ファイル}
     for 項目 in ファイル.values():
         印 = (
-            '<span class="file-comment" title="コメントあり" role="img" aria-label="コメントあり"></span>'
+            f'<span class="file-comment" title="コメントあり" role="img" aria-label="コメントあり">{吹き出し}</span>'
             if コメント別[項目.パス]
             else ""
         )
@@ -469,7 +518,8 @@ def 比較本文を出力(出力, 記録, 基準, 対象, 全件, 選択, 接頭
         f'</section><aside id="{接頭辞}comment-sidebar" class="comment-sidebar" aria-label="コメント一覧" hidden>'
         f'<div id="{接頭辞}comment-resize" class="sidebar-resize" role="separator" aria-orientation="vertical" '
         'aria-label="コメント一覧の幅" tabindex="0"></div><header class="sidebar-header">'
-        f'<button id="{接頭辞}close-comments" aria-label="コメント一覧を閉じる">×</button><h2>コメント一覧</h2></header>'
+        f'<button id="{接頭辞}close-comments" aria-label="コメント一覧を閉じる">×</button><h2>コメント一覧</h2>'
+        f'<b class="count-comment" title="コメント数">{len(全コメント)}</b></header>'
         '<ol class="sidebar-list">'
     )
     for 位置 in 全コメント:
