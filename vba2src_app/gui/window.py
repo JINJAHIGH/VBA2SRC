@@ -55,11 +55,12 @@ class メイン画面(QMainWindow):
         自身.setCentralWidget(本体)
         ナビ = 本体.ナビ
         自身.一括 = [None, None]
+        自身.Git = None
         自身.ページ.addWidget(自身.抽出画面())
-        for _ in range(2):
+        for _ in range(3):
             自身.ページ.addWidget(QWidget())
         自身.ナビボタン = QButtonGroup(自身)
-        for 番号, 名前 in enumerate(("VBAを抽出", "比較", "検索")):
+        for 番号, 名前 in enumerate(("VBAを抽出", "比較", "検索", "Git")):
             選択 = ボタン(名前, lambda _, 番号=番号: 自身.画面を切り替える(番号))
             選択.setObjectName("navigation")
             選択.setCheckable(True)
@@ -84,17 +85,25 @@ class メイン画面(QMainWindow):
         自身.タイマー.timeout.connect(自身.通知を処理)
 
     def 画面を切り替える(自身, 番号):
-        if 番号 and 自身.一括[番号 - 1] is None:
+        if 番号 == 3 and 自身.Git is None:
+            from .git_window import Git画面
+
+            自身.Git = Git画面(自身)
+            自身.空欄を置き換える(番号, 自身.Git.画面)
+        elif 番号 in (1, 2) and 自身.一括[番号 - 1] is None:
             # 比較と検索のテーブル、メニュー、検索窓は最初に開いたときに生成する。
             from .batch_window import 一括画面
 
-            空欄 = 自身.ページ.widget(番号)
             画面 = 一括画面(自身, 番号 == 2)
             自身.一括[番号 - 1] = 画面
-            自身.ページ.removeWidget(空欄)
-            空欄.deleteLater()
-            自身.ページ.insertWidget(番号, 画面)
+            自身.空欄を置き換える(番号, 画面)
         自身.ページ.setCurrentIndex(番号)
+
+    def 空欄を置き換える(自身, 番号, 画面):
+        空欄 = 自身.ページ.widget(番号)
+        自身.ページ.removeWidget(空欄)
+        空欄.deleteLater()
+        自身.ページ.insertWidget(番号, 画面)
 
     def 使い方を開く(自身):
         from .help_dialog import 使い方画面
@@ -322,4 +331,6 @@ class メイン画面(QMainWindow):
         外観を適用(設定)
         if 自身.一括[0] is not None and 自身.一括[0].差分 is not None:
             自身.一括[0].差分.配色を反映(設定.外観 == "dark")
+        if 自身.Git is not None:
+            自身.Git.差分.配色を反映(設定.外観 == "dark")
         自身.状態を表示("設定を保存しました。")

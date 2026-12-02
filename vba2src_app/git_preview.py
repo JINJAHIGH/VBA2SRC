@@ -1,0 +1,67 @@
+"""Gitの版からファイルを取り出し、通常ファイルとOfficeの差分を作る。"""
+
+from dataclasses import replace
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from .batch import Officeを抽出
+from .diff_rows import 内容から差分を作成, 差分項目
+from .file_content import 内容を読む
+from .formats import 対応拡張子
+
+状態名 = {"?": "未追跡", "A": "追加", "M": "変更", "D": "削除", "R": "名前変更", "C": "コピー", "T": "種類変更"}
+
+
+def 変更の差分(リポジトリ, 変更):
+    版一覧 = (変更.前, 変更.後)
+    パス = Path(変更.パス)
+    Office = all(
+        Path(版.パス).suffix.lower() in 対応拡張子 and 版.モード not in {"120000", "160000"}
+        for 版 in 版一覧 if 版
+    )
+    上限 = (64 if Office else 8) * 1024 * 1024
+    with TemporaryDirectory(prefix="VBA2SRC-git-") as 一時:
+        取得 = []
+        for 側, 版 in zip(("before", "after"), 版一覧, strict=True):
+            if 版 is None:
+                取得.append(None)
+                continue
+            保存先 = Path(一時, 側, "内容" + (Path(版.パス).suffix.lower() if Office else ".tmp"))
+            保存先.parent.mkdir()
+            リポジトリ.ファイルを保存(版, 保存先, 上限)
+            取得.append(保存先)
+        if Office:
+            return Office差分(取得)
+        左, 右 = (内容を読む(場所) if 場所 else None for 場所 in 取得)
+    種別 = "バイナリファイル" if any(内容 and 内容.本文 is None for 内容 in (左, 右)) else "テキストファイル"
+    案内 = ""
+    if 左 == 右 and 変更.前 and 変更.後 and 変更.前.モード != 変更.後.モード:
+        案内 = f"Gitファイルモード  {変更.前.モード} → {変更.後.モード}"
+    状態 = 状態名.get(変更.種別, "変更") if 左 != 右 else "同一"
+    return (差分項目(パス, 状態, 種別, 左, 右),), 案内
+
+
+def Office差分(取得):
+    内容一覧, 注意 = [], []
+    for 側, 場所 in zip(("変更前", "変更後"), 取得, strict=True):
+        結果 = Officeを抽出(場所, None) if 場所 else None
+        内容 = dict(結果.比較内容) if 結果 else {}
+        # 元ファイルのハッシュはOffice内の差分と分ける。
+        内容.pop(Path("SHA256.txt"), None)
+        内容一覧.append(内容)
+        if 結果 and 結果.状態 != "成功":
+            注意.append(f"{側}のOffice抽出：{結果.状態}  {結果.診断}")
+            if 結果.状態 == "失敗":
+                return (), "\n".join(注意)
+    項目 = 内容から差分を作成(*内容一覧)
+    if not 項目:
+        注意.append("抽出したVBAや設定に差分はありません。")
+    return tuple(項目.values()), "\n".join(注意)
+
+
+def 表示用の行(項目):
+    for 版 in (項目.左, 項目.右):
+        本文 = getattr(版, "本文", 版)
+        if isinstance(本文, str) and (len(本文) > 1_000_000 or len(本文.splitlines()) > 10_000):
+            return None
+    return replace(項目, 既存行=tuple(項目.行を列挙()))

@@ -64,6 +64,12 @@ def 外観を適用(設定):
         QLabel#section {{ font-weight: 650; }}
         QLabel#muted {{ color: {補助}; }}
         QFrame#card, QFrame#drop {{ background: {面}; border: 1px solid {枠}; border-radius: 13px; }}
+        QFrame#gitToolbar {{ background: {サイド}; border: 1px solid {枠}; border-radius: 9px; }}
+        QToolButton#gitMenuButton {{ background: {面}; border: 1px solid {枠}; border-radius: 8px;
+                                      padding: 6px 16px 6px 10px; min-height: 16px; }}
+        QToolButton#gitMenuButton:hover {{ background: {選択}; }}
+        QToolButton#gitMenuButton:focus {{ border-color: {強調}; }}
+        QToolButton#gitMenuButton:disabled {{ background: {背景}; color: {補助}; }}
         QFrame#drop {{ background: {選択}; border: 1px dashed {強調}; }}
         QPushButton {{ background: {面}; border: 1px solid {枠}; border-radius: 8px;
                        padding: 6px 12px; min-height: 16px; }}
@@ -73,6 +79,7 @@ def 外観を適用(設定):
                               border-color: {強調}; font-weight: 650; }}
         QPushButton#accent:hover {{ background: {'#72b2ff' if ダーク else '#0055af'}; }}
         QPushButton:disabled {{ background: {背景}; color: {補助}; border-color: {枠}; }}
+        QWidget#gitPage QPushButton#accent:disabled {{ background: {背景}; color: {補助}; border-color: {枠}; }}
         QPushButton#navigation {{ text-align: left; padding: 9px 14px; border: 1px solid transparent;
                                   background: transparent; }}
         QPushButton#navigation:hover, QPushButton#navigation:checked {{ background: {選択}; color: {強調}; }}

@@ -94,7 +94,7 @@ class 行番号欄(QWidget):
                     抜粋 = " ".join(コメント.text.split())[:60]
                     メニュー.addAction(コメント印(), f"{位置.行表示()}  {抜粋}", lambda 位置=位置: 操作(位置))
                 メニュー.exec(画面位置)
-        elif 左クリック and x < コード.番号幅 * 2:
+        elif コード.コメントを開く and 左クリック and x < コード.番号幅 * 2:
             _, 旧, 新, 本文 = コード.差分行[行]
             番号 = 旧 if x < コード.番号幅 else 新
             if 番号:
@@ -373,14 +373,14 @@ class 差分コード(QPlainTextEdit):
             行 = 自身.cursorForPosition(イベント.pos()).blockNumber()
             if 0 <= 行 < len(自身.差分行):
                 範囲 = "diff", 行 + 1, 0, 行 + 1, len(自身.差分行[行][3])
-        if 範囲:
+        if 範囲 and 自身.コメントを開く:
             メニュー.addAction(コメント印(), "コメントを追加", lambda: 自身.コメントを開く(*範囲))
         メニュー.exec(イベント.globalPos())
         メニュー.deleteLater()
 
     def 選択範囲を開く(自身):
         範囲 = 自身.選択範囲()
-        if 範囲:
+        if 範囲 and 自身.コメントを開く:
             自身.コメントを開く(*範囲)
 
 
