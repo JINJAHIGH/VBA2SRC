@@ -5,7 +5,6 @@ import sys
 
 from . import __version__
 from .console import 抽出結果を表示, 色付き表示, 通知
-from .run import 抽出を実行
 from .runtime import コンソールを準備, 安全に表示, 標準ストリームを補完
 
 
@@ -70,6 +69,8 @@ def メイン(起動引数=None):
         return 2
     except SystemExit as 終了情報:
         return 終了情報.code
+    from .run import 抽出を実行
+
     実行 = 抽出を実行(
         解析済み引数.対象,
         解析済み引数.出力,

@@ -4,7 +4,15 @@ import json
 from pathlib import Path
 
 from PySide6.QtCore import QSignalBlocker, Qt
-from PySide6.QtWidgets import QComboBox, QSplitter, QTabWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QComboBox,
+    QHBoxLayout,
+    QListWidget,
+    QSplitter,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
 
 from ..console import 表示値
 from .diagnostics import VBA取得状況を取得, 診断の詳細を取得
@@ -44,6 +52,7 @@ class 一覧画面(QWidget):
         分割.setStretchFactor(1, 2)
         自身.一覧.currentCellChanged.connect(自身.選択を表示)
         自身.詳細を取得 = None
+        自身.詳細待ち = False
 
     def 行を設定(自身, 行, 状態, 詳細を取得):
         自身.詳細を取得 = 詳細を取得
@@ -51,8 +60,17 @@ class 一覧画面(QWidget):
         with QSignalBlocker(自身.一覧):
             表を更新(自身.一覧, 行)
         自身.詳細.clear()
-        if 自身.一覧.rowCount():
-            自身.一覧.setCurrentCell(0, 0)
+        自身.詳細待ち = bool(自身.一覧.rowCount())
+        if 自身.詳細待ち:
+            with QSignalBlocker(自身.一覧):
+                自身.一覧.setCurrentCell(0, 0)
+            if 自身.isVisible():
+                自身.選択を表示(0)
+
+    def showEvent(自身, イベント):
+        super().showEvent(イベント)
+        if 自身.詳細待ち:
+            自身.選択を表示(自身.一覧.currentRow())
 
     def 詳細を表示(自身, 内容):
         自身.詳細.setPlainText(内容)
@@ -60,6 +78,7 @@ class 一覧画面(QWidget):
     def 選択を表示(自身, 番号, *_):
         if 番号 < 0 or 自身.詳細を取得 is None:
             return
+        自身.詳細待ち = False
         try:
             内容 = 自身.詳細を取得(番号)
         except (OSError, ValueError, KeyError) as 例外:
@@ -73,10 +92,16 @@ class 結果ビュー(QWidget):
         自身.結果 = None
         自身.プロジェクト欄 = QComboBox()
         自身.プロジェクト欄.currentIndexChanged.connect(自身.プロジェクトを表示)
-        配置 = QVBoxLayout(自身)
+        配置 = QHBoxLayout(自身)
         配置.setContentsMargins(0, 0, 0, 0)
-        自身.タブ = QTabWidget()
-        配置.addWidget(自身.タブ)
+        自身.ナビ = QListWidget()
+        自身.ナビ.setAccessibleName("抽出結果の表示項目")
+        自身.ナビ.setObjectName("resultNavigation")
+        自身.ナビ.setFixedWidth(max(150, 自身.fontMetrics().horizontalAdvance("条件付きコンパイル") + 38))
+        自身.ページ = QStackedWidget()
+        自身.ナビ.currentRowChanged.connect(自身.ページ.setCurrentIndex)
+        配置.addWidget(自身.ナビ)
+        配置.addWidget(自身.ページ, 1)
         自身.概要, 概要欄 = パネル()
         自身.指標 = [ラベル("", "section") for _ in range(4)]
         横並び(概要欄, *自身.指標, None)
@@ -86,7 +111,8 @@ class 結果ビュー(QWidget):
         自身.診断本文 = 読み取り欄()
         自身.診断本文.setMaximumHeight(170)
         概要欄.addWidget(自身.診断本文)
-        自身.タブ.addTab(自身.概要, "概要")
+        自身.ページ.addWidget(自身.概要)
+        自身.ナビ.addItem("概要")
 
         一覧設定 = [
             ("VBAソース", ("モジュール名", "種類", "取得状態"), "ソースコード", 設定),
@@ -99,7 +125,8 @@ class 結果ビュー(QWidget):
         自身.画面一覧 = {}
         for 名前, 列, 詳細名, 書体設定 in 一覧設定:
             画面 = 一覧画面(列, 詳細名, 書体設定)
-            自身.タブ.addTab(画面, 名前)
+            自身.ページ.addWidget(画面)
+            自身.ナビ.addItem("抽出内容" if 名前 == "保存ファイル" else 名前)
             自身.画面一覧[名前] = 画面
 
     def クリア(自身):
@@ -129,14 +156,13 @@ class 結果ビュー(QWidget):
         )
         画面 = 自身.画面一覧["保存ファイル"]
         閲覧 = 結果.閲覧内容 is not None
-        自身.タブ.setTabText(自身.タブ.indexOf(画面), "抽出内容" if 閲覧 else "保存ファイル")
         画面.行を設定(
             [(パス.as_posix(),) for パス in 結果.保存ファイル],
             "閲覧のみ" if 閲覧 else "結果フォルダ内の出力",
             lambda 番号: 自身.ファイルを読む(結果.保存ファイル[番号]),
         )
         自身.プロジェクトを表示(0)
-        自身.タブ.setCurrentWidget(自身.概要)
+        自身.ナビ.setCurrentRow(0)
 
     def ファイルを読む(自身, 相対パス):
         if not 相対パス:

@@ -1,0 +1,87 @@
+"""固定表示と左端からの一時表示を、同じサイドバーで切り替える。"""
+
+from PySide6.QtCore import QEvent, QTimer
+from PySide6.QtWidgets import QHBoxLayout, QWidget
+
+from .widgets import パネル, ボタン, ラベル, 横並び
+
+
+class サイドバー(QWidget):
+    def __init__(自身, ページ):
+        super().__init__()
+        自身.固定 = True
+        自身.一時表示 = False
+        配置 = QHBoxLayout(自身)
+        配置.setContentsMargins(0, 0, 0, 0)
+        配置.setSpacing(0)
+        自身.余白 = QWidget()
+        配置.addWidget(自身.余白)
+        配置.addWidget(ページ, 1)
+
+        自身.欄, 自身.ナビ = パネル(余白=12, 種類="sidebar")
+        自身.欄.setParent(自身)
+        自身.閉じる = ボタン("«", 自身.折り畳む)
+        自身.閉じる.setAccessibleName("サイドバーを折り畳む")
+        自身.閉じる.setToolTip("サイドバーを折り畳む")
+        横並び(自身.ナビ, ラベル("VBA2SRC", "brand"), None, 自身.閉じる)
+        自身.固定ボタン = ボタン("固定", 自身.固定する)
+        自身.固定ボタン.setToolTip("サイドバーを固定する")
+        自身.ナビ.addWidget(自身.固定ボタン)
+
+        自身.開く = ボタン("»", 自身.固定する)
+        自身.開く.setParent(自身.余白)
+        自身.開く.setAccessibleName("サイドバーを固定表示する")
+        自身.開く.setToolTip("サイドバーを固定表示する")
+        自身.端 = QWidget(自身)
+        自身.待機 = QTimer(自身)
+        自身.待機.setSingleShot(True)
+        自身.待機.setInterval(160)
+        自身.待機.timeout.connect(自身.一時表示を閉じる)
+        自身.欄.installEventFilter(自身)
+        自身.端.installEventFilter(自身)
+        自身.配置を更新()
+
+    def 配置を更新(自身):
+        幅 = 188
+        # 一時表示中も余白の幅は一定。本文をリフローさせず、サイドバーだけを重ねる。
+        自身.余白.setFixedWidth(幅 if 自身.固定 else 45)
+        自身.開く.setGeometry(5, 9, 36, 30)
+        自身.開く.setVisible(not 自身.固定)
+        自身.固定ボタン.setVisible(not 自身.固定)
+        自身.欄.setGeometry(0, 0, 幅, 自身.height())
+        自身.欄.setVisible(自身.固定 or 自身.一時表示)
+        自身.欄.raise_()
+        自身.端.setGeometry(0, 0, 5, 自身.height())
+        自身.端.setVisible(not 自身.固定 and not 自身.一時表示)
+        自身.端.raise_()
+
+    def 折り畳む(自身):
+        自身.固定 = 自身.一時表示 = False
+        自身.配置を更新()
+
+    def 固定する(自身):
+        自身.固定 = True
+        自身.一時表示 = False
+        自身.待機.stop()
+        自身.配置を更新()
+
+    def 一時表示を閉じる(自身):
+        if not 自身.固定 and not 自身.欄.underMouse():
+            自身.一時表示 = False
+            自身.配置を更新()
+
+    def resizeEvent(自身, イベント):
+        super().resizeEvent(イベント)
+        自身.配置を更新()
+
+    def eventFilter(自身, 部品, イベント):
+        種類 = イベント.type()
+        if 部品 is 自身.端 and 種類 == QEvent.Type.Enter and not 自身.固定:
+            自身.一時表示 = True
+            自身.配置を更新()
+        elif 部品 is 自身.欄 and not 自身.固定:
+            if 種類 == QEvent.Type.Leave:
+                自身.待機.start()
+            elif 種類 == QEvent.Type.Enter:
+                自身.待機.stop()
+        return super().eventFilter(部品, イベント)

@@ -1,7 +1,8 @@
 ﻿# Windows PowerShell 5.1 / PowerShell 7 対応。日本語のためUTF-8 BOMで保存する。
 [CmdletBinding()]
 param(
-    [string]$Python指定 = 'python'
+    [string]$Python指定 = 'python',
+    [switch]$フォルダ配布
 )
 
 $ErrorActionPreference = 'Stop'
@@ -221,13 +222,21 @@ try {
     外部コマンドを実行 $Pythonコマンド ($Python引数 + @('scripts/check_dependencies.py')) '依存ライブラリの読込み確認' 13 15
     外部コマンドを実行 $Pythonコマンド ($Python引数 + @('-m', 'pip', 'check')) '依存関係の整合性確認' 15 20
     外部コマンドを実行 $Pythonコマンド ($Python引数 + @('scripts/build_notices.py')) 'ライセンス収集' 20 50
-    外部コマンドを実行 $Pythonコマンド ($Python引数 + @('-m', 'PyInstaller', '--clean', '--noconfirm', '--log-level', 'INFO', 'VBA2SRC.spec')) 'PyInstaller EXE作成' 50 88 -PyInstaller工程
+    $ビルド引数 = $Python引数 + @('-m', 'PyInstaller', '--clean', '--noconfirm', '--log-level', 'INFO')
+    if ($フォルダ配布) { $ビルド引数 += @('--workpath', 'build/folder', 'VBA2SRC.spec', '--', '--folder') }
+    else { $ビルド引数 += 'VBA2SRC.spec' }
+    外部コマンドを実行 $Pythonコマンド $ビルド引数 'PyInstaller EXE作成' 50 88 -PyInstaller工程
     $配布先 = Join-Path $script:ルート 'dist'
+    if ($フォルダ配布) { $配布先 = Join-Path $配布先 'VBA2SRC-fast' }
     $実行ファイル = Join-Path $配布先 'VBA2SRC.exe'
     外部コマンドを実行 $実行ファイル @('--version') 'EXE起動確認' 88 96
     進捗を表示 97 'ライセンスを配置'
     Copy-Item -LiteralPath (Join-Path $script:ルート 'build/THIRD_PARTY_NOTICES.txt') -Destination $配布先
     Copy-Item -LiteralPath (Join-Path $script:ルート 'LICENSE') -Destination $配布先
+    if ($フォルダ配布) {
+        $ZIP = Join-Path $script:ルート 'dist/VBA2SRC-fast.zip'
+        外部コマンドを実行 $Pythonコマンド ($Python引数 + @('-m', 'zipfile', '-c', $ZIP, $配布先)) 'フォルダ配布ZIPを作成' 97 99
+    }
     進捗を表示 100 '完了'
     Write-Progress -Id 1 -Activity 'VBA2SRC EXEビルド' -Completed
     結果を表示 '完了' 'EXEの作成と起動確認が完了しました。' @(

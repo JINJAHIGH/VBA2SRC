@@ -5,11 +5,9 @@ from queue import SimpleQueue
 from threading import Thread
 
 from PySide6.QtCore import QTimer
-from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
-    QHBoxLayout,
     QMainWindow,
     QProgressBar,
     QStackedWidget,
@@ -20,13 +18,8 @@ from PySide6.QtWidgets import (
 
 from .. import __version__
 from ..preferences import 設定を読む
-from ..run import 抽出を実行
-from .batch_window import 一括画面
-from .help_dialog import 使い方画面
-from .results import 結果を読む, 閲覧結果を作成
-from .settings_dialog import 設定画面
+from .sidebar import サイドバー
 from .style import 外観を適用
-from .viewer import 結果ビュー
 from .widgets import (
     ドロップ枠,
     パスを開く,
@@ -48,34 +41,24 @@ class メイン画面(QMainWindow):
         自身.設定 = 設定を読む()
         外観を適用(自身.設定)
         自身.setWindowTitle(f"VBA2SRC  |  {__version__}")
-        自身.setWindowIcon(QIcon(str(Path(__file__).resolve().parents[1] / "assets/fontawesome/app.ico")))
         # 高DPIのモニターでは、OSが返す論理座標で作業領域に収まる初期サイズを選ぶ。
         作業領域 = 自身.screen().availableGeometry()
         幅, 高さ = 作業領域.width() - 32, 作業領域.height() - 48
         自身.setMinimumSize(min(760, 幅), min(530, 高さ))
         自身.resize(min(1190, 幅), min(770, 高さ))
 
-        本体 = QWidget()
-        自身.setCentralWidget(本体)
-        配置 = QHBoxLayout(本体)
-        配置.setContentsMargins(0, 0, 0, 0)
-        配置.setSpacing(0)
-        サイド, ナビ = パネル(余白=15, 種類="sidebar")
-        サイド.setMinimumWidth(155)
-        ロゴ = ラベル("")
-        ロゴ.setPixmap(自身.windowIcon().pixmap(26, 26))
-        横並び(ナビ, ロゴ, ラベル("VBA2SRC", "brand"), None)
-        ナビ.addSpacing(16)
-        配置.addWidget(サイド)
         自身.ページ = QStackedWidget()
-        配置.addWidget(自身.ページ, 1)
-        自身.一括 = [一括画面(自身, 検索) for 検索 in (False, True)]
+        本体 = サイドバー(自身.ページ)
+        自身.サイドバー = 本体
+        自身.setCentralWidget(本体)
+        ナビ = 本体.ナビ
+        自身.一括 = [None, None]
+        自身.ページ.addWidget(自身.抽出画面())
+        for _ in range(2):
+            自身.ページ.addWidget(QWidget())
         自身.ナビボタン = QButtonGroup(自身)
-        for 番号, (名前, 内容) in enumerate(zip(
-            ("VBAを抽出", "比較", "検索"), (自身.抽出画面(), *自身.一括), strict=True
-        )):
-            自身.ページ.addWidget(内容)
-            選択 = ボタン(名前, lambda _, 番号=番号: 自身.ページ.setCurrentIndex(番号))
+        for 番号, 名前 in enumerate(("VBAを抽出", "比較", "検索")):
+            選択 = ボタン(名前, lambda _, 番号=番号: 自身.画面を切り替える(番号))
             選択.setObjectName("navigation")
             選択.setCheckable(True)
             選択.setChecked(番号 == 0)
@@ -84,7 +67,7 @@ class メイン画面(QMainWindow):
         ナビ.addStretch()
         自身.設定ボタン = ボタン("設定", 自身.設定を開く)
         ナビ.addWidget(自身.設定ボタン)
-        ナビ.addWidget(ボタン("使い方", lambda: 使い方画面(自身).exec()))
+        ナビ.addWidget(ボタン("使い方", 自身.使い方を開く))
 
         自身.進捗 = QProgressBar()
         自身.進捗.setRange(0, 0)
@@ -97,6 +80,24 @@ class メイン画面(QMainWindow):
         自身.タイマー = QTimer(自身)
         自身.タイマー.setInterval(50)
         自身.タイマー.timeout.connect(自身.通知を処理)
+
+    def 画面を切り替える(自身, 番号):
+        if 番号 and 自身.一括[番号 - 1] is None:
+            # 比較と検索のテーブル、メニュー、検索窓は最初に開いたときに生成する。
+            from .batch_window import 一括画面
+
+            空欄 = 自身.ページ.widget(番号)
+            画面 = 一括画面(自身, 番号 == 2)
+            自身.一括[番号 - 1] = 画面
+            自身.ページ.removeWidget(空欄)
+            空欄.deleteLater()
+            自身.ページ.insertWidget(番号, 画面)
+        自身.ページ.setCurrentIndex(番号)
+
+    def 使い方を開く(自身):
+        from .help_dialog import 使い方画面
+
+        使い方画面(自身).exec()
 
     def 抽出画面(自身):
         画面, 配置 = パネル(余白=22)
@@ -140,19 +141,19 @@ class メイン画面(QMainWindow):
         タブ.addTab(条件, "条件")
 
         結果, 結果配置 = パネル()
-        自身.結果ビュー = 結果ビュー(自身.設定)
+        自身.結果ビュー = None
+        自身.結果配置 = 結果配置
         自身.結果案内 = ラベル("「条件」で抽出するか、「読み込み」で保存済みの結果を選択してください。", "muted")
         自身.結果操作 = QWidget()
         操作 = QVBoxLayout(自身.結果操作)
         操作.setContentsMargins(0, 0, 0, 0)
         自身.結果フォルダ = ボタン("出力フォルダを開く", lambda: 自身.フォルダを表示(自身.結果ビュー.結果.フォルダ))
-        横並び(操作, ラベル("プロジェクト"), 自身.結果ビュー.プロジェクト欄, None,
+        自身.プロジェクト配置 = 横並び(操作, ラベル("プロジェクト"), None,
              自身.結果フォルダ, ボタン("クリア", 自身.結果をクリア))
         自身.結果操作.hide()
-        自身.結果ビュー.hide()
         結果配置.addWidget(自身.結果案内)
         結果配置.addWidget(自身.結果操作)
-        結果配置.addWidget(自身.結果ビュー, 1)
+        結果配置.addStretch()
         タブ.addTab(結果, "結果")
         自身.結果パス = 読み込み欄(
             タブ, "抽出結果フォルダ", 自身.結果を読む, 初期値=自身.設定.保存先,
@@ -178,6 +179,9 @@ class メイン画面(QMainWindow):
         ログ, まとめ = 自身.ログ.isChecked(), 自身.まとめ.isChecked()
 
         def 処理():
+            from ..run import 抽出を実行
+            from .results import 結果を読む, 閲覧結果を作成
+
             実行 = 抽出を実行(対象, 保存先, 詳細ログ=ログ, 種類別出力=まとめ, 保存=保存)
             結果 = None
             if 実行.フォルダ and (実行.フォルダ / "入力情報.json").is_file():
@@ -203,6 +207,8 @@ class メイン画面(QMainWindow):
         自身.状態を表示(案内 + (f"  ・  {実行.設定の注意}" if 実行.設定の注意 else ""))
 
     def 結果を読む(自身, パス):
+        from .results import 結果を読む
+
         if パス:
             自身.処理を開始("結果フォルダを読み込んでいます…", lambda: 結果を読む(パス), 自身.読込を完了)
         else:
@@ -213,6 +219,13 @@ class メイン画面(QMainWindow):
         自身.状態を表示(f"{結果.入力.get('元ファイル名', 結果.フォルダ.name)} の結果を表示しています。")
 
     def 結果を表示(自身, 結果):
+        if 自身.結果ビュー is None:
+            from .viewer import 結果ビュー
+
+            自身.結果ビュー = 結果ビュー(自身.設定)
+            自身.プロジェクト配置.insertWidget(1, 自身.結果ビュー.プロジェクト欄)
+            自身.結果配置.takeAt(自身.結果配置.count() - 1)
+            自身.結果配置.addWidget(自身.結果ビュー, 1)
         自身.結果ビュー.結果を表示(結果)
         自身.結果パス.setText(str(結果.フォルダ) if 結果.フォルダ else "")
         自身.結果フォルダ.setEnabled(結果.フォルダ is not None)
@@ -287,13 +300,16 @@ class メイン画面(QMainWindow):
             super().closeEvent(イベント)
 
     def 設定を開く(自身):
+        from .settings_dialog import 設定画面
+
         設定画面(自身, 自身.設定, 自身.設定を反映).exec()
 
     def 設定を反映(自身, 設定):
-        for 欄 in (自身.保存先, *(画面.出力先 for 画面 in 自身.一括)):
+        for 欄 in (自身.保存先, *(画面.出力先 for 画面 in 自身.一括 if 画面 is not None)):
             if パス入力値(欄) == 自身.設定.保存先:
                 欄.setText(設定.保存先)
         自身.設定 = 設定
         外観を適用(設定)
-        自身.一括[0].差分.配色を反映(設定.外観 == "dark")
+        if 自身.一括[0] is not None:
+            自身.一括[0].差分.配色を反映(設定.外観 == "dark")
         自身.状態を表示("設定を保存しました。")

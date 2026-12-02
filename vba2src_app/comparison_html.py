@@ -6,7 +6,6 @@ from html import escape
 
 from .comparison_store import コメント範囲を割り当て, ファイルを書き出す, 日本日時を表示
 from .diff_rows import 差分一覧を取得
-from .icons import アイコンのSVG
 
 状態名 = {"変更": "changed", "追加": "added", "削除": "removed", "同一": "equal", "項目": "field"}
 記号 = {"追加": "+", "削除": "−"}
@@ -47,7 +46,7 @@ dt { color: var(--muted); }
 dd { margin: 0; overflow-wrap: anywhere; }
 .processing-note { display: block; color: var(--muted); }
 main { display: grid; grid-template-columns: minmax(160px, 22%) minmax(0, 1fr) auto; gap: 16px; padding: 16px; }
-.report-index { grid-column: 1 / -1; color: var(--muted); }\n.report-index summary { cursor: pointer; }\n.report-actions { display: flex; gap: 8px; margin-top: 14px; }
+.report-actions { display: flex; gap: 8px; margin-top: 14px; }
 button { color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
          padding: 5px 10px; cursor: pointer; font: inherit; }
 button:hover { background: var(--select); }
@@ -60,7 +59,7 @@ button:hover { background: var(--select); }
                    border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
 .sidebar-header { display: flex; align-items: center; gap: 9px; padding: 10px; border-bottom: 1px solid var(--line); }
 .icon-button { display: grid; place-items: center; width: 23px; height: 23px; padding: 0; color: var(--muted); }
-.icon-button svg { width: 10px; height: 10px; pointer-events: none; }
+.icon-button { font-size: 16px; line-height: 1; }
 .sidebar-list { overflow: auto; padding: 4px 12px; }
 .sidebar-list li { padding: 8px 0; border-bottom: 1px solid var(--line); }
 .sidebar-list a, .sidebar-list small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -77,7 +76,8 @@ button:hover { background: var(--select); }
 .comment-marker { position: absolute; top: -30px; left: calc(var(--slot, 0) * 22px); z-index: 1;
                   padding: 0; border: 0; border-radius: 4px; background: transparent; }
 .comment-marker:hover, .comment-marker:focus-visible { background: var(--comment); }
-.comment-marker svg, .file-comment svg { filter: drop-shadow(0 0 1px #795500); display: block; width: 100%; height: 100%; pointer-events: none; }
+.comment-marker::before, .file-comment::before { content: ""; display: block; margin: auto; width: 9px;
+    height: 9px; border-radius: 50%; background: currentColor; border: 1px solid #8c6000; }
 .file-comment { flex: none; align-self: start; margin-top: .12em; }
 tr:has(.comment-anchor) td { padding-top: 18px; }
 .comment-range.is-lit {
@@ -622,7 +622,7 @@ def コメントのHTML(識別子, 位置, コメント):
         f'<aside class="line-comment" id="{識別子}" hidden data-side="{位置.side}" data-line="{位置.line}" '
         f'data-start-column="{開始}" data-end-line="{位置.end_line or 位置.line}" data-end-column="{終了}" '
         f'data-user-id="{作者}"><header><button type="button" class="comment-close icon-button" '
-        f'aria-label="コメントの固定を解除">{アイコンのSVG("xmark")}</button>{側名} {位置.行表示()} ・ {作者} '
+        f'aria-label="コメントの固定を解除">×</button>{側名} {位置.行表示()} ・ {作者} '
         f'<time datetime="{日時}">{日時表示}</time>{更新}</header>'
         f"<p>{escape(コメント.text)}</p></aside>"
     )
@@ -636,7 +636,7 @@ def コードのHTML(本文, コメント範囲, 開始位置):
                 f'<span class="comment-anchor"><button type="button" class="comment-marker" '
                 f'id="{識別子}-marker" data-comment="{識別子}" aria-label="コメントを固定または解除" '
                 f'aria-controls="{識別子}" aria-pressed="false" style="--slot:{位置}">'
-                f'{アイコンのSVG("comment")}</button></span>'
+                f'</button></span>'
             )
         終了 = 境界[番号 + 1] if 番号 + 1 < len(境界) else 開始
         対象 = " ".join(
@@ -738,11 +738,13 @@ def 比較本文を出力(出力, 記録, 基準, 対象, 全件, 選択, 接頭
         f'<label><input type="checkbox" id="{接頭辞}hide-comment-icons"> コメントアイコンを非表示</label>'
         '</div></div></div></header>\n<main>\n'
     )
-    出力.write('<details class="report-index"><summary>AI向け目次</summary><ol>')
-    for パス, 項目 in ファイル.items():
-        ID = 識別子[パス]
-        出力.write(f'<li><a href="#{ID}">{escape(パス.as_posix())}</a> — {escape(項目.状態)}</li>')
-    出力.write('</ol></details>\n')
+    # 目次はHTMLソース内のJSONだけに置く。通常の画面には既存のファイル一覧を表示する。
+    目次 = [
+        {"id": 識別子[パス], "path": パス.as_posix(), "status": 状態名[項目.状態]}
+        for パス, 項目 in ファイル.items()
+    ]
+    目次JSON = json.dumps(目次, ensure_ascii=False).replace("<", "\\u003c")
+    出力.write(f'<script type="application/json" id="{接頭辞}file-index" data-file-index>{目次JSON}</script>\n')
     出力.write(
         '<nav aria-label="ファイル一覧"><div class="list-header"><h2>ファイル</h2>'
         f'<label><input id="{接頭辞}show-all" type="checkbox" disabled{" checked" if 全件 else ""}> '
@@ -751,7 +753,7 @@ def 比較本文を出力(出力, 記録, 基準, 対象, 全件, 選択, 接頭
     for 項目 in ファイル.values():
         印 = (
             '<span class="file-comment" title="コメントあり" role="img" aria-label="コメントあり">'
-            f'{アイコンのSVG("comment")}</span>'
+            '</span>'
             if コメント別[項目.パス]
             else ""
         )
@@ -782,7 +784,7 @@ def 比較本文を出力(出力, 記録, 基準, 対象, 全件, 選択, 接頭
         f'<div id="{接頭辞}comment-resize" class="sidebar-resize" role="separator" aria-orientation="vertical" '
         'aria-label="コメント一覧の幅" tabindex="0"></div><header class="sidebar-header">'
         f'<button id="{接頭辞}close-comments" class="icon-button" aria-label="コメント一覧を閉じる">'
-        f'{アイコンのSVG("xmark")}</button><h2>コメント一覧</h2>'
+        f'×</button><h2>コメント一覧</h2>'
         f'<b class="count-comment" title="コメント数">{len(全コメント)}</b></header>'
         '<ol class="sidebar-list">'
     )
@@ -814,7 +816,7 @@ def 現在の比較をHTML保存(パス, 記録, 基準, 対象, *, 全件=False
         "target": str(記録.結果[対象].パス),
     }
     メタ情報["navigation"] = {
-        "file_index": "details.report-index",
+        "file_index": "script[data-file-index]",
         "file_anchor": "article[data-path]",
         "row_anchor": "<file-id>-row-<1-based-diff-row>",
         "comment_anchor": "aside.line-comment",
