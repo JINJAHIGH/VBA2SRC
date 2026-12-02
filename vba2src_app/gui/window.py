@@ -4,7 +4,8 @@ from pathlib import Path
 from queue import SimpleQueue
 from threading import Thread
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
@@ -18,6 +19,7 @@ from PySide6.QtWidgets import (
 
 from .. import __version__
 from ..preferences import 設定を読む
+from .icon_button import 丸アイコンボタン
 from .sidebar import サイドバー
 from .style import 外観を適用
 from .widgets import (
@@ -222,13 +224,20 @@ class メイン画面(QMainWindow):
         if 自身.結果ビュー is None:
             from .viewer import 結果ビュー
 
-            自身.結果ビュー = 結果ビュー(自身.設定)
+            自身.結果ビュー = 結果ビュー(自身.設定, 自身.処理を開始)
             自身.プロジェクト配置.insertWidget(1, 自身.結果ビュー.プロジェクト欄)
+            検索を開く = 自身.結果ビュー.検索を開く
+            自身.検索ボタン = 丸アイコンボタン("magnifying-glass", "抽出結果を検索 (Ctrl+F)", 検索を開く)
+            自身.プロジェクト配置.insertWidget(3, 自身.検索ボタン)
+            キー = QShortcut(QKeySequence.StandardKey.Find, 自身.抽出タブ.widget(1))
+            キー.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            キー.activated.connect(検索を開く)
             自身.結果配置.takeAt(自身.結果配置.count() - 1)
             自身.結果配置.addWidget(自身.結果ビュー, 1)
         自身.結果ビュー.結果を表示(結果)
         自身.結果パス.setText(str(結果.フォルダ) if 結果.フォルダ else "")
         自身.結果フォルダ.setEnabled(結果.フォルダ is not None)
+        自身.検索ボタン.setEnabled(bool(結果.保存ファイル))
         自身.結果案内.hide()
         自身.結果操作.show()
         自身.結果ビュー.show()
@@ -252,7 +261,7 @@ class メイン画面(QMainWindow):
 
     def 処理を開始(自身, メッセージ, 処理, 完了処理):
         if 自身.処理中:
-            return
+            return False
         自身.処理中 = True
         自身.完了処理 = 完了処理
         自身.状態を表示(メッセージ)
@@ -269,6 +278,7 @@ class メイン画面(QMainWindow):
 
         Thread(target=実行, daemon=True).start()
         自身.タイマー.start()
+        return True
 
     def 進捗を通知(自身, メッセージ):
         自身.通知.put(("進捗", メッセージ))
@@ -310,6 +320,6 @@ class メイン画面(QMainWindow):
                 欄.setText(設定.保存先)
         自身.設定 = 設定
         外観を適用(設定)
-        if 自身.一括[0] is not None:
+        if 自身.一括[0] is not None and 自身.一括[0].差分 is not None:
             自身.一括[0].差分.配色を反映(設定.外観 == "dark")
         自身.状態を表示("設定を保存しました。")

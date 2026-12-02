@@ -13,8 +13,8 @@ from .batch import (
 from .comparison_html import 現在の比較をHTML保存
 from .comparison_store import 比較日時を取得, 比較記録, 比較記録を保存
 from .file_content import 内容を読む
+from .formats import 比較モード一覧 as 比較モード一覧
 
-比較モード一覧 = ("自動", "Officeファイル", "通常ファイル")
 ファイル内容 = Path("ファイル内容")
 
 

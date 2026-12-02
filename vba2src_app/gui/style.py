@@ -29,7 +29,9 @@ def コード書体(設定):
 def 外観を適用(設定):
     アプリ = QApplication.instance()
     ダーク = 設定.外観 == "dark"
-    アプリ.styleHints().setColorScheme(Qt.ColorScheme.Dark if ダーク else Qt.ColorScheme.Light)
+    色合い = Qt.ColorScheme.Dark if ダーク else Qt.ColorScheme.Light
+    if アプリ.styleHints().colorScheme() != 色合い:
+        アプリ.styleHints().setColorScheme(色合い)
     背景, サイド, 面, 文字, 補助, 枠, 選択, 強調 = (
         ("#202124", "#28292c", "#303136", "#f1f1f5", "#b1b3be", "#45464d", "#263f61", "#4a9dff")
         if ダーク else

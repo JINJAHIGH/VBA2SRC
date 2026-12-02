@@ -21,16 +21,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..batch import パス一覧を読む, フォルダを検索, 一括抽出, 一致箇所を検索, 作業フォルダを作成, 対応拡張子
-from ..comparison_html import 現在の比較をHTML保存
-from ..comparison_store import コメントを更新, 日本日時を表示, 比較記録を読む, 行参照
 from ..console import 表示値
-from ..diff_rows import 差分一覧を取得
-from ..file_compare import 比較を実行, 比較モード一覧
-from .diff_view import 差分ビュー
-from .find_dialog import 一致範囲, 比較検索
+from ..formats import 対応拡張子, 比較モード一覧
 from .icon_button import 丸アイコンボタン
-from .line_comment import コメント一覧行, コメント画面
 from .widgets import (
     コメント印,
     スクロール欄,
@@ -70,7 +63,9 @@ class 一括画面(QWidget):
         自身.タブ = QTabWidget()
         配置.addWidget(自身.タブ, 1)
         自身.タブ.addTab(スクロール欄(自身.条件画面()), "条件")
-        自身.タブ.addTab(自身.結果画面(), "結果")
+        自身.結果プレースホルダー = QWidget()
+        自身.タブ.addTab(自身.結果プレースホルダー, "結果")
+        自身.差分 = None
         自身.タブ.setTabEnabled(1, False)
         if not 検索:
             自身.読込パス = 読み込み欄(
@@ -186,7 +181,12 @@ class 一括画面(QWidget):
 
     def 比較結果を開く(自身, パス):
         if パス:
-            自身.アプリ.処理を開始("比較結果を読み込んでいます…", lambda: 比較記録を読む(パス), 自身.完了)
+            def 読む():
+                from ..comparison_store import 比較記録を読む
+
+                return 比較記録を読む(パス)
+
+            自身.アプリ.処理を開始("比較結果を読み込んでいます…", 読む, 自身.完了)
         else:
             自身.アプリ.状態を表示("比較結果フォルダを指定してください。")
 
@@ -212,6 +212,14 @@ class 一括画面(QWidget):
             種類 = 自身.種類.currentText()
 
             def 処理():
+                from ..batch import (
+                    パス一覧を読む,
+                    フォルダを検索,
+                    一括抽出,
+                    一致箇所を検索,
+                    作業フォルダを作成,
+                )
+
                 if フォルダ方式 and not 入力フォルダ:
                     raise ValueError("検索フォルダを指定してください。")
                 一覧 = list(フォルダを検索(Path(入力フォルダ), 再帰, *除外)) if フォルダ方式 else パス一覧を読む(本文)
@@ -224,6 +232,8 @@ class 一括画面(QWidget):
             モード, 名前 = 自身.比較モード.currentText(), 自身.出力名.text().strip()
 
             def 処理():
+                from ..file_compare import 比較を実行
+
                 return 比較を実行(
                     本文, モード, Path(出力先).resolve() if 保存 else None, 名前, 進捗,
                     まとめ=まとめ and 保存, 詳細ログ=ログ and 保存,
@@ -257,6 +267,9 @@ class 一括画面(QWidget):
         return 画面
 
     def 比較画面を作成(自身, 配置):
+        from .diff_view import 差分ビュー
+        from .find_dialog import 比較検索
+
         自身.比較欄 = [QComboBox(), QComboBox()]
         選択行 = 横並び(配置)
         for 名前, 選択 in zip(("基準", "比較対象"), 自身.比較欄, strict=True):
@@ -331,6 +344,13 @@ class 一括画面(QWidget):
         配置.addWidget(案内)
 
     def 完了(自身, 応答):
+        if 自身.結果プレースホルダー is not None:
+            # 結果が利用できる時点まで、一覧・差分エディター・検索窓の生成を遅らせる。
+            自身.タブ.removeTab(1)
+            自身.結果プレースホルダー.deleteLater()
+            自身.結果プレースホルダー = None
+            自身.タブ.insertTab(1, 自身.結果画面(), "結果")
+
         if 自身.検索:
             自身.ルート, 自身.結果, 自身.一致 = 応答
         else:
@@ -389,6 +409,8 @@ class 一括画面(QWidget):
         自身.比較を表示()
 
     def 比較を表示(自身, *_):
+        from ..diff_rows import 差分一覧を取得
+
         自身.検索窓.条件変更()
         自身.検索表示パス = None
         基準, 対象 = (欄.currentIndex() for 欄 in 自身.比較欄)
@@ -483,6 +505,9 @@ class 一括画面(QWidget):
             自身.コメント欄.hide()
 
     def コメント一覧を更新(自身):
+        from ..comparison_store import 日本日時を表示
+        from .line_comment import コメント一覧行
+
         位置一覧 = sorted(
             (位置 for パス in 自身.比較ファイル for 位置 in 自身.ファイルのコメント(パス)),
             key=lambda 位置: (位置.path, 位置.line, 位置.start_column or 0, 位置.side),
@@ -531,6 +556,8 @@ class 一括画面(QWidget):
         自身.検索窓.語句.selectAll()
 
     def 差分を検索(自身, 条件, 位置):
+        from .find_dialog import 一致範囲
+
         if 位置 < 0:
             自身.検索結果 = []
             自身.検索強調 = {}
@@ -564,6 +591,9 @@ class 一括画面(QWidget):
         return len(自身.検索結果)
 
     def 行コメントを開く(自身, 側, 番号, 開始列=None, 終了行=None, 終了列=None):
+        from ..comparison_store import コメントを更新, 行参照
+        from .line_comment import コメント画面
+
         if 自身.アプリ.処理中 or 自身.表示パス is None:
             return
         記録, パス = 自身.記録, 自身.表示パス
@@ -591,6 +621,8 @@ class 一括画面(QWidget):
         コメント画面(自身, 位置, 既存, 確定).exec()
 
     def HTMLを出力(自身):
+        from ..comparison_html import 現在の比較をHTML保存
+
         if 自身.記録 is None or 自身.アプリ.処理中:
             return
         先 = Path(自身.ルート or パス入力値(自身.出力先) or ".") / "現在の比較.html"

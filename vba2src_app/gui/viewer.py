@@ -1,9 +1,11 @@
 """抽出結果の概要と、一覧から選んだコード・設定・ファイルを表示する。"""
 
 import json
+from collections import defaultdict
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, QSignalBlocker, Qt
+from PySide6.QtGui import QColor, QTextCursor
 from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
@@ -11,6 +13,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QSplitter,
     QStackedWidget,
+    QTextEdit,
     QVBoxLayout,
     QWidget,
 )
@@ -37,6 +40,24 @@ def 明細文字列(データ):
     return "\n".join(行一覧)
 
 
+def ファイル本文を読む(結果, 相対パス):
+    if not 相対パス:
+        return "表示できる内容はありません。"
+    # エディターの表示上限と検索範囲を揃える。
+    上限 = 262_144
+    if 結果.閲覧内容 is not None:
+        内容 = 結果.閲覧内容[Path(相対パス)]
+    else:
+        パス = 保存パスを取得(結果.フォルダ, Path(相対パス))
+        with パス.open(encoding="utf-8-sig") as ストリーム:
+            内容 = ストリーム.read(上限 + 1)
+    return 内容 if len(内容) <= 上限 else 内容[:上限] + "\n\n… 表示上限に達しました。"
+
+
+def UTF16長(文字列):
+    return len(文字列.encode("utf-16-le", errors="surrogatepass")) // 2
+
+
 class 抽出コード欄(QPlainTextEdit):
     """コードのスクロール位置と右側の概要を同期する。"""
 
@@ -46,6 +67,8 @@ class 抽出コード欄(QPlainTextEdit):
         自身.setProperty("code", True)
         自身.setFont(コード書体(設定))
         自身.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        自身.検索範囲 = {}
+        自身.強調表示範囲 = None
         自身.ミニマップ = ミニマップ(差分=False)
         自身.ミニマップ.hide()
         自身.ミニマップ.移動.connect(自身.移動)
@@ -53,6 +76,8 @@ class 抽出コード欄(QPlainTextEdit):
         自身.updateRequest.connect(自身.表示位置を更新)
 
     def マップを更新(自身):
+        自身.検索範囲 = {}
+        自身.強調表示範囲 = None
         # Qtが正規化した本文を使い、ミニマップの行とエディターの行を揃える。
         本文 = 自身.toPlainText()
         行一覧 = 本文.split("\n") if 本文 else ()
@@ -67,6 +92,35 @@ class 抽出コード欄(QPlainTextEdit):
         最初 = 自身.firstVisibleBlock().blockNumber()
         最後 = 自身.cursorForPosition(QPoint(0, max(0, 高さ - 1))).blockNumber()
         自身.ミニマップ.範囲を設定(最初, max(最初, 最後) + 1)
+        範囲 = 最初, 最後
+        if 範囲 == 自身.強調表示範囲:
+            return
+        自身.強調表示範囲 = 範囲
+        選択 = []
+        for 行 in range(最初, 最後 + 1):
+            ブロック = 自身.document().findBlockByNumber(行)
+            for 左, 右 in 自身.検索範囲.get(行, ()):
+                装飾 = QTextEdit.ExtraSelection()
+                装飾.cursor = QTextCursor(ブロック)
+                装飾.cursor.setPosition(ブロック.position() + UTF16長(ブロック.text()[:左]))
+                装飾.cursor.setPosition(ブロック.position() + UTF16長(ブロック.text()[:右]), QTextCursor.MoveMode.KeepAnchor)
+                装飾.format.setBackground(QColor("#8bddf7"))
+                装飾.format.setForeground(QColor("#123544"))
+                選択.append(装飾)
+        自身.setExtraSelections(選択)
+
+    def 検索を表示(自身, 範囲):
+        自身.検索範囲 = 範囲
+        自身.強調表示範囲 = None
+        自身.表示位置を更新()
+
+    def ヒットへ移動(自身, 行, 左):
+        ブロック = 自身.document().findBlockByNumber(行)
+        if ブロック.isValid():
+            カーソル = QTextCursor(ブロック)
+            カーソル.setPosition(ブロック.position() + UTF16長(ブロック.text()[:左]))
+            自身.setTextCursor(カーソル)
+            自身.centerCursor()
 
     def 移動(自身, 割合):
         総数 = 自身.blockCount()
@@ -136,8 +190,14 @@ class 一覧画面(QWidget):
 
 
 class 結果ビュー(QWidget):
-    def __init__(自身, 設定):
+    def __init__(自身, 設定, 処理を開始=None):
         super().__init__()
+        自身.処理を開始 = 処理を開始
+        自身.検索窓 = None
+        自身.検索世代 = 0
+        自身.検索結果 = []
+        自身.検索強調 = {}
+        自身.モジュールパス = []
         自身.結果 = None
         自身.プロジェクト欄 = QComboBox()
         自身.プロジェクト欄.currentIndexChanged.connect(自身.プロジェクトを表示)
@@ -179,6 +239,8 @@ class 結果ビュー(QWidget):
             自身.画面一覧[名前] = 画面
 
     def クリア(自身):
+        if 自身.検索窓 is not None:
+            自身.検索窓.close()
         自身.結果 = None
         自身.プロジェクト欄.clear()
         表を更新(自身.詳細一覧, ())
@@ -187,6 +249,8 @@ class 結果ビュー(QWidget):
             画面.行を設定((), "", None)
 
     def 結果を表示(自身, 結果):
+        if 自身.検索窓 is not None:
+            自身.検索窓.条件変更()
         自身.結果 = 結果
         with QSignalBlocker(自身.プロジェクト欄):
             自身.プロジェクト欄.clear()
@@ -214,17 +278,88 @@ class 結果ビュー(QWidget):
         自身.ナビ.setCurrentRow(0)
 
     def ファイルを読む(自身, 相対パス):
-        if not 相対パス:
-            return "表示できる内容はありません。"
-        # 大きなファイルは先頭だけ取り出し、結果画面を開いたまま操作できるようにする。
-        上限 = 262_144
-        if 自身.結果.閲覧内容 is not None:
-            内容 = 自身.結果.閲覧内容[Path(相対パス)]
+        return ファイル本文を読む(自身.結果, 相対パス)
+
+    def 検索を開く(自身):
+        if 自身.結果 is None or not 自身.結果.保存ファイル or 自身.処理を開始 is None:
+            return
+        if 自身.検索窓 is None:
+            from .find_dialog import 比較検索
+
+            自身.検索窓 = 比較検索(自身, 自身.検索, 比較=False)
+        自身.検索窓.show()
+        自身.検索窓.raise_()
+        自身.検索窓.activateWindow()
+        自身.検索窓.語句.setFocus()
+        自身.検索窓.語句.selectAll()
+
+    def 現在ファイル(自身):
+        現在画面 = 自身.ページ.currentWidget()
+        for キー, 一覧 in (("VBAソース", 自身.モジュールパス), ("保存ファイル", 自身.結果.保存ファイル)):
+            画面 = 自身.画面一覧[キー]
+            行 = 画面.一覧.currentRow()
+            if 現在画面 is 画面 and 0 <= 行 < len(一覧):
+                return 一覧[行]
+        return None
+
+    def 検索(自身, 条件, 位置):
+        if 位置 < 0:
+            自身.検索世代 += 1
+            自身.検索結果.clear()
+            自身.検索強調.clear()
+            for キー in ("VBAソース", "保存ファイル"):
+                自身.画面一覧[キー].詳細.検索を表示({})
+            return 0
+        if 条件 is None:
+            return 自身.検索結果へ移動(位置)
+        パターン, 全件, _ = 条件
+        結果 = 自身.結果
+        現在 = 自身.現在ファイル()
+        対象 = tuple(結果.保存ファイル) if 全件 else ((現在,) if 現在 else ())
+        if not 対象:
+            return 0
+        世代 = 自身.検索世代
+
+        # 保存済みファイルの読み込みをワーカーに任せる。閉じた検索窓に古い結果を反映しない。
+        def 処理():
+            一致一覧 = []
+            強調 = defaultdict(lambda: defaultdict(list))
+            for パス in 対象:
+                try:
+                    本文 = ファイル本文を読む(結果, パス)
+                except (OSError, ValueError, KeyError):
+                    continue
+                本文 = 本文.replace("\r\n", "\n").replace("\r", "\n").replace("\u2028", "\n").replace("\u2029", "\n")
+                for 行, 内容 in enumerate(本文.split("\n")):
+                    for 一致 in パターン.finditer(内容):
+                        左, 右 = 一致.span()
+                        if 左 < 右:
+                            一致一覧.append((パス, 行, 左))
+                            強調[パス][行].append((左, 右))
+            return 一致一覧, 強調
+
+        def 完了(応答):
+            if 世代 == 自身.検索世代 and 自身.検索窓.isVisible():
+                自身.検索結果, 自身.検索強調 = 応答
+                自身.検索窓.結果を反映(自身.検索結果へ移動(0))
+
+        return None if 自身.処理を開始("抽出結果を検索しています…", 処理, 完了) else 0
+
+    def 検索結果へ移動(自身, 位置):
+        if not 自身.検索結果:
+            return 0
+        パス, 行, 左 = 自身.検索結果[位置]
+        if パス in 自身.モジュールパス and 自身.ページ.currentIndex() == 1:
+            画面 = 自身.画面一覧["VBAソース"]
+            画面.一覧.setCurrentCell(自身.モジュールパス.index(パス), 0)
         else:
-            パス = 保存パスを取得(自身.結果.フォルダ, Path(相対パス))
-            with パス.open(encoding="utf-8-sig") as ストリーム:
-                内容 = ストリーム.read(上限 + 1)
-        return 内容 if len(内容) <= 上限 else 内容[:上限] + "\n\n… 表示上限に達しました。"
+            自身.ナビ.setCurrentRow(自身.ナビ.count() - 1)
+            画面 = 自身.画面一覧["保存ファイル"]
+            画面.一覧.setCurrentCell(自身.結果.保存ファイル.index(パス), 0)
+        コード = 画面.詳細
+        コード.検索を表示(自身.検索強調[パス])
+        コード.ヒットへ移動(行, 左)
+        return len(自身.検索結果)
 
     def プロジェクトを表示(自身, 番号):
         結果 = 自身.結果
@@ -238,6 +373,7 @@ class 結果ビュー(QWidget):
         保護 = プロジェクト.保護 if プロジェクト else {}
 
         モジュール = モジュール情報.get("モジュール一覧", [])
+        自身.モジュールパス = [Path(行["保存ファイル"]) if 行.get("保存ファイル") else None for 行 in モジュール]
         参照 = 参照情報.get("参照設定一覧", [])
         定数 = コンパイル.get("設定一覧", [])
         フォーム = 情報.get("フォーム一覧", [])

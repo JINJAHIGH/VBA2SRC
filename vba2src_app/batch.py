@@ -7,13 +7,11 @@ from difflib import SequenceMatcher
 from pathlib import Path
 
 from .file_content import 通常ファイル情報
+from .formats import 対応拡張子 as 対応拡張子
 from .output import 抽出出力を列挙
 from .paths import 安全な保存名, 日本時間
 from .run import 抽出を実行
 
-対応拡張子 = frozenset(
-    ".xlsx .xlsm .xls .xla .xlsb .xltm .xlam .xltx .docx .docm .dotx .dotm .doc .dot .accdb .mdb".split()
-)
 状態名 = {"insert": "追加", "delete": "削除", "replace": "変更", "equal": "同一"}
 
 

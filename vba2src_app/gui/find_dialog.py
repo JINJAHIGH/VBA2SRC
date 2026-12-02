@@ -30,9 +30,9 @@ def 検索パターン(語句, ワイルドカード, 大小文字, 単語):
 
 
 class 比較検索(QDialog):
-    def __init__(自身, 親, 検索):
+    def __init__(自身, 親, 検索, *, 比較=True):
         super().__init__(親)
-        自身.setWindowTitle("比較内を検索")
+        自身.setWindowTitle("比較内を検索" if 比較 else "抽出結果を検索")
         自身.setMinimumWidth(420)
         自身.検索を実行 = 検索
         自身.位置 = -1
@@ -55,7 +55,11 @@ class 比較検索(QDialog):
         自身.ワイルドカード.setChecked(True)
         自身.大小文字 = QCheckBox("大文字と小文字を区別")
         自身.単語 = QCheckBox("単語単位")
-        横並び(欄, ラベル("対象"), 自身.対象, None, 自身.ワイルドカード)
+        if 比較:
+            横並び(欄, ラベル("対象"), 自身.対象, None, 自身.ワイルドカード)
+        else:
+            自身.対象.hide()
+            横並び(欄, 自身.ワイルドカード, None)
         横並び(欄, 自身.大小文字, 自身.単語, None)
         配置.addWidget(設定)
         設定.hide()
@@ -87,7 +91,7 @@ class 比較検索(QDialog):
         自身.検索を実行(None, -1)
 
     def 移動(自身, 方向):
-        if not 自身.語句.text():
+        if not 自身.次.isEnabled():
             return
         条件 = None
         if 自身.位置 < 0:
@@ -98,7 +102,17 @@ class 比較検索(QDialog):
                 自身.範囲.currentIndex() == 1, 自身.対象.currentText() if 詳細 else "すべて",
             )
         位置 = 0 if 条件 else (自身.位置 + 方向) % 自身.件数
-        自身.件数 = 自身.検索を実行(条件, 位置)
+        件数 = 自身.検索を実行(条件, 位置)
+        if 件数 is None:
+            自身.案内.setText("検索中…")
+            自身.次.setEnabled(False)
+            自身.前.setEnabled(False)
+            return
+        自身.結果を反映(件数, 位置)
+
+    def 結果を反映(自身, 件数, 位置=0):
+        自身.件数 = 件数
+        自身.次.setEnabled(bool(自身.語句.text()))
         自身.位置 = 位置 if 自身.件数 else -1
         自身.案内.setText(f"{位置 + 1} / {自身.件数} 件" if 自身.件数 else "0 件")
         自身.前.setEnabled(自身.件数 > 1)
