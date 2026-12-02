@@ -41,6 +41,7 @@ class コメントプレビュー(QFrame):
         配置.addWidget(自身.作者)
         自身.本文 = 読み取り欄()
         自身.本文.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        自身.本文.viewport().setAutoFillBackground(False)
         自身.本文.setPlainText(コメント.text)
         配置.addWidget(自身.本文)
 

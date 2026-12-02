@@ -18,7 +18,7 @@ from .diff_rows import 差分一覧を取得
   --map-fill: rgb(47 110 173 / 11%); --map-line: rgb(47 110 173 / 49%);
   --accent: #0b5da1; --select: #dcecfb; --field: #eef3fa;
   --comment: #fff5d9; --comment-ink: #493713; --comment-line: #99701b;
-  --comment-glass: rgb(255 248 228 / 80%); --comment-icon: #ffdc36;
+  --comment-glass: rgb(255 249 233 / 83%); --comment-icon: #ffdc36;
   --added: #e5f5ed; --removed: #fdecef; --good: #136045; --bad: #a5243e;
 }
 @media (prefers-color-scheme: dark) {
@@ -28,7 +28,7 @@ from .diff_rows import 差分一覧を取得
     --map-fill: rgb(255 255 255 / 19%); --map-line: rgb(255 255 255 / 52%);
     --accent: #9bcbff; --select: #314b65; --field: #233449;
     --comment: #3c301d; --comment-ink: #fff0cd; --comment-line: #c99635;
-    --comment-glass: rgb(56 44 29 / 82%); --comment-icon: #ffdc36;
+    --comment-glass: rgb(55 49 33 / 85%); --comment-icon: #ffdc36;
     --added: #174838; --removed: #562d3c; --good: #a9e5bc; --bad: #ffb6c3;
   }
 }
@@ -534,7 +534,7 @@ function initMinimap(canvas) {
       ctx.strokeStyle = '#8c6000';
       for (const index of commentRows) {
         ctx.beginPath();
-        ctx.arc(canvas.clientWidth / 2, 4 + (index + .5) * drawHeight / rows.length, 3.5, 0, 2 * Math.PI);
+        ctx.arc(8, 4 + (index + .5) * drawHeight / rows.length, 3.5, 0, 2 * Math.PI);
         ctx.fill();
         ctx.stroke();
       }

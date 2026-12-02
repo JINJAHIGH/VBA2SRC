@@ -29,6 +29,7 @@ from ..diff_rows import 差分一覧を取得
 from ..file_compare import 比較を実行, 比較モード一覧
 from .diff_view import 差分ビュー
 from .find_dialog import 一致範囲, 比較検索
+from .icon_button import 丸アイコンボタン
 from .line_comment import コメント一覧行, コメント画面
 from .widgets import (
     コメント印,
@@ -265,6 +266,10 @@ class 一括画面(QWidget):
             選択行.addWidget(選択, 1)
             選択.currentIndexChanged.connect(自身.比較を表示)
 
+        自身.入替ボタン = 丸アイコンボタン("right-left", "基準と比較対象を入れ替える", 自身.比較対象を入れ替える)
+        自身.入替ボタン.setEnabled(False)
+        選択行.insertWidget(2, 自身.入替ボタン)
+
         自身.全件 = QCheckBox("すべてのファイルを表示")
         自身.全件.toggled.connect(自身.一覧を表示)
         コメント設定 = 自身.コメント設定ボタン = ボタン("コメント設定", lambda: None)
@@ -279,7 +284,7 @@ class 一括画面(QWidget):
         自身.コメント一覧ボタン = ボタン("コメント一覧", 自身.コメント欄を切替)
         自身.コメント一覧ボタン.hide()
         コメント設定.hide()
-        自身.検索ボタン = ボタン("検索…", 自身.検索を開く)
+        自身.検索ボタン = 丸アイコンボタン("magnifying-glass", "比較内を検索 (Ctrl+F)", 自身.検索を開く)
         横並び(配置, 自身.全件, None, 自身.検索ボタン, 自身.コメント一覧ボタン, コメント設定, 自身.HTMLボタン)
         自身.差分領域 = QSplitter()
         自身.差分領域.setChildrenCollapsible(False)
@@ -372,6 +377,17 @@ class 一括画面(QWidget):
     def 一致詳細を表示(自身, 行, *_):
         自身.詳細.setPlainText("\n".join(map(str, 自身.一致[行])) if 行 >= 0 else "")
 
+    def 比較対象を入れ替える(自身):
+        if not 自身.入替ボタン.isEnabled():
+            return
+        基準, 対象 = 自身.比較欄
+        旧基準, 旧対象 = 基準.currentIndex(), 対象.currentIndex()
+        # 中間の比較組を表示しないよう、両方の選択を更新してから再比較する。
+        with QSignalBlocker(基準), QSignalBlocker(対象):
+            基準.setCurrentIndex(旧対象)
+            対象.setCurrentIndex(旧基準)
+        自身.比較を表示()
+
     def 比較を表示(自身, *_):
         自身.検索窓.条件変更()
         自身.検索表示パス = None
@@ -379,6 +395,12 @@ class 一括画面(QWidget):
         自身.比較ファイル = {}
         自身.表示パス = None
         自身.HTMLボタン.setEnabled(基準 >= 0 and 対象 >= 0)
+        自身.入替ボタン.setEnabled(基準 >= 0 and 対象 >= 0 and 基準 != 対象
+                              and 自身.記録 is not None and 自身.記録.旧版差分 is None)
+        自身.入替ボタン.setToolTip(
+            "旧版の保存済み差分では基準を入れ替えられません"
+            if 自身.記録 is not None and 自身.記録.旧版差分 is not None else "基準と比較対象を入れ替える"
+        )
         if 基準 < 0 or 対象 < 0:
             自身.案内.setText("比較対象がありません。")
         else:

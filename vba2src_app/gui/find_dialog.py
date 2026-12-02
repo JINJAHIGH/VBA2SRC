@@ -45,6 +45,7 @@ class 比較検索(QDialog):
         配置.addWidget(自身.語句)
         自身.範囲 = QComboBox()
         自身.範囲.addItems(("現在のファイル", "全ファイル"))
+        自身.範囲.setCurrentIndex(1)
         自身.対象 = QComboBox()
         自身.対象.addItems(("すべて", "変更前", "変更後"))
         詳細 = QCheckBox("詳細モード")

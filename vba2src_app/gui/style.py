@@ -49,7 +49,7 @@ def 外観を適用(設定):
     書体.setPointSize(設定.画面サイズ)
     アプリ.setFont(書体)
     リンク = "#ffda75" if ダーク else "#825500"
-    コメント面 = "#373121" if ダーク else "#fff9e9"
+    コメント面 = "rgba(55, 49, 33, 216)" if ダーク else "rgba(255, 249, 233, 211)"
     コメント枠 = "#7f6738" if ダーク else "#d8b75b"
     アプリ.setStyleSheet(f"""
         QWidget#sidebar {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1,

@@ -3,11 +3,12 @@
 import json
 from pathlib import Path
 
-from PySide6.QtCore import QSignalBlocker, Qt
+from PySide6.QtCore import QPoint, QSignalBlocker, Qt
 from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
     QListWidget,
+    QPlainTextEdit,
     QSplitter,
     QStackedWidget,
     QVBoxLayout,
@@ -16,7 +17,9 @@ from PySide6.QtWidgets import (
 
 from ..console import 表示値
 from .diagnostics import VBA取得状況を取得, 診断の詳細を取得
+from .minimap import ミニマップ
 from .results import 保存パスを取得
+from .style import コード書体
 from .widgets import パネル, ラベル, 横並び, 表, 表を更新, 読み取り欄
 
 
@@ -34,6 +37,44 @@ def 明細文字列(データ):
     return "\n".join(行一覧)
 
 
+class 抽出コード欄(QPlainTextEdit):
+    """コードのスクロール位置と右側の概要を同期する。"""
+
+    def __init__(自身, 設定):
+        super().__init__()
+        自身.setReadOnly(True)
+        自身.setProperty("code", True)
+        自身.setFont(コード書体(設定))
+        自身.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        自身.ミニマップ = ミニマップ(差分=False)
+        自身.ミニマップ.hide()
+        自身.ミニマップ.移動.connect(自身.移動)
+        自身.textChanged.connect(自身.マップを更新)
+        自身.updateRequest.connect(自身.表示位置を更新)
+
+    def マップを更新(自身):
+        # Qtが正規化した本文を使い、ミニマップの行とエディターの行を揃える。
+        本文 = 自身.toPlainText()
+        行一覧 = 本文.split("\n") if 本文 else ()
+        自身.ミニマップ.行を設定(("同一", "", "", 行) for 行 in 行一覧)
+        自身.ミニマップ.setVisible(bool(本文))
+        自身.表示位置を更新()
+
+    def 表示位置を更新(自身, *_):
+        if not 自身.ミニマップ.行一覧:
+            return
+        高さ = 自身.viewport().height()
+        最初 = 自身.firstVisibleBlock().blockNumber()
+        最後 = 自身.cursorForPosition(QPoint(0, max(0, 高さ - 1))).blockNumber()
+        自身.ミニマップ.範囲を設定(最初, max(最初, 最後) + 1)
+
+    def 移動(自身, 割合):
+        総数 = 自身.blockCount()
+        表示数 = 自身.ミニマップ.終了 - 自身.ミニマップ.開始
+        行 = min(総数 - 1, int(総数 * 割合))
+        自身.verticalScrollBar().setValue(行 - 表示数 // 2)
+
+
 class 一覧画面(QWidget):
     def __init__(自身, 列, 詳細名, 設定=None):
         super().__init__()
@@ -46,8 +87,16 @@ class 一覧画面(QWidget):
         分割.addWidget(自身.一覧)
         詳細, 枠 = パネル(余白=0)
         枠.addWidget(ラベル(詳細名, "section"))
-        自身.詳細 = 読み取り欄(設定)
-        枠.addWidget(自身.詳細, 1)
+        if 設定 is None:
+            自身.詳細 = 読み取り欄()
+            枠.addWidget(自身.詳細, 1)
+        else:
+            自身.詳細 = 抽出コード欄(設定)
+            コード行 = QHBoxLayout()
+            コード行.setSpacing(4)
+            コード行.addWidget(自身.詳細, 1)
+            コード行.addWidget(自身.詳細.ミニマップ)
+            枠.addLayout(コード行, 1)
         分割.addWidget(詳細)
         分割.setStretchFactor(1, 2)
         自身.一覧.currentCellChanged.connect(自身.選択を表示)

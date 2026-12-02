@@ -3,6 +3,7 @@
 from PySide6.QtCore import QEvent, QTimer
 from PySide6.QtWidgets import QHBoxLayout, QWidget
 
+from .icon_button import 丸アイコンボタン
 from .widgets import パネル, ボタン, ラベル, 横並び
 
 
@@ -20,18 +21,14 @@ class サイドバー(QWidget):
 
         自身.欄, 自身.ナビ = パネル(余白=12, 種類="sidebar")
         自身.欄.setParent(自身)
-        自身.閉じる = ボタン("«", 自身.折り畳む)
-        自身.閉じる.setAccessibleName("サイドバーを折り畳む")
-        自身.閉じる.setToolTip("サイドバーを折り畳む")
+        自身.閉じる = 丸アイコンボタン("angles-left", "サイドバーを折り畳む", 自身.折り畳む)
         横並び(自身.ナビ, ラベル("VBA2SRC", "brand"), None, 自身.閉じる)
         自身.固定ボタン = ボタン("固定", 自身.固定する)
         自身.固定ボタン.setToolTip("サイドバーを固定する")
         自身.ナビ.addWidget(自身.固定ボタン)
 
-        自身.開く = ボタン("»", 自身.固定する)
+        自身.開く = 丸アイコンボタン("angles-right", "サイドバーを固定表示する", 自身.固定する)
         自身.開く.setParent(自身.余白)
-        自身.開く.setAccessibleName("サイドバーを固定表示する")
-        自身.開く.setToolTip("サイドバーを固定表示する")
         自身.端 = QWidget(自身)
         自身.待機 = QTimer(自身)
         自身.待機.setSingleShot(True)
@@ -45,7 +42,7 @@ class サイドバー(QWidget):
         幅 = 188
         # 一時表示中も余白の幅は一定。本文をリフローさせず、サイドバーだけを重ねる。
         自身.余白.setFixedWidth(幅 if 自身.固定 else 45)
-        自身.開く.setGeometry(5, 9, 36, 30)
+        自身.開く.move(6, 9)
         自身.開く.setVisible(not 自身.固定)
         自身.固定ボタン.setVisible(not 自身.固定)
         自身.欄.setGeometry(0, 0, 幅, 自身.height())

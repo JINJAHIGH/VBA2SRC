@@ -1,6 +1,6 @@
 """差分全体を右端の小さな画像に圧縮し、表示中の範囲を重ねる。"""
 
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtWidgets import QWidget
 
@@ -8,14 +8,15 @@ from PySide6.QtWidgets import QWidget
 class ミニマップ(QWidget):
     移動 = Signal(float)
 
-    def __init__(自身):
+    def __init__(自身, *, 差分=True):
         super().__init__()
         自身.setFixedWidth(98)
         自身.setCursor(Qt.CursorShape.PointingHandCursor)
         自身.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        自身.setAccessibleName("差分のミニマップ")
-        自身.setToolTip("左の赤は削除、右の緑は追加、黄色はコメント。クリック、ドラッグ、またはキーで移動")
-        自身.ダーク = False
+        自身.setAccessibleName("差分のミニマップ" if 差分 else "コードのミニマップ")
+        操作 = "クリック、ドラッグ、またはキーで移動"
+        自身.setToolTip(f"左の赤は削除、右の緑は追加、黄色はコメント。{操作}" if 差分 else 操作)
+        自身.ダーク = 自身.palette().window().color().lightness() < 128
         自身.行一覧 = ()
         自身.コメント行 = frozenset()
         自身.画像 = None
@@ -25,6 +26,11 @@ class ミニマップ(QWidget):
         自身.ダーク = ダーク
         自身.画像 = None
         自身.update()
+
+    def changeEvent(自身, イベント):
+        super().changeEvent(イベント)
+        if イベント.type() == QEvent.Type.PaletteChange and hasattr(自身, "画像"):
+            自身.配色を反映(自身.palette().window().color().lightness() < 128)
 
     def 背景色(自身):
         return QColor("#262932" if 自身.ダーク else "#ffffff")
@@ -110,7 +116,7 @@ class ミニマップ(QWidget):
             筆.setBrush(QColor("#ffdc36"))
             for 番号 in 自身.コメント行:
                 y = 4 + (番号 + 0.5) * 自身.描画高さ() / len(自身.行一覧)
-                筆.drawEllipse(QPointF(自身.width() / 2, y), 3.5, 3.5)
+                筆.drawEllipse(QPointF(8, y), 3.5, 3.5)
         if 自身.hasFocus():
             筆.setBrush(Qt.BrushStyle.NoBrush)
             筆.setPen(QColor("#79adf6"))
