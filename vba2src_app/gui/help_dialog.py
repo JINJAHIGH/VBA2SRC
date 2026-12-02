@@ -8,8 +8,8 @@ from .widgets import パネル, ボタン, ラベル, 横並び
 class 使い方画面(QDialog):
     def __init__(自身, 親):
         super().__init__(親)
-        自身.setWindowTitle("VBA2SRC | 使い方")
-        自身.resize(620, 375)
+        自身.setWindowTitle("VBA2SRC | 使い方・CLI")
+        自身.resize(760, 460)
         配置 = QVBoxLayout(自身)
         タブ = QTabWidget()
         配置.addWidget(タブ, 1)
@@ -27,14 +27,18 @@ class 使い方画面(QDialog):
         手順.addStretch()
         CLI, 例欄 = パネル(余白=18)
         タブ.addTab(CLI, "コマンドライン")
-        for 例 in (
-            r'.\VBA2SRC.exe "C:\Work\売上.xlsm" -o "C:\Work\結果" --no-ui',
-            r".\VBA2SRC.exe --help",
+        for 説明, 例 in (
+            ("抽出", r'.\VBA2SRC.exe extract "C:\Work\売上.xlsm" -o "C:\Work\結果"'),
+            ("抽出情報を取得", r'.\VBA2SRC.exe inspect "C:\Work\売上.xlsm" --tsv "C:\Work\情報.tsv"'),
+            ("比較してHTMLに保存", r'.\VBA2SRC.exe compare "旧.xlsm" "新.xlsm" --html "比較.html"'),
+            ("複数ファイルを検索", r'.\VBA2SRC.exe search "旧.xlsm" "新.xlsm" --query "集計" -o "結果"'),
+            ("比較ページを起動", r'.\VBA2SRC.exe gui --page compare "旧.xlsm" "新.xlsm"'),
         ):
+            例欄.addWidget(ラベル(説明, "section"))
             欄 = QLineEdit(例)
             欄.setReadOnly(True)
             横並び(例欄, 欄, ボタン("コピー", lambda _, 値=例: QApplication.clipboard().setText(値)))
-        本文 = ラベル("OfficeファイルをEXEのアイコンにドロップすると、ファイルの隣に結果を作成します。")
+        本文 = ラベル("引数の一覧は VBA2SRC.exe --help、各コマンドの引数は VBA2SRC.exe compare --help のように確認できます。")
         本文.setWordWrap(True)
         例欄.addWidget(本文)
         例欄.addStretch()

@@ -8,6 +8,12 @@ from .comparison_store import コメント範囲を割り当て, ファイルを
 from .diff_rows import 差分一覧を取得
 
 状態名 = {"変更": "changed", "追加": "added", "削除": "removed", "同一": "equal", "項目": "field"}
+# Font Awesome Free 6.7.2: arrow-up by Fonticons, Inc., CC BY 4.0.
+上矢印 = ('<svg viewBox="0 0 384 512" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">'
+    '<!-- Font Awesome Free 6.7.2 by Fonticons, Inc. (CC BY 4.0) https://fontawesome.com/license/free -->'
+    '<path fill="currentColor" d="M214.6 41.4c-12.5-12.5-32.8-12.5-45.3 0l-160 160c-12.5 12.5-12.5 '
+    '32.8 0 45.3s32.8 12.5 45.3 0L160 141.2 160 448c0 17.7 14.3 32 32 32s32-14.3 32-32l0-306.7L329.4 '
+    '246.6c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3l-160-160z"/></svg>')
 記号 = {"追加": "+", "削除": "−"}
 
 スタイル = """
@@ -36,12 +42,13 @@ from .diff_rows import 差分一覧を取得
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--page); color: var(--ink);
        font: 15px/1.5 "BIZ UDPGothic", "BIZ UDPゴシック", system-ui, sans-serif; }
-header.report { padding: 20px 24px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+header.report { position: sticky; top: var(--target-height, 0px); z-index: 7; max-height: 48vh; padding: 20px 24px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
 h1 { font-size: 1.45rem; margin: 0 0 6px; }
 h2 { font-size: 1rem; margin: 0; }
-.report-target { margin: 12px 24px 0; display: flex; align-items: center; gap: 8px; }
+.report-target { position: sticky; top: 0; z-index: 8; padding: 8px 24px; display: flex;
+                 align-items: center; gap: 8px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .report-target select { font: inherit; max-width: 75vw; }
-dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; margin: 0; }
+dl { max-height: 22vh; overflow: auto; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; margin: 0; }
 dt { color: var(--muted); }
 dd { margin: 0; overflow-wrap: anywhere; }
 .processing-note { display: block; color: var(--muted); }
@@ -54,8 +61,8 @@ button:hover { background: var(--select); }
 .settings-body { display: grid; gap: 6px; padding: 10px; position: absolute; z-index: 4;
                  top: calc(100% + 6px); left: 0; background: var(--panel); border: 1px solid var(--line);
                  border-radius: 8px; box-shadow: 0 4px 16px #0003; white-space: nowrap; }
-.comment-sidebar { position: sticky; top: 16px; align-self: start; width: var(--sidebar-width, 320px);
-                   max-width: 44vw; height: calc(100vh - 32px); display: flex; flex-direction: column;
+.comment-sidebar { position: sticky; top: calc(var(--report-top, 0px) + 16px); align-self: start; width: var(--sidebar-width, 320px);
+                   max-width: 44vw; height: max(40px, calc(100vh - var(--report-top, 0px) - 32px)); display: flex; flex-direction: column;
                    border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
 .sidebar-header { display: flex; align-items: center; gap: 9px; padding: 10px; border-bottom: 1px solid var(--line); }
 .icon-button { display: grid; place-items: center; width: 23px; height: 23px; padding: 0; color: var(--muted); }
@@ -92,7 +99,7 @@ tr:has(.comment-anchor) td { padding-top: 18px; }
 
 
 nav, article { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
-nav { align-self: start; overflow: auto; position: sticky; top: 16px; max-height: calc(100vh - 32px); }
+nav { align-self: start; overflow: auto; position: sticky; top: calc(var(--report-top, 0px) + 16px); max-height: max(40px, calc(100vh - var(--report-top, 0px) - 32px)); }
 .list-header { padding: 12px; border-bottom: 1px solid var(--line); }
 .list-header label { display: block; color: var(--muted); margin-top: 6px; }
 input { accent-color: var(--accent); }
@@ -103,14 +110,14 @@ nav a:is(:hover, [aria-current="true"]) { background: var(--select); }
 .status { color: var(--muted); white-space: nowrap; }
 [data-status="added"] .status, .count-add { color: var(--good); }
 [data-status="removed"] .status, .count-del { color: var(--bad); }
-article { overflow: hidden; margin-bottom: 14px; }
-.file-header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 10px 14px;
+article { overflow: clip; scroll-margin-top: var(--report-top, 0px); margin-bottom: 14px; }
+.file-header { position: sticky; top: var(--report-top, 0px); z-index: 4; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 10px 14px;
                background: var(--field); border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .counts { display: flex; gap: 8px; color: var(--muted); white-space: nowrap; }
 .table-wrap { overflow: auto; }
 .diff-workspace { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
 .diff-files { min-width: 0; }
-.diff-minimap { position: sticky; top: 12px; align-self: start; display: block; width: 96px;
+.diff-minimap { position: sticky; top: calc(var(--report-top, 0px) + 12px); align-self: start; display: block; width: 96px;
                 max-width: 15vw; border-radius: 8px; background: var(--map-bg); box-shadow: 0 0 0 1px var(--line); cursor: pointer; touch-action: none; }
 .diff-minimap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 table { border-collapse: collapse; width: 100%; font-size: .88rem; }
@@ -133,12 +140,20 @@ tr[data-kind="field"] { background: var(--field); color: var(--accent); }
                 pointer-events: none; }
 .line-comment header { color: var(--comment-ink); font-size: .8rem; font-weight: 600; overflow-wrap: anywhere; }
 .line-comment p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.back-to-top { position: fixed; z-index: 5; bottom: 18px; display: grid; place-items: center;
+               width: 38px; height: 38px; border-radius: 50%; padding: 0; border: 0;
+               background: #fff; color: #202128; box-shadow: 0 3px 12px #0003; }
+.back-to-top:hover, .back-to-top:focus-visible { background: #fff; color: #0065ce; }
+.back-to-top svg { width: 13px; height: 17px; }
 .notice { margin: 12px; color: var(--muted); }
 @media (max-width: 700px) {
+  header.report { padding: 9px 12px; }
+  header.report h1 { font-size: 1.15rem; }
+  .report-target { padding-inline: 12px; }
   main { display: block; }
   nav { position: static; max-height: 30vh; margin-bottom: 14px; }
-  .comment-sidebar { position: fixed; top: 12px; bottom: 12px; right: 12px; height: auto;
-                     max-width: calc(100vw - 24px); z-index: 3; box-shadow: 0 4px 16px #0004; }
+  .comment-sidebar { position: fixed; top: calc(var(--report-top, 0px) + 12px); bottom: 12px; right: 12px; height: auto;
+                     max-width: calc(100vw - 24px); z-index: 6; box-shadow: 0 4px 16px #0004; }
 }
 """
 
@@ -152,7 +167,49 @@ function initComparison(report) {
   const initial = report.dataset.initialFile;
   const comments = [...report.querySelectorAll('.line-comment')];
   const markers = [...report.querySelectorAll('.comment-marker')];
-  const minimap = initMinimap(get('minimap'));
+  const header = report.querySelector('.report');
+  const files = report.querySelector('.diff-files');
+  const toTop = get('back-to-top');
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  let activeArticle;
+  let reportTop = 0;
+  // ヘッダーの実寸から、固定するファイル名と各サイドパネルの位置を決める。
+  function layout() {
+    if (report.hidden) return;
+    reportTop = header.offsetHeight + (target?.closest('label').offsetHeight || 0);
+    report.style.setProperty('--report-top', reportTop + 'px');
+    toTop.style.left = Math.max(8, files.getBoundingClientRect().right - 52) + 'px';
+    minimap.refresh();
+    placePinned();
+  }
+  function codeTop() {
+    return reportTop + (activeArticle?.querySelector('.file-header').offsetHeight || 0);
+  }
+  const minimap = initMinimap(get('minimap'), () => reportTop, codeTop);
+  const layoutObserver = new ResizeObserver(layout);
+  layoutObserver.observe(header);
+  layoutObserver.observe(files);
+  toTop.addEventListener('click', () => window.scrollTo({
+    top: 0, behavior: reduceMotion.matches ? 'instant' : 'smooth',
+  }));
+  let lastScroll = scrollY;
+  let motion;
+  reduceMotion.addEventListener('change', event => {
+    if (event.matches) motion?.cancel();
+  });
+  function moveTopButton() {
+    const delta = scrollY - lastScroll;
+    lastScroll = scrollY;
+    if (reduceMotion.matches || toTop.hidden || !delta) return;
+    // スクロール方向へ最大4pxだけ引っ張り、停止時は自然に元の位置へ戻す。
+    const shift = Math.max(-4, Math.min(4, delta / 12));
+    motion?.cancel();
+    motion = toTop.animate(
+      [{transform: 'translateY(' + shift + 'px)'}, {transform: 'translateY(0)'}],
+      {duration: 260, easing: 'cubic-bezier(.2,.7,.25,1)'},
+    );
+  }
+  window.addEventListener('scroll', moveTopButton, {passive: true});
   const ranges = new Map();
   report.querySelectorAll('.comment-range').forEach(span => {
     span.dataset.comments.split(' ').forEach(id => {
@@ -210,13 +267,13 @@ function initComparison(report) {
     const table = card.closest('.table-wrap').getBoundingClientRect();
     const row = card.closest('tr').getBoundingClientRect();
     const outside = !marker.parentElement.getClientRects().length
-      || row.bottom <= 0 || row.top >= innerHeight;
+      || row.bottom <= codeTop() || row.top >= innerHeight;
     card.classList.toggle('is-outside', outside);
     if (outside) return;
     const x = anchor.width ? anchor.right : rowAnchor.left;
     const y = anchor.height ? anchor.bottom : rowAnchor.top;
     card.style.left = Math.max(8, Math.min(x + 9, table.right - 8, innerWidth - card.offsetWidth - 8)) + 'px';
-    card.style.top = y + 5 + 'px';
+    card.style.top = Math.max(codeTop(), y + 5) + 'px';
   }
 
   let placementFrame = 0;
@@ -375,11 +432,11 @@ function initComparison(report) {
   }, {capture: true, passive: true});
   report.addEventListener('comparison-hide', hideComment);
   report.addEventListener('comparison-show', () => {
-    minimap.refresh();
-    placePinned();
+    layout();
     followHash();
   });
-  window.addEventListener('resize', placePinned);
+  report.addEventListener('comparison-layout', layout);
+  window.addEventListener('resize', layout);
   window.addEventListener('blur', hideComment);
   function selectFile(id, force = false) {
     hideComment();
@@ -394,7 +451,9 @@ function initComparison(report) {
       else link.removeAttribute('aria-current');
     });
     empty.hidden = Boolean(active);
-    minimap.select(active ? document.getElementById(active.hash.slice(1)) : null);
+    activeArticle = active ? document.getElementById(active.hash.slice(1)) : null;
+    toTop.hidden = !activeArticle;
+    minimap.select(activeArticle);
     placePinned();
   }
   showAll.disabled = false;
@@ -404,6 +463,9 @@ function initComparison(report) {
   fileLinks.forEach(link => link.addEventListener('click', event => {
     event.preventDefault();
     selectFile(link.hash.slice(1));
+    if (innerWidth <= 700 || activeArticle?.getBoundingClientRect().top < reportTop) {
+      activeArticle?.scrollIntoView({block: 'start'});
+    }
   }));
   function followHash() {
     const node = document.getElementById(location.hash.slice(1));
@@ -416,7 +478,7 @@ function initComparison(report) {
       refreshComment(preview);
       document.getElementById(preview + '-marker').parentElement.scrollIntoView({block: 'center'});
     } else {
-      node.scrollIntoView({block: 'start'});
+      node.scrollIntoView({block: node === article ? 'start' : 'center'});
     }
   }
   window.addEventListener('hashchange', followHash);
@@ -424,7 +486,7 @@ function initComparison(report) {
   if (!report.hidden) followHash();
 }
 
-function initMinimap(canvas) {
+function initMinimap(canvas, reportTop, codeTop) {
   const ctx = canvas.getContext('2d');
   const background = document.createElement('canvas');
   const ink = background.getContext('2d');
@@ -458,7 +520,7 @@ function initMinimap(canvas) {
     const bounds = body.getBoundingClientRect();
     offsets = rows.map(row => row.getBoundingClientRect().top - bounds.top);
     offsets.push(bounds.height);
-    const height = Math.max(6, Math.min(innerHeight - 28, rows.length * 3 + 8));
+    const height = Math.max(6, Math.min(innerHeight - reportTop() - 28, rows.length * 3 + 8));
     canvas.style.height = height + 'px';
     const width = canvas.clientWidth;
     const dpr = devicePixelRatio || 1;
@@ -516,7 +578,7 @@ function initMinimap(canvas) {
       if (rebuild) build();
       rebuild = false;
       const bounds = body.getBoundingClientRect();
-      const first = rowAt(-bounds.top);
+      const first = rowAt(codeTop() - bounds.top);
       const last = rowAt(innerHeight - bounds.top) + 1;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.drawImage(background, 0, 0);
@@ -524,7 +586,7 @@ function initMinimap(canvas) {
       const top = 4 + first * drawHeight / rows.length;
       const bottom = 4 + Math.min(drawHeight, Math.max(last * drawHeight / rows.length, top - 4 + 3));
       const theme = getComputedStyle(canvas);
-      if (bounds.top < innerHeight && bounds.bottom > 0) {
+      if (bounds.top < innerHeight && bounds.bottom > codeTop()) {
         ctx.fillStyle = theme.getPropertyValue('--map-fill');
         ctx.fillRect(1, top, canvas.clientWidth - 2, bottom - top);
         ctx.strokeStyle = theme.getPropertyValue('--map-line');
@@ -546,7 +608,7 @@ function initMinimap(canvas) {
     if (!row) return;
     const box = row.getBoundingClientRect();
     // 本文の横スクロールを維持し、クリックした行だけを画面中央に移動する。
-    window.scrollBy(0, box.top + (box.height - innerHeight) / 2);
+    window.scrollBy(0, box.top + (box.height - innerHeight - codeTop()) / 2);
   }
   function pointerJump(event) {
     const y = event.clientY - canvas.getBoundingClientRect().top - 4;
@@ -564,9 +626,9 @@ function initMinimap(canvas) {
   canvas.addEventListener('lostpointercapture', () => { pointer = null; });
   canvas.addEventListener('keydown', event => {
     if (!body || !offsets.length) return;
-    const center = rowAt(innerHeight / 2 - body.getBoundingClientRect().top);
+    const center = rowAt((innerHeight + codeTop()) / 2 - body.getBoundingClientRect().top);
     const top = body.getBoundingClientRect().top;
-    const visible = Math.max(1, rowAt(innerHeight - top) - rowAt(-top) + 1);
+    const visible = Math.max(1, rowAt(innerHeight - top) - rowAt(codeTop() - top) + 1);
     const row = {
       Home: 0, End: rows.length - 1, ArrowUp: center - 3, ArrowDown: center + 3,
       PageUp: center - visible, PageDown: center + visible,
@@ -581,8 +643,16 @@ function initMinimap(canvas) {
 }
 
 const reports = [...document.querySelectorAll('[data-initial-file]')];
-reports.forEach(initComparison);
 const target = document.getElementById('comparison-target');
+if (target) {
+  const selector = target.closest('label');
+  const size = new ResizeObserver(() => {
+    document.documentElement.style.setProperty('--target-height', selector.offsetHeight + 'px');
+    reports.find(report => !report.hidden)?.dispatchEvent(new Event('comparison-layout'));
+  });
+  size.observe(selector);
+}
+reports.forEach(initComparison);
 if (target) {
   function selectReport() {
     reports.forEach((report, index) => {
@@ -778,6 +848,8 @@ def 比較本文を出力(出力, 記録, 基準, 対象, 全件, 選択, 接頭
         コメント一覧 = コメント別[項目.パス]
         出力.writelines(差分のHTML(識別子[項目.パス], 項目, コメント一覧, コメントID))
     出力.write(
+        f'<button type="button" id="{接頭辞}back-to-top" class="back-to-top" '
+        f'aria-label="ページの先頭へ戻る" title="ページの先頭へ戻る" hidden>{上矢印}</button>'
         f'</div><canvas id="{接頭辞}minimap" class="diff-minimap" tabindex="0" role="group" '
         f'aria-label="差分のミニマップ。クリックまたは矢印キーで移動" title="左の赤は削除、右の緑は追加、黄色はコメント" hidden></canvas>'
         f'</section><aside id="{接頭辞}comment-sidebar" class="comment-sidebar" aria-label="コメント一覧" hidden>'

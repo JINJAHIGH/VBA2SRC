@@ -1,0 +1,47 @@
+"""コード欄の右下に、スクロール位置に追従する先頭ボタンを置く。"""
+
+from PySide6.QtCore import QEasingCurve, QEvent, QPoint, QPropertyAnimation
+
+from .icon_button import 丸アイコンボタン
+
+
+class コード先頭ボタン(丸アイコンボタン):
+    def __init__(自身, コード):
+        バー = コード.verticalScrollBar()
+        super().__init__("arrow-up", "コードの先頭へ戻る", lambda: バー.setValue(バー.minimum()), 白背景=True)
+        自身.setParent(コード)
+        自身.コード = コード
+        自身.前位置 = バー.value()
+        自身.動き = QPropertyAnimation(自身, b"pos", 自身)
+        自身.動き.setDuration(230)
+        自身.動き.setEasingCurve(QEasingCurve.Type.OutCubic)
+        コード.viewport().installEventFilter(自身)
+        バー.valueChanged.connect(自身.スクロール)
+        自身.位置を更新()
+
+    def eventFilter(自身, 対象, イベント):
+        if イベント.type() == QEvent.Type.Resize:
+            自身.位置を更新()
+        return super().eventFilter(対象, イベント)
+
+    def 基準位置(自身):
+        範囲 = 自身.コード.viewport().geometry()
+        return 範囲.bottomRight() - QPoint(自身.width() + 10, 自身.height() + 10)
+
+    def 位置を更新(自身):
+        自身.動き.stop()
+        自身.move(自身.基準位置())
+        自身.setVisible(自身.コード.verticalScrollBar().value() > 自身.コード.verticalScrollBar().minimum())
+
+    def スクロール(自身, 位置):
+        差 = 位置 - 自身.前位置
+        自身.前位置 = 位置
+        自身.位置を更新()
+        if not 差 or 自身.isHidden():
+            return
+        # 行送りにもページ送りにも同じ上限を設け、小さな揺れに留める。
+        基準 = 自身.基準位置()
+        自身.raise_()
+        自身.動き.setStartValue(基準 + QPoint(0, max(-4, min(4, 差))))
+        自身.動き.setEndValue(基準)
+        自身.動き.start()

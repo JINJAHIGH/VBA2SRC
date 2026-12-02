@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..console import 表示値
+from .code_navigation import コード先頭ボタン
 from .diagnostics import VBA取得状況を取得, 診断の詳細を取得
 from .minimap import ミニマップ
 from .results import 保存パスを取得
@@ -140,12 +141,17 @@ class 一覧画面(QWidget):
         自身.一覧 = 表(列)
         分割.addWidget(自身.一覧)
         詳細, 枠 = パネル(余白=0)
-        枠.addWidget(ラベル(詳細名, "section"))
+        自身.詳細見出し = ラベル(詳細名, "section")
+        自身.詳細見出し.setTextFormat(Qt.TextFormat.PlainText)
+        自身.詳細見出し.setWordWrap(True)
+        自身.詳細名 = 詳細名
+        枠.addWidget(自身.詳細見出し)
         if 設定 is None:
             自身.詳細 = 読み取り欄()
             枠.addWidget(自身.詳細, 1)
         else:
             自身.詳細 = 抽出コード欄(設定)
+            自身.先頭ボタン = コード先頭ボタン(自身.詳細)
             コード行 = QHBoxLayout()
             コード行.setSpacing(4)
             コード行.addWidget(自身.詳細, 1)
@@ -163,6 +169,7 @@ class 一覧画面(QWidget):
         with QSignalBlocker(自身.一覧):
             表を更新(自身.一覧, 行)
         自身.詳細.clear()
+        自身.詳細見出し.setText(自身.詳細名)
         自身.詳細待ち = bool(自身.一覧.rowCount())
         if 自身.詳細待ち:
             with QSignalBlocker(自身.一覧):
@@ -182,6 +189,10 @@ class 一覧画面(QWidget):
         if 番号 < 0 or 自身.詳細を取得 is None:
             return
         自身.詳細待ち = False
+        if isinstance(自身.詳細, 抽出コード欄):
+            項目 = 自身.一覧.item(番号, 0)
+            if 項目:
+                自身.詳細見出し.setText(項目.text())
         try:
             内容 = 自身.詳細を取得(番号)
         except (OSError, ValueError, KeyError) as 例外:

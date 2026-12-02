@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..comparison_store import コメント範囲を割り当て
+from .code_navigation import コード先頭ボタン
 from .line_comment import コメントプレビュー
 from .minimap import ミニマップ
 from .style import コード書体
@@ -397,6 +398,7 @@ class 差分ビュー(QWidget):
         行.setSpacing(4)
         配置.addLayout(行, 1)
         自身.コード = 差分コード(設定, コメントを開く)
+        自身.先頭ボタン = コード先頭ボタン(自身.コード)
         行.addWidget(自身.コード, 1)
         行.addWidget(自身.コード.ミニマップ)
 

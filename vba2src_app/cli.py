@@ -59,14 +59,21 @@ def メイン(起動引数=None):
     コンソールを準備()
     標準ストリームを補完()
     try:
+        if 起動引数[0] in ("extract", "inspect", "compare", "search", "html", "gui", "--help", "-h"):
+            from .commands import コマンド解析器, 実行
+
+            return 実行(コマンド解析器(引数解析器, __version__).parse_args(起動引数))
         解析済み引数 = 引数解析器を作成().parse_args(起動引数)
     except 引数エラー as 例外情報:
         通知(
             "VBA2SRC 引数エラー",
-            f"引数エラー：{例外情報}\n対象ファイルは1回につき1ファイルです。--helpで使い方を確認してください。",
+            f"引数エラー：{例外情報}\n--helpで使い方を確認してください。",
             True,
         )
         return 2
+    except (OSError, ValueError) as 例外情報:
+        安全に表示(str(例外情報), True)
+        return 1
     except SystemExit as 終了情報:
         return 終了情報.code
     from .run import 抽出を実行

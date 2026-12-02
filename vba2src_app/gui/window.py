@@ -69,7 +69,7 @@ class メイン画面(QMainWindow):
         ナビ.addStretch()
         自身.設定ボタン = ボタン("設定", 自身.設定を開く)
         ナビ.addWidget(自身.設定ボタン)
-        ナビ.addWidget(ボタン("使い方", 自身.使い方を開く))
+        ナビ.addWidget(ボタン("使い方・CLI", 自身.使い方を開く))
 
         自身.進捗 = QProgressBar()
         自身.進捗.setRange(0, 0)

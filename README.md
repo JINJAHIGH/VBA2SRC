@@ -3,7 +3,7 @@
 Officeを起動せず、Excel・Word・AccessファイルからVBAソースと保存情報を読み取り専用で抽出します。
 VBAの実行、元ファイルの保護変更、Officeへの書き戻しは行いません。
 
-バージョン1.7.0、JSONスキーマ2。ビルド済みのEXEはPythonやOfficeがないPCでも実行できます。
+バージョン1.8.0、JSONスキーマ2。ビルド済みのEXEはPythonやOfficeがないPCでも実行できます。
 
 ## 起動方法
 
@@ -25,32 +25,15 @@ GUIは PySide6 の Qt Widgets を使用します。Windows配布EXEには必要�
 
 ### ドラッグ＆ドロップとCLI
 
-OfficeファイルをEXEへドロップすると、そのファイルの隣に結果を保存します。
-引数付き起動は1回につき1ファイルを処理し、`--output` の省略時は対象ファイルの親へ保存します。
+OfficeファイルをEXEへドロップすると、そのファイルの隣に結果を保存します。CLIでは抽出、抽出情報の取得、比較、検索、HTML出力、画面の起動を指定できます。
 
 ```powershell
-python -m pip install -r requirements.txt
-python vba2src.py
-python vba2src.py "C:\Work\対象 ファイル (1).xlsm"
-python vba2src.py "Y:\部門共通\対象.xlsm" -o "Y:\抽出結果" --no-ui --debug-log
-.\dist\VBA2SRC.exe "\\server\share\対象.xlsm" --no-ui
 .\dist\VBA2SRC.exe --help
+.\dist\VBA2SRC.exe extract "C:\Work\対象.xlsm" --output "C:\Work\抽出結果"
+.\dist\VBA2SRC.exe compare "旧.xlsm" "新.xlsm" --html "比較.html"
 ```
 
-| 引数 | 動作 |
-| --- | --- |
-| `target` | 対象の1ファイル。複数指定はエラー |
-| `-o` / `--output` | 結果フォルダを格納する親フォルダ。存在しなければ作成 |
-| `--no-ui` | 画面なしの実行を明示。引数付き起動は省略時も画面なし |
-| `--debug-log` | `ログ/実行ログ.txt` に詳細情報を保存 |
-| `--group-by-type` | 通常の出力に加えて `VBAまとめ/` にモジュールの種類別テキストを保存 |
-| `-h` / `--help` | 使い方 |
-| `--version` | バージョン |
-
-相対パスは呼び出し元のカレントフォルダ基準です。引数付き起動の結果は、利用可能なコンソールと `入力情報.json` で確認できます。
-端末表示は `NO_COLOR` の設定に対応します。PowerShellから終了を待つ場合は `Start-Process -Wait -PassThru` を使用できます。
-
-ソースからGUIを起動する場合は requirements.txt の依存ライブラリを導入してください。macOS実機では未検証です。
+詳細は [CLIガイド](docs/CLI.md) を参照してください。Excelから呼び出す例は [VBA2SRCサンプル.xlsm](examples/VBA2SRCサンプル.xlsm) と [VBAソース](examples/VBA2SRC_Sample.bas) にあります。ソースからGUIを起動する場合は `requirements.txt` の依存ライブラリを導入してください。
 
 ## 設定
 
