@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QUrl, Signal
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QFileDialog,
@@ -28,6 +28,19 @@ from .style import コード書体
     "Word (*.docx *.docm *.dotx *.dotm *.doc *.dot);;Access (*.accdb *.mdb)"
 )
 全形式 = "すべてのファイル (*)"
+
+
+def コメント印():
+    画像 = QPixmap(32, 32)
+    画像.setDevicePixelRatio(2)
+    画像.fill(Qt.GlobalColor.transparent)
+    筆 = QPainter(画像)
+    筆.setRenderHint(QPainter.RenderHint.Antialiasing)
+    筆.setPen(QColor("#8c6000"))
+    筆.setBrush(QColor("#ffdc36"))
+    筆.drawEllipse(3, 3, 10, 10)
+    筆.end()
+    return QIcon(画像)
 
 
 def パス入力値(入力):

@@ -48,7 +48,6 @@ def 外観を適用(設定):
     書体 = QFont(設定.画面フォント or 標準画面書体())
     書体.setPointSize(設定.画面サイズ)
     アプリ.setFont(書体)
-    強調終点 = "#8c84ff" if ダーク else "#4f43ca"
     リンク = "#ffda75" if ダーク else "#825500"
     コメント面 = "#373121" if ダーク else "#fff9e9"
     コメント枠 = "#7f6738" if ダーク else "#d8b75b"
@@ -68,8 +67,7 @@ def 外観を適用(設定):
                        padding: 6px 12px; min-height: 16px; }}
         QPushButton:hover {{ background: {選択}; }}
         QPushButton:focus, QLineEdit:focus, QPlainTextEdit:focus {{ border-color: {強調}; }}
-        QPushButton#accent {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-                                         stop:0 {強調}, stop:1 {強調終点}); color: {'#14171d' if ダーク else 'white'};
+        QPushButton#accent {{ background: {強調}; color: {'#14171d' if ダーク else 'white'};
                               border-color: {強調}; font-weight: 650; }}
         QPushButton#accent:hover {{ background: {'#72b2ff' if ダーク else '#0055af'}; }}
         QPushButton:disabled {{ background: {背景}; color: {補助}; border-color: {枠}; }}

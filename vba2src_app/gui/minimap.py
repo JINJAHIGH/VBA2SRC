@@ -1,6 +1,6 @@
 """差分全体を右端の小さな画像に圧縮し、表示中の範囲を重ねる。"""
 
-from PySide6.QtCore import QRectF, Qt, Signal
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtWidgets import QWidget
 
@@ -67,7 +67,6 @@ class ミニマップ(QWidget):
         追加色 = QColor("#358464" if 自身.ダーク else "#aee5ca")
         削除色 = QColor("#a34e60" if 自身.ダーク else "#f5b6c0")
         項目色 = QColor("#79adf6" if 自身.ダーク else "#4077ba")
-        コメント色 = QColor("#ffd75d" if 自身.ダーク else "#bd8600")
         if 行数:
             行高 = max(1 / 倍率, 高さ / 行数 - 0.5)
             for 番号, (_, インデント, 文字数) in enumerate(自身.行一覧):
@@ -85,10 +84,6 @@ class ミニマップ(QWidget):
                     筆.fillRect(QRectF(半分, y, 幅 - 半分, 行高), 追加色)
                 elif 種類 == "項目":
                     筆.fillRect(QRectF(半分 - 1, y, 2, 行高), 項目色)
-            # 複数行コメントは開始行だけに印を描き、差分色の上でも見えるようにする。
-            for 番号 in 自身.コメント行:
-                y = int(番号 * 画像.height() / 行数) / 倍率
-                筆.fillRect(QRectF(0, y, 幅, 1 / 倍率), コメント色)
         筆.end()
         自身.画像 = 画像
 
@@ -108,7 +103,16 @@ class ミニマップ(QWidget):
             筆.setPen(QColor(255, 255, 255, 130) if 自身.ダーク else QColor(47, 110, 173, 125))
             筆.drawLine(範囲.topLeft(), 範囲.topRight())
             筆.drawLine(範囲.bottomLeft(), 範囲.bottomRight())
+        if 自身.コメント行:
+            # 丸印を表示範囲のハイライトより手前に描く。
+            筆.setRenderHint(QPainter.RenderHint.Antialiasing)
+            筆.setPen(QColor("#8c6000"))
+            筆.setBrush(QColor("#ffdc36"))
+            for 番号 in 自身.コメント行:
+                y = 4 + (番号 + 0.5) * 自身.描画高さ() / len(自身.行一覧)
+                筆.drawEllipse(QPointF(自身.width() / 2, y), 3.5, 3.5)
         if 自身.hasFocus():
+            筆.setBrush(Qt.BrushStyle.NoBrush)
             筆.setPen(QColor("#79adf6"))
             筆.drawRect(自身.rect().adjusted(0, 0, -1, -1))
 

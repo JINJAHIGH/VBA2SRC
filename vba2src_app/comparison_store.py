@@ -21,7 +21,7 @@ from .paths import 日本時間
 比較形式 = "vba2src.comparison"
 コメント形式 = "vba2src.line-comments"
 形式バージョン = 1
-コメントバージョン = 2
+コメントバージョン = 3
 処理状態 = {"成功", "一部成功", "失敗"}
 
 
@@ -54,12 +54,13 @@ def コメント範囲を割り当て(行一覧, コメント一覧):
     """各コメントの範囲を、差分に表示する行と文字位置に変換する。"""
     if not コメント一覧:
         return
-    行位置 = {
+    行位置 = {("diff", 番号): (番号, len(行[3])) for 番号, 行 in enumerate(行一覧, 1)}
+    行位置.update({
         (側, 番号): (表示行, len(内容))
         for 表示行, (_, 旧, 新, 内容) in enumerate(行一覧, 1)
         for 側, 番号 in (("old", 旧), ("new", 新))
         if 番号
-    }
+    })
     for 位置 in コメント一覧:
         for 番号 in range(位置.line, (位置.end_line or 位置.line) + 1):
             表示行, 長さ = 行位置[位置.side, 番号]
@@ -276,7 +277,7 @@ def コメントを読む(記録):
     from .diff_rows import 差分一覧を取得
 
     try:
-        値 = JSONを読み込む(記録.フォルダ / コメントファイル, コメント形式, (1, コメントバージョン))
+        値 = JSONを読み込む(記録.フォルダ / コメントファイル, コメント形式, (1, 2, コメントバージョン))
     except FileNotFoundError:
         return {}
     try:
@@ -290,7 +291,7 @@ def コメントを読む(記録):
             件数 = len(記録.結果)
             値を確認(all(type(番号) is int and 0 <= 番号 < 件数 for 番号 in (位置.base, 位置.target)))
             パス = 相対パスを読む(位置.path)
-            値を確認(位置.side in ("old", "new") and type(位置.line) is int and 位置.line > 0)
+            値を確認(位置.side in (("old", "new", "diff") if 値["version"] == 3 else ("old", "new")) and type(位置.line) is int and 位置.line > 0)
             値を確認(位置 not in コメント一覧 and isinstance(コメント.text, str) and bool(コメント.text.strip())
                      and isinstance(コメント.user_id, str) and bool(コメント.user_id))
             日時を確認(コメント.created_at)
@@ -306,7 +307,9 @@ def コメントを読む(記録):
             if 番号キー not in 番号一覧:
                 差分 = 差分一覧[比較組][パス]
                 側 = 0 if 位置.side == "old" else 1
-                if 差分.既存行 is not None:
+                if 位置.side == "diff":
+                    番号一覧[番号キー] = {番号: len(行[3]) for 番号, 行 in enumerate(差分.行を列挙(), 1)}
+                elif 差分.既存行 is not None:
                     番号一覧[番号キー] = {行[側 + 1]: len(行[3]) for 行 in 差分.既存行 if 行[側 + 1]}
                 else:
                     本文 = 表示内容を取得(差分.左, 差分.右)[側]
@@ -339,6 +342,10 @@ def コメントを書き出す(記録, 一覧):
     JSONを書き出す(
         記録.フォルダ / コメントファイル,
         {"schema": コメント形式, "version": コメントバージョン, "comparison_id": 記録.識別子,
+         "coordinates": {"diff": "displayed diff rows including additions and deletions",
+                         "old": "original file lines", "new": "revised file lines",
+                         "line_base": 1, "column_base": 0, "column_unit": "Unicode code points",
+                         "end_column": "exclusive"},
          "comments": [{"location": asdict(位置), "comment": asdict(一覧[位置])}
                       for 位置 in sorted(一覧, key=lambda 行: (
                           行.base, 行.target, 行.path, 行.side, 行.line, 行.start_column or 0

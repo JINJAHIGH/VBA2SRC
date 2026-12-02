@@ -15,21 +15,21 @@ from .icons import アイコンのSVG
 :root {
   color-scheme: light dark;
   --page: #f2f5f8; --panel: #fff; --ink: #1c2d40; --muted: #52667c; --line: #d7e1ec;
-  --map-bg: #ffffff; --map-ink: #a1a9b7; --map-add: #aee5ca; --map-remove: #f5b6c0; --map-comment: #bd8600;
+  --map-bg: #ffffff; --map-ink: #a1a9b7; --map-add: #aee5ca; --map-remove: #f5b6c0;
   --map-fill: rgb(47 110 173 / 11%); --map-line: rgb(47 110 173 / 49%);
   --accent: #0b5da1; --select: #dcecfb; --field: #eef3fa;
   --comment: #fff5d9; --comment-ink: #493713; --comment-line: #99701b;
-  --comment-glass: rgb(255 248 228 / 80%); --comment-icon: #bd8d00;
+  --comment-glass: rgb(255 248 228 / 80%); --comment-icon: #ffdc36;
   --added: #e5f5ed; --removed: #fdecef; --good: #136045; --bad: #a5243e;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --page: #131b25; --panel: #1d2937; --ink: #eaf1fa; --muted: #b3c4d7; --line: #3b4f66;
-    --map-bg: #262932; --map-ink: #8992a5; --map-add: #358464; --map-remove: #a34e60; --map-comment: #ffd75d;
+    --map-bg: #262932; --map-ink: #8992a5; --map-add: #358464; --map-remove: #a34e60;
     --map-fill: rgb(255 255 255 / 19%); --map-line: rgb(255 255 255 / 52%);
     --accent: #9bcbff; --select: #314b65; --field: #233449;
     --comment: #3c301d; --comment-ink: #fff0cd; --comment-line: #c99635;
-    --comment-glass: rgb(56 44 29 / 82%); --comment-icon: #ffd54a;
+    --comment-glass: rgb(56 44 29 / 82%); --comment-icon: #ffdc36;
     --added: #174838; --removed: #562d3c; --good: #a9e5bc; --bad: #ffb6c3;
   }
 }
@@ -47,7 +47,7 @@ dt { color: var(--muted); }
 dd { margin: 0; overflow-wrap: anywhere; }
 .processing-note { display: block; color: var(--muted); }
 main { display: grid; grid-template-columns: minmax(160px, 22%) minmax(0, 1fr) auto; gap: 16px; padding: 16px; }
-.report-actions { display: flex; gap: 8px; margin-top: 14px; }
+.report-index { grid-column: 1 / -1; color: var(--muted); }\n.report-index summary { cursor: pointer; }\n.report-actions { display: flex; gap: 8px; margin-top: 14px; }
 button { color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
          padding: 5px 10px; cursor: pointer; font: inherit; }
 button:hover { background: var(--select); }
@@ -77,7 +77,7 @@ button:hover { background: var(--select); }
 .comment-marker { position: absolute; top: -30px; left: calc(var(--slot, 0) * 22px); z-index: 1;
                   padding: 0; border: 0; border-radius: 4px; background: transparent; }
 .comment-marker:hover, .comment-marker:focus-visible { background: var(--comment); }
-.comment-marker svg, .file-comment svg { display: block; width: 100%; height: 100%; pointer-events: none; }
+.comment-marker svg, .file-comment svg { filter: drop-shadow(0 0 1px #795500); display: block; width: 100%; height: 100%; pointer-events: none; }
 .file-comment { flex: none; align-self: start; margin-top: .12em; }
 tr:has(.comment-anchor) td { padding-top: 18px; }
 .comment-range.is-lit {
@@ -162,14 +162,15 @@ function initComparison(report) {
   });
   const pinned = new Set();
   let hovered = null;
+  let preview = null;
   function refreshComment(id) {
     if (!id) return;
     const card = document.getElementById(id);
     const isPinned = pinned.has(id);
     card.classList.toggle('is-pinned', isPinned);
-    card.hidden = !isPinned && hovered !== id;
+    card.hidden = !isPinned && hovered !== id && preview !== id;
     for (const span of ranges.get(id) || []) {
-      span.classList.toggle('is-lit', span.dataset.comments.split(' ').some(key => pinned.has(key) || hovered === key));
+      span.classList.toggle('is-lit', span.dataset.comments.split(' ').some(key => pinned.has(key) || hovered === key || preview === key));
     }
     document.getElementById(id + '-marker').setAttribute('aria-pressed', isPinned);
     if (!card.hidden) placeCard(card);
@@ -225,6 +226,7 @@ function initComparison(report) {
       placementFrame = 0;
       for (const id of pinned) placeCard(document.getElementById(id));
       if (hovered && !pinned.has(hovered)) placeCard(document.getElementById(hovered));
+      if (preview && !pinned.has(preview)) placeCard(document.getElementById(preview));
     });
   }
   comments.forEach(card => {
@@ -343,11 +345,18 @@ function initComparison(report) {
     event.preventDefault();
     resizeSidebar(sidebar.getBoundingClientRect().width + (event.key === 'ArrowLeft' ? 20 : -20));
   });
+  function dismissPreview() {
+    const id = preview;
+    preview = null;
+    refreshComment(id);
+  }
+  document.addEventListener('pointerdown', dismissPreview);
   report.querySelectorAll('.sidebar-list a').forEach(link => link.addEventListener('click', event => {
     event.preventDefault();
     const card = document.getElementById(link.hash.slice(1));
     selectFile(card.closest('article').id);
-    pinned.add(card.id);
+    dismissPreview();
+    preview = card.id;
     refreshComment(card.id);
     const marker = document.getElementById(card.id + '-marker');
     marker.parentElement.scrollIntoView({block: 'center', inline: 'center'});
@@ -356,6 +365,7 @@ function initComparison(report) {
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape') {
       hideComment();
+      dismissPreview();
       setSettings(false);
     }
   });
@@ -367,12 +377,14 @@ function initComparison(report) {
   report.addEventListener('comparison-show', () => {
     minimap.refresh();
     placePinned();
+    followHash();
   });
   window.addEventListener('resize', placePinned);
   window.addEventListener('blur', hideComment);
-  function selectFile(id) {
+  function selectFile(id, force = false) {
     hideComment();
-    const isVisible = link => showAll.checked || link.closest('li').dataset.status !== 'equal' || link.querySelector('.file-comment');
+    dismissPreview();
+    const isVisible = link => (force && link.hash === '#' + id) || showAll.checked || link.closest('li').dataset.status !== 'equal' || link.querySelector('.file-comment');
     const visible = fileLinks.filter(isVisible);
     const active = visible.find(link => link.hash === '#' + id) || visible[0];
     fileLinks.forEach((link, index) => {
@@ -393,7 +405,23 @@ function initComparison(report) {
     event.preventDefault();
     selectFile(link.hash.slice(1));
   }));
-  selectFile(location.hash.slice(1) || initial);
+  function followHash() {
+    const node = document.getElementById(location.hash.slice(1));
+    if (report.hidden || !node || !report.contains(node)) return;
+    const article = node.closest('article');
+    if (!article) return;
+    selectFile(article.id, true);
+    if (node.matches('.line-comment')) {
+      preview = node.id;
+      refreshComment(preview);
+      document.getElementById(preview + '-marker').parentElement.scrollIntoView({block: 'center'});
+    } else {
+      node.scrollIntoView({block: 'start'});
+    }
+  }
+  window.addEventListener('hashchange', followHash);
+  selectFile(initial);
+  if (!report.hidden) followHash();
 }
 
 function initMinimap(canvas) {
@@ -404,6 +432,7 @@ function initMinimap(canvas) {
   mapTheme.addEventListener('change', () => queue(true));
   let body = null;
   let rows = [];
+  let commentRows = [];
   let offsets = [];
   let drawHeight = 0;
   let scaleX = 1;
@@ -418,6 +447,7 @@ function initMinimap(canvas) {
     observer.disconnect();
     body = article?.querySelector('tbody') || null;
     rows = body ? [...body.rows] : [];
+    commentRows = rows.flatMap((row, i) => row.querySelector(".comment-marker") ? [i] : []);
     canvas.hidden = rows.length === 0;
     offsets = [];
     if (rows.length) observer.observe(body);
@@ -463,12 +493,7 @@ function initMinimap(canvas) {
       const left = {removed: 0, added: half, field: half - 1}[kind];
       ink.fillRect(left, rowY(index), kind === 'field' ? 2 : half, lineHeight);
     });
-    ink.fillStyle = theme.getPropertyValue('--map-comment');
-    rows.forEach((row, index) => {
-      if (!row.querySelector('.comment-marker')) return;
-      const y = Math.floor(rowY(index) * scaleY) / scaleY;
-      ink.fillRect(0, y, width, 1 / scaleY);
-    });
+
   }
 
   function rowAt(y) {
@@ -495,15 +520,24 @@ function initMinimap(canvas) {
       const last = rowAt(innerHeight - bounds.top) + 1;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.drawImage(background, 0, 0);
-      if (bounds.top >= innerHeight || bounds.bottom <= 0) return;
       ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
       const top = 4 + first * drawHeight / rows.length;
       const bottom = 4 + Math.min(drawHeight, Math.max(last * drawHeight / rows.length, top - 4 + 3));
       const theme = getComputedStyle(canvas);
-      ctx.fillStyle = theme.getPropertyValue('--map-fill');
-      ctx.fillRect(1, top, canvas.clientWidth - 2, bottom - top);
-      ctx.strokeStyle = theme.getPropertyValue('--map-line');
-      ctx.strokeRect(.5, top, canvas.clientWidth - 1, bottom - top);
+      if (bounds.top < innerHeight && bounds.bottom > 0) {
+        ctx.fillStyle = theme.getPropertyValue('--map-fill');
+        ctx.fillRect(1, top, canvas.clientWidth - 2, bottom - top);
+        ctx.strokeStyle = theme.getPropertyValue('--map-line');
+        ctx.strokeRect(.5, top, canvas.clientWidth - 1, bottom - top);
+      }
+      ctx.fillStyle = '#ffdc36';
+      ctx.strokeStyle = '#8c6000';
+      for (const index of commentRows) {
+        ctx.beginPath();
+        ctx.arc(canvas.clientWidth / 2, 4 + (index + .5) * drawHeight / rows.length, 3.5, 0, 2 * Math.PI);
+        ctx.fill();
+        ctx.stroke();
+      }
     });
   }
 
@@ -550,19 +584,30 @@ const reports = [...document.querySelectorAll('[data-initial-file]')];
 reports.forEach(initComparison);
 const target = document.getElementById('comparison-target');
 if (target) {
-  target.addEventListener('change', () => {
+  function selectReport() {
     reports.forEach((report, index) => {
       report.hidden = target.selectedIndex !== index;
       report.dispatchEvent(new Event(report.hidden ? 'comparison-hide' : 'comparison-show'));
     });
-  });
+  }
+  function followReportHash() {
+    const locationNode = document.getElementById(location.hash.slice(1));
+    const index = reports.indexOf(locationNode?.closest('[data-initial-file]'));
+    if (index >= 0 && index !== target.selectedIndex) {
+      target.selectedIndex = index;
+      selectReport();
+    }
+  }
+  target.addEventListener('change', selectReport);
+  window.addEventListener('hashchange', followReportHash);
+  followReportHash();
 }
 
 """
 
 
 def コメントのHTML(識別子, 位置, コメント):
-    側名 = "変更前" if 位置.side == "old" else "変更後"
+    側名 = {"old": "変更前", "new": "変更後", "diff": "差分"}[位置.side]
     作者 = escape(コメント.user_id)
     日時 = escape(コメント.created_at)
     日時表示 = 日本日時を表示(コメント.created_at)
@@ -632,14 +677,17 @@ def 差分のHTML(識別子, 項目, コメント一覧, コメントID):
     範囲別, 開始別 = defaultdict(list), defaultdict(list)
     設置済み = set()
     for 位置, 行, 開始, 終了 in コメント範囲を割り当て(行一覧, コメント一覧):
-        側の行 = 行一覧[行 - 1][1 if 位置.side == "old" else 2]
+        側の行 = 行 if 位置.side == "diff" else 行一覧[行 - 1][1 if 位置.side == "old" else 2]
         if 開始 != 終了 or 側の行 != 位置.end_line or 側の行 == 位置.line:
             範囲別[行].append((開始, 終了, コメントID[位置]))
         if 位置 not in 設置済み:
             開始別[行].append((開始, 位置))
             設置済み.add(位置)
     for 行, (種類, 旧番号, 新番号, 内容) in enumerate(行一覧, 1):
-        yield f'<tr data-kind="{状態名[種類]}" data-before-line="{旧番号}" data-after-line="{新番号}">'
+        yield (
+            f'<tr id="{識別子}-row-{行}" data-diff-row="{行}" data-kind="{状態名[種類]}" '
+            f'data-before-line="{旧番号}" data-after-line="{新番号}">'
+        )
         yield f'<td class="num">{旧番号}</td><td class="num">{新番号}</td>'
         yield f'<td class="sign">{記号.get(種類, "")}</td><td class="code"><code>'
         開始位置 = defaultdict(list)
@@ -671,6 +719,8 @@ def 比較本文を出力(出力, 記録, 基準, 対象, 全件, 選択, 接頭
         f'<small class="processing-note">{escape(項目.状態)} {escape(項目.診断)}</small>'
         if 項目.状態 != "成功" else "" for 項目 in (左, 右)
     )
+    コメント別 = {パス: 記録.ファイルのコメント(基準, 対象, パス) for パス in ファイル}
+    コメント非表示 = "" if any(コメント別.values()) else " hidden"
     非表示 = "" if 表示 else " hidden"
     出力.write(
         f'<div data-prefix="{接頭辞}" data-initial-file="{初期表示}"{非表示}>'
@@ -678,7 +728,7 @@ def 比較本文を出力(出力, 記録, 基準, 対象, 全件, 選択, 接頭
         f"<dt>基準</dt><dd>{escape(str(左.パス))}{基準の診断}</dd>"
         f"<dt>比較対象</dt><dd>{escape(str(右.パス))}{対象の診断}</dd>"
         f"<dt>比較日時</dt><dd>{日時表示}</dd></dl>"
-        f'<div class="report-actions"><button id="{接頭辞}open-comments" aria-controls="{接頭辞}comment-sidebar" '
+        f'<div class="report-actions"{コメント非表示}><button id="{接頭辞}open-comments" aria-controls="{接頭辞}comment-sidebar" '
         'aria-expanded="false">コメント一覧</button><div class="comment-settings">'
         f'<button id="{接頭辞}open-comment-options" aria-controls="{接頭辞}comment-options" '
         'aria-expanded="false">コメント設定</button>'
@@ -688,12 +738,16 @@ def 比較本文を出力(出力, 記録, 基準, 対象, 全件, 選択, 接頭
         f'<label><input type="checkbox" id="{接頭辞}hide-comment-icons"> コメントアイコンを非表示</label>'
         '</div></div></div></header>\n<main>\n'
     )
+    出力.write('<details class="report-index"><summary>AI向け目次</summary><ol>')
+    for パス, 項目 in ファイル.items():
+        ID = 識別子[パス]
+        出力.write(f'<li><a href="#{ID}">{escape(パス.as_posix())}</a> — {escape(項目.状態)}</li>')
+    出力.write('</ol></details>\n')
     出力.write(
         '<nav aria-label="ファイル一覧"><div class="list-header"><h2>ファイル</h2>'
         f'<label><input id="{接頭辞}show-all" type="checkbox" disabled{" checked" if 全件 else ""}> '
         f'すべてのファイルを表示</label></div><ol id="{接頭辞}files">\n'
     )
-    コメント別 = {パス: 記録.ファイルのコメント(基準, 対象, パス) for パス in ファイル}
     for 項目 in ファイル.values():
         印 = (
             '<span class="file-comment" title="コメントあり" role="img" aria-label="コメントあり">'
@@ -759,13 +813,25 @@ def 現在の比較をHTML保存(パス, 記録, 基準, 対象, *, 全件=False
         "base": str(記録.結果[基準].パス),
         "target": str(記録.結果[対象].パス),
     }
+    メタ情報["navigation"] = {
+        "file_index": "details.report-index",
+        "file_anchor": "article[data-path]",
+        "row_anchor": "<file-id>-row-<1-based-diff-row>",
+        "comment_anchor": "aside.line-comment",
+        "coordinates": {"diff": "data-diff-row", "old": "data-before-line", "new": "data-after-line",
+                        "line_base": 1, "column_base": 0, "column_unit": "Unicode code points",
+                        "end_column": "exclusive"},
+    }
     if 他の対象:
         メタ情報["targets"] = [str(記録.結果[番号].パス) for 番号 in 対象一覧]
+    JSON = json.dumps(メタ情報, ensure_ascii=False, indent=2).replace("<", "\\u003c")
     with ファイルを書き出す(パス) as 出力:
         出力.write(
             '<!doctype html>\n<html lang="ja">\n<head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
-            f"<title>VBA2SRC 比較結果</title><style>{スタイル}</style></head>\n<body>"
+            f"<title>VBA2SRC 比較結果</title>"
+            f'<script id="comparison-metadata" type="application/json">\n{JSON}\n</script>'
+            f"<style>{スタイル}</style></head>\n<body>"
         )
         if 他の対象:
             出力.write('<label class="report-target">比較対象を切り替え<select id="comparison-target">')
@@ -775,8 +841,4 @@ def 現在の比較をHTML保存(パス, 記録, 基準, 対象, *, 全件=False
         for 順序, 番号 in enumerate(対象一覧):
             接頭辞 = f"pair-{順序 + 1}-" if 他の対象 else ""
             比較本文を出力(出力, 記録, 基準, 番号, 全件, 選択, 接頭辞, 順序 == 0)
-        JSON = json.dumps(メタ情報, ensure_ascii=False, indent=2).replace("<", "\\u003c")
-        出力.write(
-            f'<script id="comparison-metadata" type="application/json">\n{JSON}\n</script>'
-            f"\n<script>{操作}</script>\n</body></html>\n"
-        )
+        出力.write(f"\n<script>{操作}</script>\n</body></html>\n")

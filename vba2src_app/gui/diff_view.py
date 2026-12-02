@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QMenu,
     QPlainTextEdit,
+    QStyle,
     QTextEdit,
     QVBoxLayout,
     QWidget,
@@ -18,7 +19,7 @@ from ..comparison_store import コメント範囲を割り当て
 from .line_comment import コメントプレビュー
 from .minimap import ミニマップ
 from .style import コード書体
-from .widgets import ラベル
+from .widgets import コメント印, ラベル
 
 
 def UTF16長(文字列):
@@ -50,8 +51,9 @@ class 行番号欄(QWidget):
             記号 = {"追加": "+", "削除": "−"}.get(種類, "")
             筆.drawText(QRect(幅 * 2, 上, 16, 高さ), Qt.AlignmentFlag.AlignCenter, 記号)
             if コード.行のコメント.get(行) and not コード.印を隠す:
-                筆.setPen(QColor("#f0c24d" if コード.ダーク else "#906100"))
-                筆.drawText(QRect(幅 * 2 + 16, 上, 19, 高さ), Qt.AlignmentFlag.AlignCenter, "●")
+                筆.setPen(QColor("#8c6000"))
+                筆.setBrush(QColor("#ffdc36"))
+                筆.drawEllipse(幅 * 2 + 22, 上 + (高さ - 8) // 2, 8, 8)
 
     def 位置(自身, イベント):
         y = イベント.position().y()
@@ -89,13 +91,13 @@ class 行番号欄(QWidget):
                 for 位置 in 位置一覧:
                     コメント = コード.コメント[位置]
                     抜粋 = " ".join(コメント.text.split())[:60]
-                    メニュー.addAction(f"{位置.行表示()}  {抜粋}", lambda 位置=位置: 操作(位置))
+                    メニュー.addAction(コメント印(), f"{位置.行表示()}  {抜粋}", lambda 位置=位置: 操作(位置))
                 メニュー.exec(画面位置)
         elif 左クリック and x < コード.番号幅 * 2:
             _, 旧, 新, 本文 = コード.差分行[行]
-            側, 番号 = ("old", 旧) if x < コード.番号幅 else ("new", 新)
+            番号 = 旧 if x < コード.番号幅 else 新
             if 番号:
-                コード.コメントを開く(側, 番号, 0, 番号, len(本文))
+                コード.コメントを開く("diff", 行 + 1, 0, 行 + 1, len(本文))
 
 
 class 差分コード(QPlainTextEdit):
@@ -117,6 +119,8 @@ class 差分コード(QPlainTextEdit):
         自身.プレビュー = {}
         自身.印を隠す = False
         自身.ホバー位置 = None
+        自身.一時表示 = None
+        自身.検索範囲 = {}
         自身.ミニマップ = ミニマップ()
         自身.ミニマップ.移動.connect(自身.全体から移動)
         自身.番号欄 = 行番号欄(自身)
@@ -192,9 +196,11 @@ class 差分コード(QPlainTextEdit):
         強調 = {位置 for 位置 in 自身.範囲 if 自身.固定されている(位置)}
         if 自身.ホバー位置 is not None:
             強調.add(自身.ホバー位置)
+        if 自身.一時表示 is not None:
+            強調.add(自身.一時表示)
         for 位置 in 強調:
             for 行, 左, 右 in 自身.範囲.get(位置, ()):
-                if not 開始 <= 行 < 終了:
+                if not 開始 <= 行 < 終了 or (左 == 右 and 自身.差分行[行][3]):
                     continue
                 装飾 = QTextEdit.ExtraSelection()
                 装飾.cursor = QTextCursor(文書.findBlockByNumber(行))
@@ -205,6 +211,17 @@ class 差分コード(QPlainTextEdit):
                 装飾.format.setForeground(QColor("#2b2315"))
                 if 左 == 右:
                     装飾.format.setProperty(QTextFormat.Property.FullWidthSelection, True)
+                選択.append(装飾)
+        for 行, _, _ in 表示:
+            for 左, 右 in 自身.検索範囲.get(行, ()):
+                本文 = 自身.差分行[行][3]
+                装飾 = QTextEdit.ExtraSelection()
+                装飾.cursor = QTextCursor(文書.findBlockByNumber(行))
+                始点 = 装飾.cursor.position()
+                装飾.cursor.setPosition(始点 + UTF16長(本文[:左]))
+                装飾.cursor.setPosition(始点 + UTF16長(本文[:右]), QTextCursor.MoveMode.KeepAnchor)
+                装飾.format.setBackground(QColor("#8bddf7"))
+                装飾.format.setForeground(QColor("#123544"))
                 選択.append(装飾)
         自身.setExtraSelections(選択)
         自身.プレビューを配置(表示)
@@ -221,6 +238,8 @@ class 差分コード(QPlainTextEdit):
         自身.プレビューを片付ける()
         自身.コメント, 自身.範囲, 自身.行のコメント = {}, {}, {}
         自身.ホバー位置 = None
+        自身.一時表示 = None
+        自身.検索範囲 = {}
         自身.差分行 = 行一覧
         最大番号 = max((番号 or 0 for 行 in 行一覧 for 番号 in 行[1:3]), default=0)
         自身.桁数 = len(str(最大番号))
@@ -237,7 +256,7 @@ class 差分コード(QPlainTextEdit):
         自身.プレビューを片付ける()
         自身.固定.difference_update(set(自身.コメント) - set(コメント))
         自身.コメント = コメント
-        自身.ホバー位置 = None
+        自身.ホバー位置 = 自身.一時表示 = None
         自身.範囲 = defaultdict(list)
         自身.行のコメント = defaultdict(list)
         for 位置, 行, 開始, 終了 in コメント範囲を割り当て(自身.差分行, コメント):
@@ -251,6 +270,24 @@ class 差分コード(QPlainTextEdit):
     def ホバー(自身, 位置):
         if 位置 != 自身.ホバー位置:
             自身.ホバー位置 = 位置
+            自身.表示位置を更新()
+
+    def 検索結果を表示(自身, 範囲):
+        自身.検索範囲 = 範囲
+        自身.表示位置を更新()
+
+    def 検索位置へ移動(自身, 行, 列):
+        # カーソルで横方向も表示し、縦方向は行を中央に寄せる。
+        ブロック = 自身.document().findBlockByNumber(行)
+        カーソル = QTextCursor(ブロック)
+        カーソル.setPosition(ブロック.position() + UTF16長(自身.差分行[行][3][:列]))
+        自身.setTextCursor(カーソル)
+        自身.ensureCursorVisible()
+        自身.行へ移動(行)
+
+    def 一時プレビュー(自身, 位置):
+        if 自身.一時表示 != 位置:
+            自身.一時表示 = 位置
             自身.表示位置を更新()
 
     def 固定を切り替える(自身, 位置):
@@ -272,7 +309,7 @@ class 差分コード(QPlainTextEdit):
             位置: 上 + 高さ
             for 行, 上, 高さ in 表示 if 自身.isVisible()
             for 位置 in 自身.行のコメント.get(行, ())
-            if 位置 == 自身.ホバー位置 or 自身.固定されている(位置)
+            if 位置 in (自身.ホバー位置, 自身.一時表示) or 自身.固定されている(位置)
         }
         for 位置 in 自身.プレビュー.keys() - 必要.keys():
             カード = 自身.プレビュー.pop(位置)
@@ -295,15 +332,18 @@ class 差分コード(QPlainTextEdit):
         自身.ホバー(None)
         自身.コメントを開く(位置.side, 位置.line, 位置.start_column, 位置.end_line, 位置.end_column)
 
-    def 選択範囲(自身, 側):
+    def 選択範囲(自身, 側="diff"):
         選択 = 自身.textCursor()
         if not 自身.差分行 or not 選択.hasSelection():
             return None
         始点, 終点 = 選択.selectionStart(), 選択.selectionEnd()
         最初 = 自身.document().findBlock(始点)
         最後 = 自身.document().findBlock(終点)
-        列 = 1 if 側 == "old" else 2
-        開始行, 終了行 = (自身.差分行[行.blockNumber()][列] for 行 in (最初, 最後))
+        if 側 == "diff":
+            開始行, 終了行 = 最初.blockNumber() + 1, 最後.blockNumber() + 1
+        else:
+            列 = 1 if 側 == "old" else 2
+            開始行, 終了行 = (自身.差分行[行.blockNumber()][列] for 行 in (最初, 最後))
         if not 開始行 or not 終了行:
             return None
 
@@ -319,15 +359,26 @@ class 差分コード(QPlainTextEdit):
 
     def contextMenuEvent(自身, イベント):
         メニュー = 自身.createStandardContextMenu()
-        for 側, 名前 in (("old", "変更前"), ("new", "変更後")):
-            範囲 = 自身.選択範囲(側)
-            if 範囲:
-                メニュー.addAction(f"{名前}の選択範囲にコメント", lambda 範囲=範囲: 自身.コメントを開く(*範囲))
+        # 標準メニューのアイコンがない環境にもコピーと全選択の印を表示する。
+        for 操作 in メニュー.actions():
+            if not 操作.icon().isNull() or 操作.isSeparator():
+                continue
+            if 操作.text().endswith("Ctrl+C"):
+                操作.setIcon(自身.style().standardIcon(QStyle.StandardPixmap.SP_FileIcon))
+            elif 操作.text().endswith("Ctrl+A"):
+                操作.setIcon(自身.style().standardIcon(QStyle.StandardPixmap.SP_FileDialogDetailedView))
+        範囲 = 自身.選択範囲()
+        if not 範囲:
+            行 = 自身.cursorForPosition(イベント.pos()).blockNumber()
+            if 0 <= 行 < len(自身.差分行):
+                範囲 = "diff", 行 + 1, 0, 行 + 1, len(自身.差分行[行][3])
+        if 範囲:
+            メニュー.addAction(コメント印(), "コメントを追加", lambda: 自身.コメントを開く(*範囲))
         メニュー.exec(イベント.globalPos())
         メニュー.deleteLater()
 
     def 選択範囲を開く(自身):
-        範囲 = 自身.選択範囲("new") or 自身.選択範囲("old")
+        範囲 = 自身.選択範囲()
         if 範囲:
             自身.コメントを開く(*範囲)
 

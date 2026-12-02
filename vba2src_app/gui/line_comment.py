@@ -131,7 +131,7 @@ class コメント画面(QDialog):
         自身.既存 = 既存
         自身.確定 = 確定
         配置 = QVBoxLayout(自身)
-        側 = "変更前" if 位置.side == "old" else "変更後"
+        側 = {"old": "変更前", "new": "変更後", "diff": "差分"}.get(位置.side, "差分")
         配置.addWidget(ラベル(f"{側}  {位置.行表示()}", "section"))
         パス = ラベル(位置.path, "muted")
         パス.setWordWrap(True)

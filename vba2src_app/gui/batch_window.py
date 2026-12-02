@@ -1,10 +1,12 @@
 """比較と検索の入力を組み立て、共通処理の結果を画面に結びつける。"""
 
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 
-from PySide6.QtCore import QEasingCurve, QSignalBlocker, Qt, QVariantAnimation
+from PySide6.QtCore import QEasingCurve, QEvent, QSignalBlocker, Qt, QVariantAnimation
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QComboBox,
     QFileDialog,
@@ -26,8 +28,10 @@ from ..console import 表示値
 from ..diff_rows import 差分一覧を取得
 from ..file_compare import 比較を実行, 比較モード一覧
 from .diff_view import 差分ビュー
+from .find_dialog import 一致範囲, 比較検索
 from .line_comment import コメント一覧行, コメント画面
 from .widgets import (
+    コメント印,
     スクロール欄,
     パスを開く,
     パス一覧入力,
@@ -263,16 +267,20 @@ class 一括画面(QWidget):
 
         自身.全件 = QCheckBox("すべてのファイルを表示")
         自身.全件.toggled.connect(自身.一覧を表示)
-        コメント設定 = ボタン("コメント設定", lambda: None)
+        コメント設定 = 自身.コメント設定ボタン = ボタン("コメント設定", lambda: None)
         メニュー = QMenu(コメント設定)
-        メニュー.addAction("全てのコメントを表示", lambda: 自身.全固定(True))
+        メニュー.addAction(コメント印(), "全てのコメントを表示", lambda: 自身.全固定(True))
         メニュー.addAction("全てのコメントを非表示", lambda: 自身.全固定(False))
         非表示 = メニュー.addAction("コメントアイコンを非表示")
         非表示.setCheckable(True)
         非表示.toggled.connect(自身.印を切替)
         コメント設定.setMenu(メニュー)
         自身.HTMLボタン = ボタン("HTML出力", 自身.HTMLを出力, 強調=True)
-        横並び(配置, 自身.全件, None, ボタン("コメント一覧", 自身.コメント欄を切替), コメント設定, 自身.HTMLボタン)
+        自身.コメント一覧ボタン = ボタン("コメント一覧", 自身.コメント欄を切替)
+        自身.コメント一覧ボタン.hide()
+        コメント設定.hide()
+        自身.検索ボタン = ボタン("検索…", 自身.検索を開く)
+        横並び(配置, 自身.全件, None, 自身.検索ボタン, 自身.コメント一覧ボタン, コメント設定, 自身.HTMLボタン)
         自身.差分領域 = QSplitter()
         自身.差分領域.setChildrenCollapsible(False)
         配置.addWidget(自身.差分領域, 1)
@@ -285,6 +293,14 @@ class 一括画面(QWidget):
         自身.差分一覧.currentCellChanged.connect(自身.差分を表示)
         自身.差分領域.addWidget(自身.差分一覧)
         自身.差分 = 差分ビュー(自身.アプリ.設定, 自身.行コメントを開く)
+        自身.検索表示パス = None
+        自身.検索結果 = []
+        自身.検索強調 = {}
+        自身.検索窓 = 比較検索(自身, 自身.差分を検索)
+        ショートカット = QShortcut(QKeySequence.StandardKey.Find, 自身.結果タブ.widget(0))
+        ショートカット.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        ショートカット.activated.connect(自身.検索を開く)
+        QApplication.instance().installEventFilter(自身)
         自身.差分領域.addWidget(自身.差分)
         自身.コメント欄, 内容 = パネル(余白=6, 種類="card")
         自身.コメント欄.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
@@ -357,6 +373,8 @@ class 一括画面(QWidget):
         自身.詳細.setPlainText("\n".join(map(str, 自身.一致[行])) if 行 >= 0 else "")
 
     def 比較を表示(自身, *_):
+        自身.検索窓.条件変更()
+        自身.検索表示パス = None
         基準, 対象 = (欄.currentIndex() for 欄 in 自身.比較欄)
         自身.比較ファイル = {}
         自身.表示パス = None
@@ -373,6 +391,7 @@ class 一括画面(QWidget):
                 件数 = sum(項目.状態 != "同一" for 項目 in 自身.比較ファイル.values())
                 案内 = "旧版の保存済み差分  ・  " if 旧版 else "閲覧のみ  ・  " if 自身.ルート is None else ""
                 自身.案内.setText(f"{案内}差分のあるファイル {件数} 件 / 全 {len(自身.比較ファイル)} 件")
+        自身.検索ボタン.setEnabled(bool(自身.比較ファイル))
         自身.一覧を表示()
 
     def 一覧を表示(自身, *_):
@@ -380,12 +399,16 @@ class 一括画面(QWidget):
         行一覧 = []
         for パス, 項目 in 自身.比較ファイル.items():
             コメントあり = bool(自身.ファイルのコメント(パス))
-            if 自身.全件.isChecked() or 項目.状態 != "同一" or コメントあり:
+            if 自身.全件.isChecked() or 項目.状態 != "同一" or コメントあり or パス == 自身.検索表示パス:
                 自身.表示ファイル.append(パス)
-                印 = "●  " if コメントあり and not 自身.差分.コード.印を隠す else ""
-                行一覧.append((印 + パス.as_posix(), 項目.状態))
+                行一覧.append((パス.as_posix(), 項目.状態))
         with QSignalBlocker(自身.差分一覧):
             表を更新(自身.差分一覧, 行一覧)
+            if not 自身.差分.コード.印を隠す:
+                印 = コメント印()
+                for 番号, パス in enumerate(自身.表示ファイル):
+                    if 自身.ファイルのコメント(パス):
+                        自身.差分一覧.item(番号, 0).setIcon(印)
         if 自身.表示ファイル:
             行 = 自身.表示ファイル.index(自身.表示パス) if 自身.表示パス in 自身.表示ファイル else 0
             自身.差分一覧.setCurrentCell(行, 0)
@@ -403,6 +426,7 @@ class 一括画面(QWidget):
             if パス != 自身.表示パス:
                 自身.表示パス = パス
                 自身.差分.表示(自身.比較ファイル[パス], 自身.ファイルのコメント(パス))
+                自身.差分.コード.検索結果を表示(自身.検索強調.get(パス, {}))
 
     def 印を切替(自身, 非表示):
         自身.差分.コード.印を隠す = 非表示
@@ -441,6 +465,10 @@ class 一括画面(QWidget):
             (位置 for パス in 自身.比較ファイル for 位置 in 自身.ファイルのコメント(パス)),
             key=lambda 位置: (位置.path, 位置.line, 位置.start_column or 0, 位置.side),
         )
+        自身.コメント一覧ボタン.setVisible(bool(位置一覧))
+        自身.コメント設定ボタン.setVisible(bool(位置一覧))
+        if not 位置一覧 and 自身.コメント欄を開く:
+            自身.コメント欄を切替()
         欄 = 自身.コメント一覧
         while 欄.count() > 1:
             部品 = 欄.takeAt(0).widget()
@@ -463,10 +491,55 @@ class 一括画面(QWidget):
             自身.差分一覧.setCurrentCell(自身.表示ファイル.index(パス), 0)
             コード = 自身.差分.コード
             if 範囲 := コード.範囲.get(位置):
-                if not コード.固定されている(位置):
-                    コード.固定を切り替える(位置)
                 コード.行へ移動(範囲[0][0])
-                コード.表示位置を更新()
+                コード.一時プレビュー(位置)
+
+    def eventFilter(自身, 対象, イベント):
+        if イベント.type() == QEvent.Type.MouseButtonPress:
+            自身.差分.コード.一時プレビュー(None)
+        return super().eventFilter(対象, イベント)
+
+    def 検索を開く(自身):
+        if not 自身.比較ファイル:
+            return
+        自身.検索窓.show()
+        自身.検索窓.raise_()
+        自身.検索窓.activateWindow()
+        自身.検索窓.語句.setFocus()
+        自身.検索窓.語句.selectAll()
+
+    def 差分を検索(自身, 条件, 位置):
+        if 位置 < 0:
+            自身.検索結果 = []
+            自身.検索強調 = {}
+            自身.差分.コード.検索結果を表示({})
+            return 0
+        if 条件 is not None:
+            パターン, 全件, 対象 = 条件
+            自身.検索結果.clear()
+            自身.検索強調.clear()
+            パス一覧 = 自身.比較ファイル if 全件 else (自身.表示パス,)
+            for パス in パス一覧:
+                if パス not in 自身.比較ファイル:
+                    continue
+                行一覧 = (自身.差分.コード.差分行 if パス == 自身.表示パス
+                        else 自身.比較ファイル[パス].行を列挙())
+                範囲 = defaultdict(list)
+                for 行, 左, 右 in 一致範囲(行一覧, パターン, 対象):
+                    自身.検索結果.append((パス, 行, 左))
+                    範囲[行].append((左, 右))
+                自身.検索強調[パス] = 範囲
+        if not 自身.検索結果:
+            return 0
+        パス, 行, 左 = 自身.検索結果[位置]
+        if パス not in 自身.表示ファイル:
+            自身.検索表示パス = パス
+            自身.一覧を表示()
+        自身.差分一覧.setCurrentCell(自身.表示ファイル.index(パス), 0)
+        コード = 自身.差分.コード
+        コード.検索結果を表示(自身.検索強調[パス])
+        コード.検索位置へ移動(行, 左)
+        return len(自身.検索結果)
 
     def 行コメントを開く(自身, 側, 番号, 開始列=None, 終了行=None, 終了列=None):
         if 自身.アプリ.処理中 or 自身.表示パス is None:
@@ -474,7 +547,7 @@ class 一括画面(QWidget):
         記録, パス = 自身.記録, 自身.表示パス
         コード = 自身.差分.コード
         位置 = 行参照(*自身.比較組, パス.as_posix(), 側, 番号, 開始列, 終了行, 終了列)
-        if 位置 not in 記録.コメント and 開始列 == 0 and 終了行 == 番号:
+        if 側 in ("old", "new") and 位置 not in 記録.コメント and 開始列 == 0 and 終了行 == 番号:
             旧位置 = 行参照(*自身.比較組, パス.as_posix(), 側, 番号)
             if 旧位置 in 記録.コメント:
                 列 = 1 if 側 == "old" else 2
