@@ -1,38 +1,50 @@
-"""配布時はEXEの格納フォルダの一つ上から、公開設定の候補リストだけを読む。"""
+"""外部設定を実行せず、トップレベルのリテラル定義だけを読む。"""
 
 import ast
+import re
 import sys
 from pathlib import Path
 
 候補設定名 = "VBA保護パスワード候補"
+Gitドメイン設定名 = "Gitメールドメイン"
+既定Gitドメイン = "jinjadevelopment.net"
 
 
 class 候補設定エラー(ValueError):
     """候補設定の読み取りに失敗したことを案内する。"""
 
 
-def 既定候補を読む():
-    """文字列のリストまたはタプルを読み取る。設定ファイルがない場合は候補なし。"""
+def 外部設定を読む():
     if getattr(sys, "frozen", False):
         ルート = Path(sys.executable).resolve().parent.parent
     else:
         ルート = Path(__file__).resolve().parent.parent
     パス = ルート / "vba2src_config.py"
     try:
-        設定 = ast.parse(パス.read_text(encoding="utf-8-sig"))
+        return ast.parse(パス.read_text(encoding="utf-8-sig"))
     except FileNotFoundError:
-        return ()
+        return None
     except (OSError, UnicodeError, SyntaxError):
         raise 候補設定エラー(
             "vba2src_config.py を読めません。UTF-8で保存し、ファイルの構文を確認してください。"
         ) from None
 
-    候補定義 = [
+
+def リテラル定義(設定, 設定名):
+    return [
         文.value
         for 文 in 設定.body
         if isinstance(文, ast.Assign)
-        and any(isinstance(名前, ast.Name) and 名前.id == 候補設定名 for 名前 in 文.targets)
+        and any(isinstance(名前, ast.Name) and 名前.id == 設定名 for 名前 in 文.targets)
     ]
+
+
+def 既定候補を読む():
+    """文字列の候補リストを読み取る。設定ファイルがない場合は候補なし。"""
+    設定 = 外部設定を読む()
+    if 設定 is None:
+        return ()
+    候補定義 = リテラル定義(設定, 候補設定名)
     if len(候補定義) == 1 and isinstance(候補定義[0], (ast.List, ast.Tuple)):
         値一覧 = 候補定義[0].elts
         if all(isinstance(値, ast.Constant) and isinstance(値.value, str) for 値 in 値一覧):
@@ -40,3 +52,16 @@ def 既定候補を読む():
     raise 候補設定エラー(
         "vba2src_config.py の VBA保護パスワード候補 を文字列のリストまたはタプルで1件定義してください。"
     )
+
+
+def Gitメールドメインを読む():
+    設定 = 外部設定を読む()
+    定義 = リテラル定義(設定, Gitドメイン設定名) if 設定 else []
+    if not 定義:
+        return 既定Gitドメイン
+    if len(定義) == 1 and isinstance(定義[0], ast.Constant) and isinstance(定義[0].value, str):
+        ドメイン = 定義[0].value.strip()
+        ラベル = r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?"
+        if len(ドメイン) <= 253 and re.fullmatch(rf"{ラベル}(?:\.{ラベル})*", ドメイン):
+            return ドメイン.lower()
+    raise 候補設定エラー("vba2src_config.py の Gitメールドメイン に有効なドメイン名を文字列で1件定義してください。")

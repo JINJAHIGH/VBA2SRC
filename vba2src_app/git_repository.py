@@ -8,23 +8,36 @@ from dataclasses import dataclass
 from itertools import batched
 from pathlib import Path
 
+from .git_identity import Git作成者の環境
+
 
 class Gitエラー(RuntimeError):
     pass
 
 
-def Gitを実行(実行ファイル, フォルダ, *引数, 入力=None, ネットワーク=False, 許容=(0,), 親探索=True):
+def Gitを実行(実行ファイル, フォルダ, *引数, 入力=None, ネットワーク=False, 許容=(0,), 親探索=True, 作成者=False,
+           リテラルパス=False):
     環境 = os.environ.copy()
     for 名前 in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_PREFIX",
-               "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_QUARANTINE_PATH"):
+               "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_QUARANTINE_PATH",
+               "GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS"):
         環境.pop(名前, None)
     if not 親探索:
         環境["GIT_CEILING_DIRECTORIES"] = str(フォルダ.parent)
     環境["GIT_TERMINAL_PROMPT"] = "0"
-    コマンド = [実行ファイル, "--no-pager", "--literal-pathspecs", "-C", str(フォルダ), *引数]
+    if 作成者:
+        try:
+            環境.update(Git作成者の環境())
+        except (OSError, ValueError) as 例外:
+            raise Gitエラー(str(例外)) from 例外
+        引数 = ("-c", "i18n.commitEncoding=UTF-8", *引数)
+    # stashは内部でパス指定 :/ を使う。ファイル名を渡す操作にだけリテラル指定を使う。
+    コマンド = [実行ファイル, "--no-pager", "-C", str(フォルダ)]
+    if リテラルパス:
+        コマンド.append("--literal-pathspecs")
     try:
         結果 = subprocess.run(
-            コマンド, input=入力 if 入力 is not None else b"", capture_output=True, env=環境,
+            [*コマンド, *引数], input=入力 if 入力 is not None else b"", capture_output=True, env=環境,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=120 if ネットワーク else 45,
         )
     except subprocess.TimeoutExpired as 例外:
@@ -83,6 +96,39 @@ class コミット情報:
 
 
 @dataclass(frozen=True)
+class ブランチ参照:
+    参照: str
+    ID: str
+
+    @property
+    def 表示名(自身):
+        種類 = "リモート追跡" if 自身.参照.startswith("refs/remotes/") else "ローカル"
+        return f"{自身.参照.split('/', 2)[2]}（{種類}）"
+
+
+@dataclass(frozen=True)
+class ブランチ差分:
+    現在のみ: int
+    比較先のみ: int
+    変更: tuple[Git変更, ...]
+
+
+@dataclass(frozen=True)
+class 競合情報:
+    パス: str
+    現在: Git版 | None
+    相手: Git版 | None
+
+
+@dataclass(frozen=True)
+class 退避情報:
+    参照: str
+    ID: str
+    日時: str
+    件名: str
+
+
+@dataclass(frozen=True)
 class Git状態:
     ブランチ: str
     HEAD: str
@@ -91,9 +137,12 @@ class Git状態:
     取得待ち: int
     未ステージ: tuple[Git変更, ...]
     ステージ済み: tuple[Git変更, ...]
-    競合: tuple[str, ...]
+    競合: tuple[競合情報, ...]
     ブランチ一覧: tuple[str, ...]
     リモート一覧: tuple[str, ...]
+    参照一覧: tuple[ブランチ参照, ...]
+    マージ中: tuple[str, ...]
+    退避一覧: tuple[退避情報, ...]
 
 
 def 版(パス, モード, オブジェクト=""):
@@ -110,7 +159,8 @@ def 作業状態を読む(データ):
         elif 行.startswith("? "):
             未ステージ.append(Git変更("?", None, Git版(行[2:], "")))
         elif 行.startswith("u "):
-            競合.append(行.split(" ", 10)[10])
+            _, _, _, _, 現在, 相手, _, _, 現在ID, 相手ID, パス = 行.split(" ", 10)
+            競合.append(競合情報(パス, 版(パス, 現在, 現在ID), 版(パス, 相手, 相手ID)))
         elif 行.startswith(("1 ", "2 ")):
             種類, XY, _, HEAD, index, worktree, HEAD_ID, index_ID, 残り = 行.split(" ", 8)
             パス = 残り if 種類 == "1" else 残り.partition(" ")[2]
@@ -149,9 +199,28 @@ class Gitリポジトリ:
     def 状態(自身):
         状態 = 作業状態を読む(自身.実行("--no-optional-locks", "status", "--porcelain=v2", "--branch",
                                           "--untracked-files=all", "--ignore-submodules=none", "-z"))
-        ブランチ一覧 = 自身.実行("for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads/")
+        参照 = 自身.実行("for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)", "refs/heads/", "refs/remotes/")
+        参照一覧 = tuple(ブランチ参照(名前, ID) for 名前, ID, 別名 in (
+            行.split("\0") for 行 in 参照.decode().splitlines()
+        ) if not 別名)
+        ブランチ一覧 = tuple(枝.参照.removeprefix("refs/heads/") for 枝 in 参照一覧 if 枝.参照.startswith("refs/heads/"))
         リモート一覧 = 自身.実行("remote")
-        return Git状態(*状態, tuple(ブランチ一覧.decode().splitlines()), tuple(リモート一覧.decode().splitlines()))
+        return Git状態(*状態, ブランチ一覧, tuple(リモート一覧.decode().splitlines()), 参照一覧,
+                     自身.マージ先を読む(), 自身.退避一覧を読む())
+
+    def マージ先を読む(自身):
+        パス = Path(自身.実行("rev-parse", "--path-format=absolute", "--git-path", "MERGE_HEAD").decode().rstrip("\r\n"))
+        try:
+            return tuple(パス.read_text(encoding="ascii").split())
+        except FileNotFoundError:
+            return ()
+
+    def 退避一覧を読む(自身):
+        データ = 自身.実行("stash", "list", "-z", "--format=%gd%x00%H%x00%ci%x00%gs")
+        if not データ:
+            return ()
+        項目 = データ.decode("utf-8", errors="replace").removesuffix("\0").split("\0")
+        return tuple(退避情報(*行) for 行 in batched(項目, 4, strict=True))
 
     def 履歴(自身, HEAD):
         if not HEAD:
@@ -162,6 +231,9 @@ class Gitリポジトリ:
 
     def コミットの変更(自身, コミット):
         版指定 = (コミット.親, コミット.ID) if コミット.親 else (コミット.ID,)
+        return 自身.版の変更(*版指定)
+
+    def 版の変更(自身, *版指定):
         データ = 自身.実行("diff-tree", "--root", "--no-commit-id", "-r", "--raw", "--no-abbrev", "-M", "-z",
                          *版指定, "--")
         項目 = iter(データ.decode("utf-8", errors="surrogateescape").split("\0"))
@@ -176,22 +248,109 @@ class Gitリポジトリ:
         return tuple(変更)
 
     def ステージ(自身, パス一覧):
-        自身.実行("add", "-A", "--", *パス一覧)
+        自身.実行("add", "-A", "--", *パス一覧, リテラルパス=True)
 
     def ステージを解除(自身, パス一覧, HEAD):
         if HEAD:
-            自身.実行("restore", "--staged", "--source=HEAD", "--", *パス一覧)
+            自身.実行("restore", "--staged", "--source=HEAD", "--", *パス一覧, リテラルパス=True)
         else:
             自身.実行("update-index", "--force-remove", "-z", "--stdin",
                      入力=b"".join(os.fsencode(パス) + b"\0" for パス in パス一覧))
 
     def コミット(自身, 表示状態, メッセージ):
         現在 = 自身.状態()
-        if (現在.HEAD, 現在.ブランチ, 現在.ステージ済み) != (表示状態.HEAD, 表示状態.ブランチ, 表示状態.ステージ済み):
-            raise Gitエラー("別の操作でステージまたはブランチが変わりました。変更一覧を確認してください。")
-        if 現在.競合 or not 現在.ステージ済み:
+        自身.作業位置を確認(現在, 表示状態)
+        if 現在.ステージ済み != 表示状態.ステージ済み:
+            raise Gitエラー("別の操作でステージが変わりました。変更一覧を確認してください。")
+        if 現在.競合 or (not 現在.マージ中 and not 現在.ステージ済み):
             raise Gitエラー("競合を解消し、コミットするファイルをステージしてください。")
-        自身.実行("-c", "i18n.commitEncoding=UTF-8", "commit", "-F", "-", 入力=メッセージ.encode("utf-8"))
+        if not メッセージ and 現在.マージ中:
+            自身.実行("commit", "--no-edit", 作成者=True)
+        else:
+            自身.実行("commit", "-F", "-", 入力=メッセージ.encode("utf-8"), 作成者=True)
+
+    @staticmethod
+    def 作業位置を確認(現在, 表示状態):
+        if (現在.HEAD, 現在.ブランチ, 現在.マージ中) != (表示状態.HEAD, 表示状態.ブランチ, 表示状態.マージ中):
+            raise Gitエラー("別の操作でブランチまたはマージの状態が変わりました。画面を更新してください。")
+
+    def ブランチを比較(自身, 表示状態, 比較先):
+        現在 = 自身.状態()
+        自身.作業位置を確認(現在, 表示状態)
+        if not 現在.HEAD or 比較先 not in 現在.参照一覧:
+            raise Gitエラー("比較先または現在のブランチを確認できません。画面を更新してください。")
+        現在のみ, 比較先のみ = map(int, 自身.実行("rev-list", "--left-right", "--count", f"{現在.HEAD}...{比較先.ID}").split())
+        return ブランチ差分(現在のみ, 比較先のみ, 自身.版の変更(現在.HEAD, 比較先.ID))
+
+    def マージ(自身, 表示状態, 比較先):
+        現在 = 自身.状態()
+        自身.作業位置を確認(現在, 表示状態)
+        if not 現在.ブランチ or not 現在.HEAD or 現在.マージ中 or 現在.競合:
+            raise Gitエラー("現在のブランチでマージを開始できません。")
+        if 比較先 not in 現在.参照一覧:
+            raise Gitエラー("比較先が更新されました。比較し直してください。")
+        if 現在.ステージ済み or any(変更.種別 != "?" for 変更 in 現在.未ステージ):
+            raise Gitエラー("マージの前に変更をコミットするか退避してください。")
+        件名 = f"Merge {比較先.参照.split('/', 2)[2]} into {現在.ブランチ}"
+        自身.実行("merge", "--ff", "--no-edit", "--no-autostash", "--no-overwrite-ignore",
+                 "-m", 件名, 比較先.ID, 作成者=True)
+
+    def マージを中止(自身, 表示状態):
+        現在 = 自身.状態()
+        自身.作業位置を確認(現在, 表示状態)
+        if not 現在.マージ中:
+            raise Gitエラー("進行中のマージはありません。")
+        自身.実行("merge", "--abort")
+
+    def 競合の版を採用(自身, 表示状態, 競合, 相手を採用):
+        現在 = 自身.状態()
+        自身.作業位置を確認(現在, 表示状態)
+        if not 現在.マージ中 or 競合 not in 現在.競合:
+            raise Gitエラー("競合の状態が変わりました。画面を更新してください。")
+        版 = 競合.相手 if 相手を採用 else 競合.現在
+        if 版 is None:
+            自身.実行("rm", "-f", "--", 競合.パス, リテラルパス=True)
+        else:
+            自身.実行("checkout", "--theirs" if 相手を採用 else "--ours", "--", 競合.パス, リテラルパス=True)
+            自身.ステージ((競合.パス,))
+
+    def 変更を退避(自身, 表示状態, 件名, 未追跡を含む):
+        現在 = 自身.状態()
+        自身.作業位置を確認(現在, 表示状態)
+        if not 現在.HEAD or 現在.マージ中 or 現在.競合:
+            raise Gitエラー("初回コミットまたは進行中の競合解消を完了してください。")
+        if not 現在.ステージ済み and not any(未追跡を含む or 変更.種別 != "?" for 変更 in 現在.未ステージ):
+            raise Gitエラー("退避する変更がありません。未追跡ファイルを退避する場合は設定を確認してください。")
+        オプション = ("--include-untracked",) if 未追跡を含む else ()
+        自身.実行("stash", "push", *オプション, "-m", 件名, 作成者=True)
+
+    def 退避を復元(自身, 表示状態, 退避, ステージも復元):
+        現在 = 自身.状態()
+        自身.作業位置を確認(現在, 表示状態)
+        if (not 現在.HEAD or 現在.マージ中 or 現在.競合 or 現在.ステージ済み
+                or any(変更.種別 != "?" for 変更 in 現在.未ステージ)):
+            raise Gitエラー("復元の前に、進行中の操作を完了し、追跡済みファイルの変更をコミットするか退避してください。")
+        if not any(項目.ID == 退避.ID for 項目 in 現在.退避一覧):
+            raise Gitエラー("選択した退避が見つかりません。")
+        未追跡の版 = 自身.実行("rev-parse", "--verify", "--quiet", f"{退避.ID}^3", 許容=(0, 1)).decode().strip()
+        if 未追跡の版:
+            復元先一覧 = 自身.実行("ls-tree", "-r", "--name-only", "-z", 未追跡の版)
+            for 名前 in 復元先一覧.decode("utf-8", errors="surrogateescape").removesuffix("\0").split("\0"):
+                if not 名前:
+                    continue
+                復元先 = 自身.パス / 名前
+                if not 復元先.parent.resolve().is_relative_to(自身.パス.resolve()):
+                    raise Gitエラー(f"未追跡ファイルの復元先が作業フォルダの外を参照しています。{名前}")
+                if 復元先.exists() or 復元先.is_symlink() or any(
+                    (自身.パス / 親).exists() and not (自身.パス / 親).is_dir() for 親 in Path(名前).parents
+                ):
+                    raise Gitエラー(f"退避した未追跡ファイルの復元先に既存のファイルがあります。{名前}")
+        自身.実行("stash", "apply", "--index" if ステージも復元 else "--no-index", 退避.ID)
+
+    def 退避を削除(自身, 退避):
+        if 退避 not in 自身.退避一覧を読む():
+            raise Gitエラー("退避の順序が変わりました。選択し直してください。")
+        自身.実行("stash", "drop", 退避.参照)
 
     def ブランチに切替(自身, ブランチ):
         自身.実行("switch", "--", ブランチ)
@@ -207,7 +366,7 @@ class Gitリポジトリ:
 
     def Pull(自身, 表示状態):
         自身.同期先を確認(表示状態)
-        自身.実行("pull", "--ff-only", "--no-rebase", ネットワーク=True)
+        自身.実行("pull", "--ff-only", "--no-rebase", "--no-autostash", ネットワーク=True)
 
     def Push(自身, 表示状態, リモート):
         自身.同期先を確認(表示状態)
@@ -223,7 +382,8 @@ class Gitリポジトリ:
 
     def 同期先を確認(自身, 表示状態):
         現在 = 自身.状態()
-        if (現在.HEAD, 現在.ブランチ, 現在.追跡先) != (表示状態.HEAD, 表示状態.ブランチ, 表示状態.追跡先):
+        自身.作業位置を確認(現在, 表示状態)
+        if 現在.マージ中 or 現在.競合 or 現在.追跡先 != 表示状態.追跡先:
             raise Gitエラー("別の操作でブランチまたは追跡先が変わりました。同期先を確認してください。")
 
     def ファイルを保存(自身, 版, 保存先, 上限):

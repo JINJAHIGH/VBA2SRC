@@ -61,6 +61,8 @@ def 外観を適用(設定):
         QLabel#dropTitle {{ font-size: 13pt; font-weight: 650; }}
         QLabel#beta {{ background: {選択}; color: {強調}; border-radius: 9px;
                        padding: 3px 8px; font-size: 8pt; font-weight: 700; }}
+        QLabel#sidebarBeta {{ background: {選択}; color: {強調}; border: 1px solid {枠}; border-radius: 7px;
+                              padding: 1px 5px; font-size: 7pt; font-weight: 700; }}
         QLabel#section {{ font-weight: 650; }}
         QLabel#muted {{ color: {補助}; }}
         QFrame#card, QFrame#drop {{ background: {面}; border: 1px solid {枠}; border-radius: 13px; }}

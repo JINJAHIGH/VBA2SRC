@@ -9,6 +9,7 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
+    QHBoxLayout,
     QMainWindow,
     QProgressBar,
     QStackedWidget,
@@ -65,6 +66,14 @@ class メイン画面(QMainWindow):
             選択.setObjectName("navigation")
             選択.setCheckable(True)
             選択.setChecked(番号 == 0)
+            if 番号 in (2, 3):
+                選択.setAccessibleName(f"{名前}（BETA）")
+                バッジ = ラベル("BETA", "sidebarBeta")
+                バッジ.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+                バッジ配置 = QHBoxLayout(選択)
+                バッジ配置.setContentsMargins(0, 0, 12, 0)
+                バッジ配置.addStretch()
+                バッジ配置.addWidget(バッジ, alignment=Qt.AlignmentFlag.AlignVCenter)
             自身.ナビボタン.addButton(選択, 番号)
             ナビ.addWidget(選択)
         ナビ.addStretch()
