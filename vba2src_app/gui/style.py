@@ -63,7 +63,8 @@ def 外観を適用(設定):
                        min-height: 23px; max-height: 23px; padding: 3px 8px;
                        font-size: 8pt; font-weight: 700; }}
         QLabel#sidebarBeta {{ background: {強調}; color: white;
-                              border-radius: 6px; padding: 1px 5px; font-size: 7pt; font-weight: 700; }}
+                              min-height: 14px; max-height: 14px; border-radius: 7px;
+                              padding: 0 6px; font-size: 7pt; font-weight: 700; }}
         QLabel#gitFetchTime {{ color: {補助}; font-size: 8pt; }}
         QPushButton#gitCompact, QToolButton#gitCompact {{ padding: 2px 6px; min-height: 16px; font-size: 8pt; }}
         QToolButton#gitCompact {{ padding-right: 15px; }}

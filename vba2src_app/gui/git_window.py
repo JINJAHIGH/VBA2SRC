@@ -158,9 +158,9 @@ class Git画面:
         自身.時刻タイマー = QTimer(自身.画面, interval=1000)
         自身.時刻タイマー.timeout.connect(自身.同期時刻を表示)
         自身.時刻タイマー.start()
+        自身.更新 = ボタン("更新", 自身.更新する)
+        自身.更新.setToolTip("リポジトリの状態を再読み込み")
         自身.管理, 管理メニュー = メニューボタン("操作")
-        管理メニュー.addAction("リポジトリの状態を再読み込み", 自身.更新する)
-        管理メニュー.addSeparator()
         区切り = QFrame()
         区切り.setObjectName("gitDivider")
         区切り.setFixedSize(1, 24)
@@ -171,8 +171,8 @@ class Git画面:
         自身.同期状態 = ラベル("リポジトリを開いてください。", "muted")
         自身.同期状態.setWordWrap(True)
         自身.同期状態.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        下段 = 横並び(上部, 自身.同期状態, 自身.管理, 同期欄)
-        for 部品 in (自身.同期状態, 自身.管理, 同期欄):
+        下段 = 横並び(上部, 自身.同期状態, 自身.管理, 同期欄, 自身.更新)
+        for 部品 in (自身.同期状態, 自身.管理, 同期欄, 自身.更新):
             下段.setAlignment(部品, Qt.AlignmentFlag.AlignTop)
         下段.setStretch(0, 1)
         配置.addWidget(ツールバー)
@@ -729,6 +729,7 @@ class Git画面:
 
     def 操作を更新(自身):
         状態 = 自身.状態
+        自身.更新.setEnabled(状態 is not None)
         操作可能 = bool(状態 and 状態.HEAD and not 状態.継続操作 and not 状態.マージ中 and not 状態.競合)
         自身.ブランチ欄.setEnabled(bool(状態 and not 状態.継続操作 and not 状態.マージ中 and not 状態.競合))
         自身.新規.setEnabled(操作可能)
@@ -816,8 +817,6 @@ class Git画面:
 
     def 同期を描画(自身):
         _, 名前, 有効 = 同期表示(自身.状態)
-        if 自身.状態 and not 同期先(自身.状態):
-            名前, 有効 = "ローカルを再読み込み", True
         自身.同期ボタン.setText(自身.同期中 or 名前)
         自身.同期ボタン.setEnabled(有効 and not 自身.同期中)
         if 自身.同期中:
@@ -848,9 +847,6 @@ class Git画面:
 
     def 同期する(自身):
         状態 = 自身.状態
-        if 状態 and not 同期先(状態):
-            自身.更新する()
-            return
         名前, 表示, 有効 = 同期表示(状態)
         if not 有効:
             return
