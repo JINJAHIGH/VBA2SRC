@@ -16,7 +16,7 @@ class Gitエラー(RuntimeError):
 
 
 def Gitを実行(実行ファイル, フォルダ, *引数, 入力=None, ネットワーク=False, 許容=(0,), 親探索=True, 作成者=False,
-           リテラルパス=False):
+           リテラルパス=False, エディターなし=False, 一時インデックス=None):
     環境 = os.environ.copy()
     for 名前 in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_PREFIX",
                "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_QUARANTINE_PATH",
@@ -24,7 +24,11 @@ def Gitを実行(実行ファイル, フォルダ, *引数, 入力=None, ネッ�
         環境.pop(名前, None)
     if not 親探索:
         環境["GIT_CEILING_DIRECTORIES"] = str(フォルダ.parent)
+    if 一時インデックス is not None:
+        環境["GIT_INDEX_FILE"] = str(一時インデックス)
     環境["GIT_TERMINAL_PROMPT"] = "0"
+    if エディターなし:
+        環境["GIT_EDITOR"] = ":"
     if 作成者:
         try:
             環境.update(Git作成者の環境())
@@ -93,6 +97,7 @@ class コミット情報:
     作成者: str
     日時: str
     件名: str
+    対象パス: str = ""
 
 
 @dataclass(frozen=True)
@@ -143,6 +148,7 @@ class Git状態:
     参照一覧: tuple[ブランチ参照, ...]
     マージ中: tuple[str, ...]
     退避一覧: tuple[退避情報, ...]
+    継続操作: str = ""
 
 
 def 版(パス, モード, オブジェクト=""):
@@ -205,15 +211,29 @@ class Gitリポジトリ:
         ) if not 別名)
         ブランチ一覧 = tuple(枝.参照.removeprefix("refs/heads/") for 枝 in 参照一覧 if 枝.参照.startswith("refs/heads/"))
         リモート一覧 = 自身.実行("remote")
+        マージ中, 継続操作 = 自身.進行中の操作を読む()
         return Git状態(*状態, ブランチ一覧, tuple(リモート一覧.decode().splitlines()), 参照一覧,
-                     自身.マージ先を読む(), 自身.退避一覧を読む())
+                     マージ中, 自身.退避一覧を読む(), 継続操作)
 
-    def マージ先を読む(自身):
-        パス = Path(自身.実行("rev-parse", "--path-format=absolute", "--git-path", "MERGE_HEAD").decode().rstrip("\r\n"))
+    def 進行中の操作を読む(自身):
+        名前 = ("MERGE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD")
+        データ = 自身.実行("rev-parse", "--path-format=absolute", *(項目 for 値 in 名前 for 項目 in ("--git-path", 値)))
+        マージ, リベース, 適用, 取込, 取消 = map(Path, データ.decode().splitlines())
         try:
-            return tuple(パス.read_text(encoding="ascii").split())
+            マージ先 = tuple(マージ.read_text(encoding="ascii").split())
         except FileNotFoundError:
-            return ()
+            マージ先 = ()
+        if リベース.is_dir() or (適用 / "rebasing").is_file():
+            操作 = "rebase"
+        elif 適用.is_dir():
+            操作 = "am"
+        elif 取込.is_file():
+            操作 = "cherry-pick"
+        elif 取消.is_file():
+            操作 = "revert"
+        else:
+            操作 = ""
+        return マージ先, 操作
 
     def 退避一覧を読む(自身):
         データ = 自身.実行("stash", "list", "-z", "--format=%gd%x00%H%x00%ci%x00%gs")
@@ -262,7 +282,7 @@ class Gitリポジトリ:
         自身.作業位置を確認(現在, 表示状態)
         if 現在.ステージ済み != 表示状態.ステージ済み:
             raise Gitエラー("別の操作でステージが変わりました。変更一覧を確認してください。")
-        if 現在.競合 or (not 現在.マージ中 and not 現在.ステージ済み):
+        if 現在.継続操作 or 現在.競合 or (not 現在.マージ中 and not 現在.ステージ済み):
             raise Gitエラー("競合を解消し、コミットするファイルをステージしてください。")
         if not メッセージ and 現在.マージ中:
             自身.実行("commit", "--no-edit", 作成者=True)
@@ -271,7 +291,9 @@ class Gitリポジトリ:
 
     @staticmethod
     def 作業位置を確認(現在, 表示状態):
-        if (現在.HEAD, 現在.ブランチ, 現在.マージ中) != (表示状態.HEAD, 表示状態.ブランチ, 表示状態.マージ中):
+        if (現在.HEAD, 現在.ブランチ, 現在.マージ中, 現在.継続操作) != (
+            表示状態.HEAD, 表示状態.ブランチ, 表示状態.マージ中, 表示状態.継続操作
+        ):
             raise Gitエラー("別の操作でブランチまたはマージの状態が変わりました。画面を更新してください。")
 
     def ブランチを比較(自身, 表示状態, 比較先):
@@ -285,7 +307,7 @@ class Gitリポジトリ:
     def マージ(自身, 表示状態, 比較先):
         現在 = 自身.状態()
         自身.作業位置を確認(現在, 表示状態)
-        if not 現在.ブランチ or not 現在.HEAD or 現在.マージ中 or 現在.競合:
+        if not 現在.ブランチ or not 現在.HEAD or 現在.マージ中 or 現在.継続操作 or 現在.競合:
             raise Gitエラー("現在のブランチでマージを開始できません。")
         if 比較先 not in 現在.参照一覧:
             raise Gitエラー("比較先が更新されました。比較し直してください。")
@@ -305,7 +327,7 @@ class Gitリポジトリ:
     def 競合の版を採用(自身, 表示状態, 競合, 相手を採用):
         現在 = 自身.状態()
         自身.作業位置を確認(現在, 表示状態)
-        if not 現在.マージ中 or 競合 not in 現在.競合:
+        if not (現在.マージ中 or 現在.継続操作) or 競合 not in 現在.競合:
             raise Gitエラー("競合の状態が変わりました。画面を更新してください。")
         版 = 競合.相手 if 相手を採用 else 競合.現在
         if 版 is None:
@@ -317,7 +339,7 @@ class Gitリポジトリ:
     def 変更を退避(自身, 表示状態, 件名, 未追跡を含む):
         現在 = 自身.状態()
         自身.作業位置を確認(現在, 表示状態)
-        if not 現在.HEAD or 現在.マージ中 or 現在.競合:
+        if not 現在.HEAD or 現在.マージ中 or 現在.継続操作 or 現在.競合:
             raise Gitエラー("初回コミットまたは進行中の競合解消を完了してください。")
         if not 現在.ステージ済み and not any(未追跡を含む or 変更.種別 != "?" for 変更 in 現在.未ステージ):
             raise Gitエラー("退避する変更がありません。未追跡ファイルを退避する場合は設定を確認してください。")
@@ -327,7 +349,7 @@ class Gitリポジトリ:
     def 退避を復元(自身, 表示状態, 退避, ステージも復元):
         現在 = 自身.状態()
         自身.作業位置を確認(現在, 表示状態)
-        if (not 現在.HEAD or 現在.マージ中 or 現在.競合 or 現在.ステージ済み
+        if (not 現在.HEAD or 現在.マージ中 or 現在.継続操作 or 現在.競合 or 現在.ステージ済み
                 or any(変更.種別 != "?" for 変更 in 現在.未ステージ)):
             raise Gitエラー("復元の前に、進行中の操作を完了し、追跡済みファイルの変更をコミットするか退避してください。")
         if not any(項目.ID == 退避.ID for 項目 in 現在.退避一覧):
@@ -383,7 +405,7 @@ class Gitリポジトリ:
     def 同期先を確認(自身, 表示状態):
         現在 = 自身.状態()
         自身.作業位置を確認(現在, 表示状態)
-        if 現在.マージ中 or 現在.競合 or 現在.追跡先 != 表示状態.追跡先:
+        if 現在.マージ中 or 現在.継続操作 or 現在.競合 or 現在.追跡先 != 表示状態.追跡先:
             raise Gitエラー("別の操作でブランチまたは追跡先が変わりました。同期先を確認してください。")
 
     def ファイルを保存(自身, 版, 保存先, 上限):

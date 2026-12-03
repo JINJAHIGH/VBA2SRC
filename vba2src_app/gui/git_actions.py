@@ -1,0 +1,310 @@
+"""Git画面の履歴操作、ブランチ、タグ、行単位のステージ用のダイアログ。"""
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
+    QInputDialog,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QPlainTextEdit,
+    QVBoxLayout,
+)
+
+from .. import git_operations as Git
+from ..git_patch import 行をステージ, 行差分を取得
+from .widgets import ラベル
+
+
+def 入力ダイアログ(親, タイトル, 入力一覧):
+    画面 = QDialog(親)
+    画面.setWindowTitle(タイトル)
+    配置 = QFormLayout(画面)
+    欄一覧 = []
+    for 名前, 初期値, 複数行 in 入力一覧:
+        if 複数行:
+            欄 = QPlainTextEdit(初期値)
+            欄.setFixedHeight(96)
+        else:
+            欄 = QLineEdit(初期値)
+        配置.addRow(名前, 欄)
+        欄一覧.append(欄)
+    ボタン = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+    ボタン.accepted.connect(画面.accept)
+    ボタン.rejected.connect(画面.reject)
+    配置.addRow(ボタン)
+    画面.resize(500, 画面.sizeHint().height())
+    if 画面.exec():
+        return tuple(欄.toPlainText().strip() if isinstance(欄, QPlainTextEdit) else 欄.text().strip() for 欄 in 欄一覧)
+    return None
+
+
+class Git追加操作:
+    def __init__(自身, ページ, メニュー):
+        自身.ページ = ページ
+        自身.操作 = {}
+        for 項目名, 処理 in (
+            ("ファイル履歴…", 自身.ファイル履歴), ("2コミットを比較…", 自身.コミット比較),
+            ("行を選んでステージ…", 自身.行を選ぶ), ("選択した変更を破棄…", 自身.破棄),
+            ("", None), ("ローカルブランチ名を変更…", 自身.ブランチ名を変更),
+            ("ローカルブランチを削除…", 自身.ブランチを削除),
+            ("リモートブランチをチェックアウト…", 自身.リモートをチェックアウト),
+            ("リモートブランチを削除…", 自身.リモートブランチを削除),
+            ("タグを作成…", 自身.タグを作成), ("タグをPush…", 自身.タグを送信),
+            ("", None), ("Revert…", lambda: 自身.コミットを適用("revert")),
+            ("Cherry-pick…", lambda: 自身.コミットを適用("cherry-pick")),
+            ("Amend…", 自身.Amend), ("Rebase…", 自身.Rebase),
+            ("Squash…", 自身.Squash), ("Reset…", 自身.Reset),
+        ):
+            if 処理:
+                自身.操作[項目名] = メニュー.addAction(項目名, 処理)
+            else:
+                メニュー.addSeparator()
+
+    def 利用状態を反映(自身):
+        ページ = 自身.ページ
+        状態 = ページ.状態
+        開始可能 = bool(状態 and not (状態.継続操作 or 状態.マージ中 or 状態.競合))
+        履歴あり = bool(状態 and 状態.HEAD)
+        ブランチ上 = bool(開始可能 and 履歴あり and 状態.ブランチ)
+        変更 = ページ.選択した変更() if ページ.タブ.currentIndex() == 0 else []
+        リモートあり = 開始可能 and any(枝.参照.startswith("refs/remotes/") for 枝 in 状態.参照一覧)
+        for 名前, 有効 in {
+            "ファイル履歴…": 履歴あり, "2コミットを比較…": 履歴あり,
+            "行を選んでステージ…": 開始可能 and len(変更) == 1 and 変更[0][0] == "未ステージ",
+            "選択した変更を破棄…": 開始可能 and bool(変更),
+            "ローカルブランチ名を変更…": 開始可能 and 履歴あり,
+            "ローカルブランチを削除…": 開始可能 and 履歴あり,
+            "リモートブランチをチェックアウト…": リモートあり, "リモートブランチを削除…": リモートあり,
+            "タグを作成…": 履歴あり, "タグをPush…": bool(状態 and 状態.リモート一覧),
+            "Revert…": ブランチ上, "Cherry-pick…": ブランチ上, "Amend…": ブランチ上,
+            "Rebase…": ブランチ上, "Squash…": ブランチ上, "Reset…": ブランチ上,
+        }.items():
+            自身.操作[名前].setEnabled(有効)
+
+    def 操作する(自身, 名前, 処理, *, 変更へ=False):
+        自身.ページ.リポジトリを操作(f"{名前}を実行しています…", 処理, 変更タブへ=変更へ, 成功案内=f"{名前}が完了しました。")
+
+    def コミットの初期値(自身, 代替="HEAD"):
+        ページ = 自身.ページ
+        項目 = ページ.履歴一覧.currentItem() if ページ.タブ.currentIndex() == 1 else None
+        return 項目.data(Qt.ItemDataRole.UserRole).ID if 項目 else 代替
+
+    def 枝を選ぶ(自身, 名前, 枝一覧):
+        if not 枝一覧:
+            自身.ページ.通知する("選択できるブランチがありません。")
+            return None
+        表示 = {枝.表示名: 枝 for 枝 in 枝一覧}
+        値, OK = QInputDialog.getItem(自身.ページ.画面, 名前, "対象ブランチ", tuple(表示), editable=False)
+        return 表示[値] if OK else None
+
+    def ローカル枝を選ぶ(自身, 名前, *, 変更対象=False):
+        状態 = 自身.ページ.状態
+        return 自身.枝を選ぶ(名前, [枝 for 枝 in 状態.参照一覧 if 枝.参照.startswith("refs/heads/")
+                             and (not 変更対象 or 枝.参照 != f"refs/heads/{状態.ブランチ}")])
+
+    def ファイル履歴(自身):
+        ページ = 自身.ページ
+        初期値 = ""
+        if ページ.タブ.currentIndex() == 0:
+            選択 = ページ.選択した変更()
+            if len(選択) == 1:
+                初期値 = 選択[0][1].パス
+        elif ページ.タブ.currentIndex() == 1 and ページ.履歴ファイル.currentItem():
+            初期値 = ページ.履歴ファイル.currentItem().data(Qt.ItemDataRole.UserRole).パス
+        値 = 入力ダイアログ(ページ.画面, "ファイル履歴", (("ファイルの相対パス", 初期値, False), ("履歴の開始点", "HEAD", False)))
+        if 値:
+            パス, 開始 = 値
+            リポジトリ = ページ.リポジトリ
+            ページ.処理する("ファイル履歴を読んでいます…", lambda: Git.ファイル履歴(リポジトリ, 開始, パス),
+                         lambda 履歴: ページ.検索履歴を表示(履歴, f"{開始} · {パス}"))
+
+    def コミット比較(自身):
+        ページ = 自身.ページ
+        値 = 入力ダイアログ(ページ.画面, "2コミットを比較", (
+            ("比較元のコミット", "HEAD^", False), ("比較先のコミット", 自身.コミットの初期値(), False),
+        ))
+        if 値:
+            リポジトリ = ページ.リポジトリ
+            ページ.処理する("2コミットを比較しています…", lambda: Git.コミットを比較(リポジトリ, *値),
+                         lambda 比較: ページ.任意の比較を表示(*比較))
+
+    def 行を選ぶ(自身):
+        ページ = 自身.ページ
+        状態, リポジトリ = ページ.状態, ページ.リポジトリ
+        変更 = ページ.選択した変更()[0][1]
+
+        def 完了(差分):
+            画面 = QDialog(ページ.画面)
+            画面.setWindowTitle("行を選んでステージ")
+            配置 = QVBoxLayout(画面)
+            配置.addWidget(ラベル(差分.パス, "section"))
+            一覧 = QListWidget()
+            一覧.setAccessibleName("ステージする行")
+            for 番号, 記号, 行番号, 内容 in 差分.選択欄():
+                項目 = QListWidgetItem(f"{記号}  {行番号:>5}  {内容}")
+                項目.setData(Qt.ItemDataRole.UserRole, 番号)
+                項目.setCheckState(Qt.CheckState.Unchecked)
+                一覧.addItem(項目)
+            配置.addWidget(一覧)
+            ボタン = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+            実行 = ボタン.button(QDialogButtonBox.StandardButton.Ok)
+            実行.setText("選択した行をステージ")
+            実行.setEnabled(False)
+            ボタン.accepted.connect(画面.accept)
+            ボタン.rejected.connect(画面.reject)
+            配置.addWidget(ボタン)
+
+            def 選択行():
+                return [一覧.item(i).data(Qt.ItemDataRole.UserRole) for i in range(一覧.count())
+                        if 一覧.item(i).checkState() == Qt.CheckState.Checked]
+
+            一覧.itemChanged.connect(lambda _: 実行.setEnabled(bool(選択行())))
+            画面.resize(760, 450)
+            if 画面.exec():
+                選択 = 選択行()
+                自身.操作する("行単位のステージ", lambda r: 行をステージ(r, 状態, 変更, 差分, 選択), 変更へ=True)
+
+        ページ.処理する("ステージできる行を読み込んでいます…", lambda: 行差分を取得(リポジトリ, 状態, 変更), 完了)
+
+    def 破棄(自身):
+        ページ = 自身.ページ
+        選択, 状態 = ページ.選択した変更(), ページ.状態
+        種類 = ("作業ツリーの変更のみ", "ステージも含めてHEADに戻す")
+        if not any(分類 == "未ステージ" for 分類, _ in 選択):
+            種類 = 種類[1:]
+        値, OK = QInputDialog.getItem(ページ.画面, "変更の破棄", "破棄する範囲", 種類, editable=False)
+        if not OK:
+            return
+        ステージも = 値.startswith("ステージ")
+        パス = list(dict.fromkeys(パス for 分類, 変更 in 選択 if ステージも or 分類 == "未ステージ"
+                               for パス in 変更.操作パス))
+        対象 = "\n".join(パス[:12]) + (f"\nほか {len(パス) - 12} 件" if len(パス) > 12 else "")
+        if パス and ページ.確認する("変更を破棄", f"{値}\n\n{対象}\n\n未追跡の対象ファイルは削除されます。実行しますか？"):
+            自身.操作する("変更の破棄", lambda r: Git.変更を破棄(r, 状態, 選択, ステージも), 変更へ=True)
+
+    def ブランチ名を変更(自身):
+        ページ = 自身.ページ
+        枝 = 自身.ローカル枝を選ぶ("ブランチ名の変更")
+        if 枝:
+            名前, OK = QInputDialog.getText(ページ.画面, "ブランチ名の変更", "新しい名前", text=枝.参照.removeprefix("refs/heads/"))
+            状態 = ページ.状態
+            if OK and 名前.strip():
+                自身.操作する("ブランチ名の変更", lambda r: Git.ローカルブランチを変更(r, 状態, 枝, 名前.strip()))
+
+    def ブランチを削除(自身):
+        ページ = 自身.ページ
+        枝 = 自身.ローカル枝を選ぶ("ブランチの削除", 変更対象=True)
+        if not 枝:
+            return
+        選択 = ("マージ済みなら削除", "未マージでも強制削除")
+        値, OK = QInputDialog.getItem(ページ.画面, "ブランチの削除", "削除方法", 選択, editable=False)
+        状態 = ページ.状態
+        if OK and ページ.確認する("ローカルブランチを削除", f"{枝.表示名}\n{値}を実行しますか？"):
+            自身.操作する("ブランチの削除", lambda r: Git.ローカルブランチを変更(r, 状態, 枝, 強制=値 == 選択[1]))
+
+    def リモートをチェックアウト(自身):
+        ページ = 自身.ページ
+        状態 = ページ.状態
+        枝 = 自身.枝を選ぶ("リモートブランチをチェックアウト", [b for b in 状態.参照一覧 if b.参照.startswith("refs/remotes/")])
+        if 枝:
+            _, 既定 = Git.リモート参照の内訳(枝, 状態.リモート一覧)
+            名前, OK = QInputDialog.getText(ページ.画面, "リモートブランチをチェックアウト", "ローカルブランチ名", text=既定)
+            if OK and 名前.strip():
+                自身.操作する("リモートブランチのチェックアウト", lambda r: Git.リモートをチェックアウト(r, 状態, 枝, 名前.strip()))
+
+    def リモートブランチを削除(自身):
+        ページ = 自身.ページ
+        状態 = ページ.状態
+        枝 = 自身.枝を選ぶ("リモートブランチの削除", [b for b in 状態.参照一覧 if b.参照.startswith("refs/remotes/")])
+        if 枝 and ページ.確認する("リモートブランチを削除", f"共有リモートの {枝.表示名} を削除しますか？"):
+            自身.操作する("リモートブランチの削除", lambda r: Git.リモートブランチを削除(r, 状態, 枝))
+
+    def タグを作成(自身):
+        ページ = 自身.ページ
+        値 = 入力ダイアログ(ページ.画面, "タグを作成", (
+            ("タグ名", "", False), ("対象コミット", 自身.コミットの初期値(), False), ("注釈（任意）", "", True),
+        ))
+        if 値:
+            自身.操作する("タグ作成", lambda r: Git.タグを作成(r, *値))
+
+    def タグを送信(自身):
+        ページ = 自身.ページ
+        リポジトリ = ページ.リポジトリ
+
+        def 完了(一覧):
+            if not 一覧:
+                ページ.通知する("Pushできるタグがありません。")
+                return
+            名前 = {f"{タグ.名前}  ·  {タグ.ID[:8]}  {タグ.件名}": タグ for タグ in 一覧}
+            値, OK = QInputDialog.getItem(ページ.画面, "タグをPush", "タグ", tuple(名前), editable=False)
+            if not OK:
+                return
+            送信先, OK = QInputDialog.getItem(ページ.画面, "タグをPush", "送信先", ページ.状態.リモート一覧, editable=False)
+            if OK:
+                自身.操作する("タグのPush", lambda r: Git.タグを送信(r, 名前[値], 送信先))
+
+        ページ.処理する("タグを読み込んでいます…", lambda: Git.タグ一覧(リポジトリ), 完了)
+
+    def コミットを適用(自身, 操作):
+        ページ = 自身.ページ
+        状態, リポジトリ = ページ.状態, ページ.リポジトリ
+        名前 = Git.継続できる操作[操作]
+        指定, OK = QInputDialog.getText(ページ.画面, 名前, "対象コミット", text=自身.コミットの初期値())
+        if not OK or not 指定.strip():
+            return
+
+        def 読む():
+            ID = Git.コミットを解決(リポジトリ, 指定)
+            return ID, Git.親を読む(リポジトリ, ID)
+
+        def 完了(応答):
+            ID, 親 = 応答
+            親番号 = None
+            if len(親) > 1:
+                選択肢 = [f"親 {番号}　{値[:12]}" for 番号, 値 in enumerate(親, 1)]
+                選択, OK = QInputDialog.getItem(ページ.画面, 名前, "変更の基準にする親", 選択肢, editable=False)
+                if not OK:
+                    return
+                親番号 = 選択肢.index(選択) + 1
+            if ページ.確認する(名前, f"コミット {ID[:12]} を対象に、現在のブランチで {名前} を実行しますか？"):
+                自身.操作する(名前, lambda r: Git.選択コミットを適用(r, 状態, ID, 操作, 親番号), 変更へ=True)
+
+        ページ.処理する("コミットを確認しています…", 読む, 完了)
+
+    def Amend(自身):
+        ページ = 自身.ページ
+        状態 = ページ.状態
+        値 = 入力ダイアログ(ページ.画面, "Amend", (("新しいメッセージ（空欄は元のまま）", "", True),))
+        if 値 and ページ.確認する("直前のコミットを修正", f"{状態.HEAD[:12]} を書き換え、現在ステージ済みの変更も含めますか？"):
+            自身.操作する("Amend", lambda r: Git.直前のコミットを修正(r, 状態, 値[0]), 変更へ=True)
+
+    def Rebase(自身):
+        ページ = 自身.ページ
+        状態 = ページ.状態
+        枝 = 自身.枝を選ぶ("Rebase", [枝 for 枝 in 状態.参照一覧 if 枝.参照 != f"refs/heads/{状態.ブランチ}"])
+        if 枝 and ページ.確認する("Rebase", f"{状態.ブランチ} のコミットを {枝.表示名} の上に積み直しますか？"):
+            自身.操作する("Rebase", lambda r: Git.リベース(r, 状態, 枝), 変更へ=True)
+
+    def Squash(自身):
+        ページ = 自身.ページ
+        状態 = ページ.状態
+        開始 = 自身.コミットの初期値("HEAD^")
+        値 = 入力ダイアログ(ページ.画面, "Squash", (
+            ("まとめる最初のコミット", "HEAD^" if 開始 == 状態.HEAD else 開始, False), ("新しいコミットメッセージ", "", True),
+        ))
+        if 値 and ページ.確認する("Squash", f"{値[0]} から現在のHEADまでのコミットをまとめますか？"):
+            自身.操作する("Squash", lambda r: Git.コミットをまとめる(r, 状態, *値), 変更へ=True)
+
+    def Reset(自身):
+        ページ = 自身.ページ
+        状態 = ページ.状態
+        対象, OK = QInputDialog.getText(ページ.画面, "Reset", "戻す先のコミット", text=自身.コミットの初期値())
+        if not OK or not 対象.strip():
+            return
+        選択肢 = ("Soft（HEADのみ）", "Mixed（HEADとステージ）", "Hard（HEAD、ステージ、作業ファイル）")
+        値, OK = QInputDialog.getItem(ページ.画面, "Reset", "変更する範囲", 選択肢, editable=False)
+        if OK and ページ.確認する("Reset", f"{対象} に {値} で戻しますか？\nHardでは対象と衝突する未追跡ファイルも失われます。"):
+            自身.操作する("Reset", lambda r: Git.リセット(r, 状態, 対象, 値.partition("（")[0].lower()), 変更へ=True)
