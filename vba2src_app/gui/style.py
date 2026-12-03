@@ -76,6 +76,10 @@ def 外観を適用(設定):
                                border-radius: 8px; font-weight: 650; }}
         QLabel#section {{ font-weight: 650; }}
         QLabel#muted {{ color: {補助}; }}
+        QLabel#hint {{ color: {補助}; font-size: 8pt; }}
+        QToolButton#helpIcon {{ padding: 0; background: {面}; color: {補助};
+                                border: 1px solid {枠}; border-radius: 10px; font-weight: 700; }}
+        QToolButton#helpIcon:hover, QToolButton#helpIcon:focus {{ background: {選択}; color: {強調}; }}
         QFrame#card, QFrame#drop {{ background: {面}; border: 1px solid {枠}; border-radius: 13px; }}
         QFrame#gitToolbar {{ background: {サイド}; border: 1px solid {枠}; border-radius: 9px; }}
         QToolButton#gitMenuButton {{ background: {面}; border: 1px solid {枠}; border-radius: 8px;

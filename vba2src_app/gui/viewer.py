@@ -9,6 +9,7 @@ from PySide6.QtGui import QColor, QTextCursor
 from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
+    QHeaderView,
     QListWidget,
     QPlainTextEdit,
     QSplitter,
@@ -245,6 +246,11 @@ class 結果ビュー(QWidget):
         自身.画面一覧 = {}
         for 名前, 列, 詳細名, 書体設定 in 一覧設定:
             画面 = 一覧画面(列, 詳細名, 書体設定)
+            if 名前 in {"参照設定", "条件付きコンパイル", "名前定義"}:
+                画面.一覧.setWordWrap(False)
+                見出し = 画面.一覧.horizontalHeader()
+                見出し.setResizeContentsPrecision(-1)
+                見出し.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
             自身.ページ.addWidget(画面)
             自身.ナビ.addItem("抽出内容" if 名前 == "保存ファイル" else 名前)
             自身.画面一覧[名前] = 画面

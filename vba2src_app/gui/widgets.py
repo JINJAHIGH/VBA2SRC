@@ -12,11 +12,13 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
     QTableWidget,
     QTableWidgetItem,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -99,8 +101,8 @@ def スクロール欄(部品):
     return 欄
 
 
-def パス欄(配置, 名前, 初期値="", *, ファイル=False, 選択形式=全形式, 見出し=True):
-    入力 = QLineEdit(初期値)
+def パス欄(配置, 名前, 初期値="", *, ファイル=False, 選択形式=全形式, 見出し=True, フォルダドロップ=False):
+    入力 = フォルダ入力(初期値) if フォルダドロップ else QLineEdit(初期値)
     入力.setAccessibleName(名前)
     入力.setClearButtonEnabled(True)
     if 見出し:
@@ -119,11 +121,13 @@ def パス欄(配置, 名前, 初期値="", *, ファイル=False, 選択形式=
     return 入力
 
 
-def 読み込み欄(タブ, 名前, 読み込む, *, 初期値="", 案内=""):
+def 読み込み欄(タブ, 名前, 読み込む, *, 初期値="", 案内="", 概要="", フォルダドロップ=False):
     画面, 配置 = パネル()
     カード, 内容 = パネル(余白=18, 種類="card")
     配置.addWidget(カード)
-    入力 = パス欄(内容, 名前, 初期値)
+    if 概要:
+        内容.addWidget(ラベル(概要, "muted"))
+    入力 = パス欄(内容, 名前, 初期値, フォルダドロップ=フォルダドロップ)
     if 案内:
         内容.addWidget(ラベル(案内, "muted"))
     def 操作():
@@ -134,6 +138,17 @@ def 読み込み欄(タブ, 名前, 読み込む, *, 初期値="", 案内=""):
     配置.addStretch()
     タブ.addTab(画面, "読み込み")
     return 入力
+
+
+def ヘルプボタン(項目, 説明):
+    部品 = QToolButton()
+    部品.setText("?")
+    部品.setObjectName("helpIcon")
+    部品.setFixedSize(20, 20)
+    部品.setAccessibleName(f"{項目}のヘルプ")
+    部品.setToolTip(説明)
+    部品.clicked.connect(lambda: QMessageBox.information(部品, 項目, 説明))
+    return 部品
 
 
 def パスを開く(パス):
@@ -185,6 +200,43 @@ def 読み取り欄(設定=None):
 def ローカルパス(イベント):
     """ファイルマネージャーから渡されたローカルファイルだけを受け取る。"""
     return [URL.toLocalFile() for URL in イベント.mimeData().urls() if URL.isLocalFile()]
+
+
+class フォルダ入力(QLineEdit):
+    @staticmethod
+    def ドロップ先(イベント):
+        URL一覧 = イベント.mimeData().urls()
+        if len(URL一覧) == 1 and URL一覧[0].isLocalFile():
+            パス = URL一覧[0].toLocalFile()
+            if Path(パス).is_dir():
+                return パス
+        return None
+
+    def dragEnterEvent(自身, イベント):
+        if not イベント.mimeData().hasUrls():
+            super().dragEnterEvent(イベント)
+        elif 自身.ドロップ先(イベント):
+            イベント.setDropAction(Qt.DropAction.CopyAction)
+            イベント.accept()
+        else:
+            イベント.ignore()
+
+    def dragMoveEvent(自身, イベント):
+        if イベント.mimeData().hasUrls():
+            イベント.setDropAction(Qt.DropAction.CopyAction)
+            イベント.accept()
+        else:
+            super().dragMoveEvent(イベント)
+
+    def dropEvent(自身, イベント):
+        if not イベント.mimeData().hasUrls():
+            super().dropEvent(イベント)
+        elif パス := 自身.ドロップ先(イベント):
+            自身.setText(パス)
+            イベント.setDropAction(Qt.DropAction.CopyAction)
+            イベント.accept()
+        else:
+            イベント.ignore()
 
 
 class ドロップ枠(QFrame):

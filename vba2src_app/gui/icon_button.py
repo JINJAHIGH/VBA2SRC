@@ -182,20 +182,26 @@ class 丸アイコンボタン(QPushButton):
         配色 = 自身.palette()
         背景 = QColor("#ffffff") if 自身.白背景 else 配色.color(QPalette.ColorRole.AlternateBase)
         色 = QColor("#202128") if 自身.白背景 else 配色.color(QPalette.ColorRole.ButtonText)
-        if 自身.isEnabled() and (自身.underMouse() or 自身.hasFocus() or 自身.isDown()):
+        if 自身.isEnabled():
             if 自身.白背景:
-                色 = QColor("#0065ce")
-            else:
+                if 自身.isDown():
+                    背景 = QColor("#d5d7dc")
+                elif 自身.underMouse():
+                    背景 = QColor("#e7e8ec")
+                elif 自身.hasFocus():
+                    色 = QColor("#0065ce")
+            elif 自身.underMouse() or 自身.hasFocus() or 自身.isDown():
                 背景 = 配色.color(QPalette.ColorRole.Highlight)
-        if 自身.isDown() and not 自身.白背景:
-            背景 = 背景.darker(110)
+                if 自身.isDown():
+                    背景 = 背景.darker(110)
         筆 = QPainter(自身)
         筆.setRenderHint(QPainter.RenderHint.Antialiasing)
         筆.setPen(Qt.PenStyle.NoPen)
         筆.setBrush(背景)
-        筆.drawEllipse(QRectF(自身.rect()))
-        余白 = (自身.width() - 自身.アイコンサイズ) / 2
-        筆.translate(余白, 余白)
+        幅, 高さ = 自身.width(), 自身.height()
+        直径 = min(幅, 高さ) - (1 if 自身.白背景 else 0)
+        筆.drawEllipse(QRectF((幅 - 直径) / 2, (高さ - 直径) / 2, 直径, 直径))
+        筆.translate((幅 - 自身.アイコンサイズ) / 2, (高さ - 自身.アイコンサイズ) / 2)
         倍率 = 自身.アイコンサイズ / 16
         筆.scale(倍率, 倍率)
         筆.fillPath(自身.パス, 色)
