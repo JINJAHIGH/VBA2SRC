@@ -164,9 +164,10 @@ def 描画パス(名前):
 
 
 class 丸アイコンボタン(QPushButton):
-    def __init__(自身, アイコン, 名前, 処理, *, 白背景=False):
+    def __init__(自身, アイコン, 名前, 処理, *, 白背景=False, アイコンサイズ=16):
         super().__init__()
         自身.白背景 = 白背景
+        自身.アイコンサイズ = アイコンサイズ
         自身.表示を設定(アイコン, 名前)
         自身.setFixedSize(32, 32)
         自身.clicked.connect(処理)
@@ -193,5 +194,8 @@ class 丸アイコンボタン(QPushButton):
         筆.setPen(Qt.PenStyle.NoPen)
         筆.setBrush(背景)
         筆.drawEllipse(QRectF(0, 0, 32, 32))
-        筆.translate(8, 8)
+        余白 = (自身.width() - 自身.アイコンサイズ) / 2
+        筆.translate(余白, 余白)
+        倍率 = 自身.アイコンサイズ / 16
+        筆.scale(倍率, 倍率)
         筆.fillPath(自身.パス, 色)

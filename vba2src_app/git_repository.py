@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from itertools import batched
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Lock
 
 from .git_identity import Git作成者の環境
 
@@ -16,8 +17,17 @@ class Gitエラー(RuntimeError):
     pass
 
 
+class Git所有者エラー(Gitエラー):
+    def __init__(自身, 診断, リポジトリ):
+        super().__init__(診断)
+        自身.リポジトリ = Path(リポジトリ)
+
+
+所有者設定のロック = Lock()
+
+
 def Gitを実行(実行ファイル, フォルダ, *引数, 入力=None, ネットワーク=False, 許容=(0,), 親探索=True, 作成者=False,
-           リテラルパス=False, エディターなし=False, 一時インデックス=None):
+           リテラルパス=False, エディターなし=False, 一時インデックス=None, 英語診断=False):
     環境 = os.environ.copy()
     for 名前 in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_PREFIX",
                "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_QUARANTINE_PATH",
@@ -28,6 +38,8 @@ def Gitを実行(実行ファイル, フォルダ, *引数, 入力=None, ネッ�
     if 一時インデックス is not None:
         環境["GIT_INDEX_FILE"] = str(一時インデックス)
     環境["GIT_TERMINAL_PROMPT"] = "0"
+    if 英語診断:
+        環境["LC_ALL"] = 環境["LANGUAGE"] = "C"
     if エディターなし:
         環境["GIT_EDITOR"] = ":"
     if 作成者:
@@ -53,6 +65,8 @@ def Gitを実行(実行ファイル, フォルダ, *引数, 入力=None, ネッ�
         診断 = (結果.stderr or 結果.stdout).decode("utf-8", errors="replace").strip()
         # 認証情報を含むURLをGitのエラーから画面に出さない。
         診断 = re.sub(r"(?i)([a-z][a-z0-9+.-]*://)[^/\s]+@", r"\1", 診断)
+        if 一致 := re.fullmatch(r"fatal: detected dubious ownership in repository at '(.*)'", 診断.partition("\n")[0].rstrip()):
+            raise Git所有者エラー(診断, 一致[1])
         raise Gitエラー(診断 or f"Gitが終了コード {結果.returncode} を返しました。")
     return 結果.stdout
 
@@ -65,6 +79,32 @@ def Gitの場所():
         if フォルダ.is_absolute() and (実行ファイル := shutil.which(str(フォルダ / 名前))):
             return 実行ファイル
     raise Gitエラー("Gitが見つかりません。Git for Windowsをインストールし、PATHを設定してください。")
+
+
+def 作業場所を読む(実行ファイル, フォルダ, *, 親探索=True):
+    データ = Gitを実行(実行ファイル, フォルダ, "rev-parse", "--show-toplevel", 親探索=親探索, 英語診断=True)
+    return Path(os.fsdecode(データ.rstrip(b"\r\n")))
+
+
+def 所有者エラーを解消(実行ファイル, 選択先, *, 親探索=True):
+    with 所有者設定のロック:
+        try:
+            return 作業場所を読む(実行ファイル, 選択先, 親探索=親探索), False
+        except Git所有者エラー as エラー:
+            # リモートやフックが出した案内は使わず、ローカルの作業ツリーだけを対象にする。
+            if not エラー.リポジトリ.is_absolute():
+                raise
+            ルート = エラー.リポジトリ.resolve()
+            選択先 = 選択先.resolve()
+            対象候補 = (選択先, *選択先.parents) if 親探索 else (選択先,)
+            作業ツリー = next((候補 for 候補 in 対象候補 if (候補 / ".git").exists()), None)
+            if ルート != 作業ツリー or ルート.name == "*":
+                raise
+            try:
+                Gitを実行(実行ファイル, ルート, "config", "--global", "--add", "safe.directory", ルート.as_posix())
+            except Gitエラー as 登録エラー:
+                raise Gitエラー(f"safe.directory に作業場所を登録できませんでした。\n{登録エラー}") from 登録エラー
+        return 作業場所を読む(実行ファイル, 選択先, 親探索=親探索), True
 
 
 @dataclass(frozen=True)
@@ -193,8 +233,11 @@ def 作業状態を読む(データ):
 class Gitリポジトリ:
     def __init__(自身, フォルダ):
         自身.実行ファイル = Gitの場所()
-        ルート = Gitを実行(自身.実行ファイル, Path(フォルダ), "rev-parse", "--show-toplevel")
-        自身.パス = Path(ルート.decode("utf-8").rstrip("\r\n"))
+        フォルダ = Path(フォルダ)
+        try:
+            自身.パス = 作業場所を読む(自身.実行ファイル, フォルダ)
+        except Git所有者エラー:
+            自身.パス, _ = 所有者エラーを解消(自身.実行ファイル, フォルダ)
 
     @classmethod
     def クローン(cls, 接続先, 保存先):
@@ -202,7 +245,13 @@ class Gitリポジトリ:
         return cls(保存先)
 
     def 実行(自身, *引数, **設定):
-        return Gitを実行(自身.実行ファイル, 自身.パス, *引数, 親探索=False, **設定)
+        try:
+            return Gitを実行(自身.実行ファイル, 自身.パス, *引数, 親探索=False, **設定)
+        except Git所有者エラー:
+            _, 登録した = 所有者エラーを解消(自身.実行ファイル, 自身.パス, 親探索=False)
+            if not 登録した:
+                raise
+            return Gitを実行(自身.実行ファイル, 自身.パス, *引数, 親探索=False, **設定)
 
     def 状態(自身):
         状態 = 作業状態を読む(自身.実行("--no-optional-locks", "status", "--porcelain=v2", "--branch",

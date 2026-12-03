@@ -3,7 +3,7 @@
 from functools import cache
 
 from PySide6.QtCore import QEvent, QObject, QRectF, QSignalBlocker, QSize, Qt
-from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QCheckBox, QHeaderView, QStyledItemDelegate, QStyleOptionViewItem, QTreeWidget
 
 
@@ -134,6 +134,34 @@ def 取得時刻の表示(経過秒):
     if 分 < 1440:
         return f"{分 // 60}時間前"
     return f"{分 // 1440}日前"
+
+
+@cache
+def 絞り込みアイコン(ダーク):
+    アイコン = QIcon()
+    形 = QPainterPath()
+    形.moveTo(1, 2)
+    形.lineTo(11, 2)
+    形.lineTo(7, 6.5)
+    形.lineTo(7, 9.5)
+    形.lineTo(5, 10.5)
+    形.lineTo(5, 6.5)
+    形.closeSubpath()
+    色一覧 = ("#f1f1f5", "#14171d") if ダーク else ("#202128", "#ffffff")
+    for 状態, 色 in zip((QIcon.State.Off, QIcon.State.On), 色一覧, strict=True):
+        画像 = QPixmap(24, 24)
+        画像.setDevicePixelRatio(2)
+        画像.fill(Qt.GlobalColor.transparent)
+        筆 = QPainter(画像)
+        筆.setRenderHint(QPainter.RenderHint.Antialiasing)
+        ペン = QPen(QColor(色))
+        ペン.setWidthF(1.2)
+        ペン.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        筆.setPen(ペン)
+        筆.drawPath(形)
+        筆.end()
+        アイコン.addPixmap(画像, QIcon.Mode.Normal, 状態)
+    return アイコン
 
 
 @cache

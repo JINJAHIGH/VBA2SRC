@@ -13,6 +13,7 @@ from PySide6.QtCore import (
     QPropertyAnimation,
     QSettings,
     QSignalBlocker,
+    QSize,
     QStandardPaths,
     Qt,
     QTimer,
@@ -59,6 +60,7 @@ from .git_controls import (
     同期先,
     同期表示,
     変更ファイル一覧,
+    絞り込みアイコン,
 )
 from .widgets import 比較HTML保存先を選ぶ, パスを開く, パネル, ボタン, ラベル, 全形式, 対応形式, 横並び
 
@@ -245,6 +247,8 @@ class Git画面:
         自身.全解除 = ボタン("全て解除", lambda: 自身.一括で選ぶ(False))
         自身.絞り込み = ボタン("絞り込み", 自身.絞り込みを切り替える)
         自身.絞り込み.setCheckable(True)
+        自身.絞り込み.setIconSize(QSize(12, 12))
+        自身.絞り込み.setIcon(絞り込みアイコン(自身.アプリ.設定.外観 == "dark"))
         for ボタン部品 in (自身.全選択, 自身.全解除, 自身.絞り込み):
             ボタン部品.setObjectName("gitCompact")
         横並び(配置, 自身.全選択, 自身.全解除, 自身.絞り込み, None)

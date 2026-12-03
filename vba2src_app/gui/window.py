@@ -379,5 +379,8 @@ class メイン画面(QMainWindow):
         if 自身.一括[0] is not None and 自身.一括[0].差分 is not None:
             自身.一括[0].差分.配色を反映(設定.外観 == "dark")
         if 自身.Git is not None:
+            from .git_controls import 絞り込みアイコン
+
             自身.Git.差分.配色を反映(設定.外観 == "dark")
+            自身.Git.絞り込み.setIcon(絞り込みアイコン(設定.外観 == "dark"))
         自身.状態を表示("設定を保存しました。")
