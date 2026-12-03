@@ -68,7 +68,7 @@ class メイン画面(QMainWindow):
             選択.setChecked(番号 == 0)
             if 番号 in (2, 3):
                 選択.setAccessibleName(f"{名前}（BETA）")
-                バッジ = ラベル("BETA", "sidebarBeta")
+                バッジ = ラベル("BETA", "beta")
                 バッジ.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
                 バッジ配置 = QHBoxLayout(選択)
                 バッジ配置.setContentsMargins(0, 0, 12, 0)

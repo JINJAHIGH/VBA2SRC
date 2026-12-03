@@ -1,6 +1,7 @@
 """変更、履歴、ブランチの比較・マージ、作業の退避を操作する。"""
 
 import os
+from dataclasses import dataclass
 from pathlib import Path
 
 from PySide6.QtCore import QProcess, QSettings, QSignalBlocker, QStandardPaths, Qt
@@ -9,6 +10,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QFileDialog,
+    QHeaderView,
     QInputDialog,
     QLineEdit,
     QListWidget,
@@ -28,12 +30,28 @@ from .. import git_operations as Git
 from ..formats import 対応拡張子
 from ..git_preview import 変更の差分, 変更の表示名, 状態名, 表示用の行
 from ..git_report import Git比較をHTML保存, Git比較範囲
-from ..git_repository import Gitエラー, Gitリポジトリ, Git変更
+from ..git_repository import Gitエラー, Gitリポジトリ, Git変更, 競合情報
 from .diff_view import 差分ビュー
 from .git_actions import Git追加操作
 from .widgets import 比較HTML保存先を選ぶ, パスを開く, パネル, ボタン, ラベル, 横並び
 
 データ役割 = Qt.ItemDataRole.UserRole
+
+
+@dataclass(frozen=True)
+class 変更行:
+    パス: str
+    未ステージ: Git変更 | None
+    ステージ済み: Git変更 | None
+    競合: 競合情報 | None
+
+    @property
+    def チェック状態(自身):
+        if not 自身.ステージ済み:
+            return Qt.CheckState.Unchecked
+        if 自身.未ステージ:
+            return Qt.CheckState.PartiallyChecked
+        return Qt.CheckState.Checked
 
 
 def 一覧入力(名前, 幅):
@@ -72,20 +90,20 @@ class Git画面:
         自身.リポジトリ欄 = 一覧入力("リポジトリ", 7)
         自身.リポジトリ欄.activated.connect(自身.最近を開く)
         自身.最近を表示()
-        開く, リポジトリメニュー = メニューボタン("開く")
+        追加, リポジトリメニュー = メニューボタン("追加")
         リポジトリメニュー.addAction("ローカルリポジトリを開く…", 自身.リポジトリを選ぶ)
         リポジトリメニュー.addAction("リポジトリをクローン…", 自身.クローン)
         自身.ブランチ欄 = 一覧入力("現在のブランチ", 5)
         自身.ブランチ欄.activated.connect(自身.切り替える)
         自身.新規 = ボタン("新規", 自身.ブランチを作る)
         自身.新規.setToolTip("ブランチを作成して切り替える")
-        自身.同期ボタン, 同期メニュー = メニューボタン("同期")
+        自身.同期ボタン, 同期メニュー = メニューボタン("リモートと同期")
         自身.同期操作 = {名前: 同期メニュー.addAction(名前) for 名前 in ("Fetch", "Pull", "Push")}
         for 名前, 操作 in 自身.同期操作.items():
             操作.triggered.connect(lambda _, 名前=名前: 自身.同期する(名前))
         自身.更新 = ボタン("更新", 自身.更新する)
         自身.管理, 管理メニュー = メニューボタン("操作")
-        上段 = 横並び(上部, 自身.リポジトリ欄, 開く, 自身.ブランチ欄, 自身.新規)
+        上段 = 横並び(上部, 自身.リポジトリ欄, 追加, 自身.ブランチ欄, 自身.新規)
         上段.setStretch(0, 3)
         上段.setStretch(2, 2)
         自身.同期状態 = ラベル("リポジトリを開いてください。", "muted")
@@ -107,11 +125,16 @@ class Git画面:
         自身.退避タブを作成()
 
         右側, 右配置 = パネル(余白=0)
+        自身.作業差分欄 = 一覧入力("表示する差分", 13)
+        自身.作業差分欄.addItem("コミット対象の差分", "ステージ済み")
+        自身.作業差分欄.addItem("未選択の差分", "未ステージ")
+        自身.作業差分欄.activated.connect(自身.作業差分を切り替える)
+        自身.作業差分欄.hide()
         自身.HTML範囲 = None
         自身.HTMLボタン = ボタン("HTML出力", 自身.HTMLを出力, 強調=True)
         自身.HTMLボタン.setToolTip("表示中の比較範囲をHTMLレポートに保存する")
         自身.HTMLボタン.setEnabled(False)
-        横並び(右配置, None, 自身.HTMLボタン)
+        横並び(右配置, 自身.作業差分欄, None, 自身.HTMLボタン)
         自身.表示名 = ラベル("", "section")
         自身.表示名.setWordWrap(True)
         自身.表示名.hide()
@@ -147,10 +170,17 @@ class Git画面:
         欄, 配置 = パネル(余白=6)
         自身.変更一覧 = QTreeWidget()
         自身.変更一覧.setAccessibleName("変更ファイル")
+        自身.変更一覧.setToolTip("チェックを入れたファイルをコミットに含めます。")
+        自身.変更一覧.setRootIsDecorated(False)
+        自身.変更一覧.setColumnCount(2)
         自身.変更一覧.setHeaderHidden(True)
+        自身.変更一覧.header().setStretchLastSection(False)
+        自身.変更一覧.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        自身.変更一覧.header().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         自身.変更一覧.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         自身.変更一覧.currentItemChanged.connect(自身.作業差分を開く)
         自身.変更一覧.itemSelectionChanged.connect(自身.操作を更新)
+        自身.変更一覧.itemChanged.connect(自身.コミット対象を切り替える)
         配置.addWidget(自身.変更一覧, 1)
         自身.中止 = ボタン("マージを中止…", 自身.マージを中止)
         自身.中止.hide()
@@ -162,10 +192,6 @@ class Git画面:
         横並び(続行配置, 自身.続行, 自身.スキップ, 自身.取消)
         自身.続行欄.hide()
         配置.addWidget(自身.続行欄)
-        自身.追加 = ボタン("ステージ", lambda: 自身.ステージ操作(False))
-        自身.解除 = ボタン("解除", lambda: 自身.ステージ操作(True))
-        自身.解除.setToolTip("選択したファイルをステージから外す")
-        横並び(配置, 自身.追加, 自身.解除, None)
         自身.件名 = QLineEdit()
         自身.件名.setAccessibleName("コミットの件名")
         自身.件名.setPlaceholderText("コミットの件名")
@@ -384,36 +410,48 @@ class Git画面:
         自身.タブを切り替える(自身.タブ.currentIndex())
 
     def 変更を表示(自身, 状態):
-        以前 = 自身.変更一覧.currentItem()
-        選択 = 以前.data(0, データ役割) if 以前 else None
+        選択 = 自身.現在の変更行()
+        未ステージ = {変更.パス: 変更 for 変更 in 状態.未ステージ}
+        ステージ済み = {変更.パス: 変更 for 変更 in 状態.ステージ済み}
+        競合 = {変更.パス: 変更 for 変更 in 状態.競合}
+        パス一覧 = 未ステージ.keys() | ステージ済み.keys() | 競合.keys()
         with QSignalBlocker(自身.変更一覧):
             自身.変更一覧.clear()
-            最初, 選択先 = None, None
-            for 分類, 一覧 in (("競合", 状態.競合), ("未ステージ", 状態.未ステージ), ("ステージ済み", 状態.ステージ済み)):
-                if not 一覧 and 分類 == "競合":
-                    continue
-                親 = QTreeWidgetItem(自身.変更一覧, [f"{分類}  ({len(一覧)})"])
-                親.setFlags(親.flags() & ~Qt.ItemFlag.ItemIsSelectable)
-                for 変更 in 一覧:
-                    種別 = "競合" if 分類 == "競合" else 状態名.get(変更.種別, "変更")
-                    名前 = 変更.パス if 分類 == "競合" else 変更の表示名(変更)
-                    項目 = QTreeWidgetItem(親, [f"{種別}  {名前}"])
-                    項目.setData(0, データ役割, (分類, 変更))
-                    項目.setToolTip(0, 名前)
-                    最初 = 最初 or 項目
-                    if 選択 == (分類, 変更):
-                        選択先 = 項目
-                親.setExpanded(True)
-            自身.変更一覧.setCurrentItem(選択先 or 最初)
+            選択先 = None
+            for パス in sorted(パス一覧, key=lambda 値: (値 not in 競合, 値.casefold(), 値)):
+                行 = 変更行(パス, 未ステージ.get(パス), ステージ済み.get(パス), 競合.get(パス))
+                変更 = 行.ステージ済み or 行.未ステージ
+                名前 = パス if 行.競合 else 変更の表示名(変更)
+                種別 = "競合" if 行.競合 else 状態名.get(変更.種別, "変更")
+                項目 = QTreeWidgetItem(自身.変更一覧, [名前, 種別])
+                項目.setData(0, データ役割, 行)
+                項目.setCheckState(0, 行.チェック状態)
+                案内 = (
+                    "コミット対象と未選択の変更が混在しています。\n"
+                    if 行.チェック状態 == Qt.CheckState.PartiallyChecked else ""
+                )
+                項目.setToolTip(0, 案内 + 名前)
+                if 選択 and 選択.パス == パス:
+                    選択先 = 項目
+            自身.変更一覧.setCurrentItem(選択先 or 自身.変更一覧.topLevelItem(0))
+
+    def 現在の変更行(自身):
+        項目 = 自身.変更一覧.currentItem()
+        return 項目.data(0, データ役割) if 項目 else None
+
+    def 選択したファイル(自身):
+        return [項目.data(0, データ役割) for 項目 in 自身.変更一覧.selectedItems()]
 
     def 選択した変更(自身):
-        return [項目.data(0, データ役割) for 項目 in 自身.変更一覧.selectedItems() if 項目.data(0, データ役割)]
+        return [
+            (分類, 変更)
+            for 行 in 自身.選択したファイル()
+            for 分類, 変更 in (("競合", 行.競合), ("未ステージ", 行.未ステージ), ("ステージ済み", 行.ステージ済み))
+            if 変更 is not None
+        ]
 
     def 操作を更新(自身):
         状態 = 自身.状態
-        選択 = 自身.選択した変更()
-        自身.追加.setEnabled(any(分類 != "ステージ済み" for 分類, _ in 選択))
-        自身.解除.setEnabled(any(分類 == "ステージ済み" for 分類, _ in 選択))
         自身.更新.setEnabled(状態 is not None)
         操作可能 = bool(状態 and 状態.HEAD and not 状態.継続操作 and not 状態.マージ中 and not 状態.競合)
         自身.ブランチ欄.setEnabled(bool(状態 and not 状態.継続操作 and not 状態.マージ中 and not 状態.競合))
@@ -446,18 +484,33 @@ class Git画面:
         if 自身.追加操作 is not None:
             自身.追加操作.利用状態を反映()
 
-    def ステージ操作(自身, 解除):
-        パス一覧 = {}
-        for 分類, 値 in 自身.選択した変更():
-            if 解除 == (分類 == "ステージ済み"):
-                パス一覧.update(dict.fromkeys((値.パス,) if 分類 == "競合" else 値.操作パス))
-        if not パス一覧:
+    def コミット対象を切り替える(自身, 項目, 列):
+        行 = 項目.data(0, データ役割)
+        if 列 != 0 or 行 is None or 項目.checkState(0) == 行.チェック状態:
             return
-        HEAD = 自身.状態.HEAD
-        if 解除:
-            自身.リポジトリを操作("ステージを解除しています…", lambda リポジトリ: リポジトリ.ステージを解除(パス一覧, HEAD))
+        対象にする = 項目.checkState(0) == Qt.CheckState.Checked
+        with QSignalBlocker(自身.変更一覧):
+            項目.setCheckState(0, 行.チェック状態)
+        表示状態 = 自身.状態
+
+        def 変更する(リポジトリ):
+            現在 = リポジトリ.状態()
+            リポジトリ.作業位置を確認(現在, 表示状態)
+            for 表示中, 一覧 in (
+                (行.未ステージ, 現在.未ステージ), (行.ステージ済み, 現在.ステージ済み), (行.競合, 現在.競合),
+            ):
+                if 表示中 != next((変更 for 変更 in 一覧 if 変更.パス == 行.パス), None):
+                    raise Gitエラー("ファイルの変更状態が変わりました。変更一覧を確認してください。")
+            if 対象にする:
+                パス = (行.パス,) if 行.競合 else 行.未ステージ.操作パス
+                リポジトリ.ステージ(パス)
+            else:
+                リポジトリ.ステージを解除(行.ステージ済み.操作パス, 現在.HEAD)
+
+        if 対象にする:
+            自身.リポジトリを操作("コミット対象に追加しています…", 変更する, 成功案内="コミット対象に追加しました。")
         else:
-            自身.リポジトリを操作("選択したファイルをステージしています…", lambda リポジトリ: リポジトリ.ステージ(パス一覧))
+            自身.リポジトリを操作("コミット対象から外しています…", 変更する, 成功案内="コミット対象から外しました。")
 
     def コミットする(自身):
         if not 自身.コミット.isEnabled():
@@ -519,20 +572,32 @@ class Git画面:
             自身.退避を表示()
 
     def 作業差分を開く(自身, 項目, *_):
-        データ = 項目.data(0, データ役割) if 項目 else None
-        if not データ:
-            自身.差分をクリア("ファイルの変更はありません。" if not 項目 else "確認するファイルを選択してください。")
-        elif データ[0] == "競合":
-            自身.競合を表示(データ[1])
+        行 = 項目.data(0, データ役割) if 項目 else None
+        自身.作業差分欄.setVisible(bool(行 and 行.未ステージ and 行.ステージ済み))
+        自身.作業差分欄.setCurrentIndex(0)
+        if 行 is None:
+            自身.差分をクリア("ファイルの変更はありません。")
+        elif 行.競合:
+            自身.競合を表示(行.競合)
         else:
-            分類, 変更 = データ
-            状態 = 自身.状態
-            if 分類 == "ステージ済み":
-                範囲 = Git比較範囲(分類, "HEAD" if 状態.HEAD else "初回コミット前", "ステージ（インデックス）",
-                              状態.ステージ済み, 基準ID=状態.HEAD, 作業状態=状態)
-            else:
-                範囲 = Git比較範囲(分類, "ステージ（インデックス）", "作業ツリー", 状態.未ステージ, 作業状態=状態)
-            自身.差分を開く(変更, 分類, 範囲=範囲)
+            自身.作業差分を表示(行, "ステージ済み" if 行.ステージ済み else "未ステージ")
+
+    def 作業差分を切り替える(自身, 番号):
+        行 = 自身.現在の変更行()
+        自身.作業差分を表示(行, 自身.作業差分欄.itemData(番号))
+
+    def 作業差分を表示(自身, 行, 分類):
+        状態 = 自身.状態
+        if 分類 == "ステージ済み":
+            変更 = 行.ステージ済み
+            表示名 = "コミット対象の差分"
+            範囲 = Git比較範囲(分類, "HEAD" if 状態.HEAD else "初回コミット前", "ステージ（インデックス）",
+                          状態.ステージ済み, 基準ID=状態.HEAD, 作業状態=状態)
+        else:
+            変更 = 行.未ステージ
+            表示名 = "未選択の差分"
+            範囲 = Git比較範囲(分類, "ステージ（インデックス）", "作業ツリー", 状態.未ステージ, 作業状態=状態)
+        自身.差分を開く(変更, 表示名, 範囲=範囲)
 
     def 確認する(自身, タイトル, 本文):
         確認 = QMessageBox(QMessageBox.Icon.Question, タイトル, 本文,
@@ -616,10 +681,10 @@ class Git画面:
     def 競合を表示(自身, 競合):
         名前 = 競合.パス
         マージ中 = bool(自身.状態.マージ中 or 自身.状態.継続操作)
-        案内 = ("左の行番号は現在の版、右の行番号は相手の版です。編集した場合はステージで解決済みにします。"
-              if マージ中 else "Gitの競合ステージ2と3を表示しています。編集後にステージで解決済みにします。")
+        案内 = ("左の行番号は現在の版、右の行番号は相手の版です。編集後、ファイルにチェックを入れて解決済みにします。"
+              if マージ中 else "Gitの競合ステージ2と3を表示しています。編集後、ファイルにチェックを入れて解決済みにします。")
         if 自身.状態.継続操作 == "rebase":
-            案内 = "左は積み直し先、右は適用中のコミットです。編集後にステージしてRebaseを続行します。"
+            案内 = "左は積み直し先、右は適用中のコミットです。編集後、ファイルにチェックを入れてRebaseを続行します。"
         if 競合.現在 or 競合.相手:
             変更一覧 = tuple(Git変更("U", 項目.現在, 項目.相手) for 項目 in 自身.状態.競合 if 項目.現在 or 項目.相手)
             状態 = 自身.状態
@@ -640,9 +705,8 @@ class Git画面:
         自身.競合操作欄.setVisible(マージ中 or エディターを開ける)
 
     def 表示中の競合(自身):
-        項目 = 自身.変更一覧.currentItem()
-        データ = 項目.data(0, データ役割) if 項目 else None
-        return データ[1] if データ and データ[0] == "競合" else None
+        行 = 自身.現在の変更行()
+        return 行.競合 if 行 else None
 
     def 競合の編集先(自身, 競合):
         ルート = 自身.リポジトリ.パス
@@ -836,6 +900,8 @@ class Git画面:
 
     def 差分をクリア(自身, 案内, 名前=""):
         自身.HTML出力対象を設定(None)
+        if 自身.タブ.currentIndex() != 0:
+            自身.作業差分欄.hide()
         自身.競合操作欄.hide()
         自身.表示名.setText(名前)
         自身.表示名.setVisible(bool(名前))

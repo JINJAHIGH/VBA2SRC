@@ -4,7 +4,7 @@ from PySide6.QtCore import QEvent, QTimer
 from PySide6.QtWidgets import QHBoxLayout, QWidget
 
 from .icon_button import 丸アイコンボタン
-from .widgets import パネル, ボタン, ラベル, 横並び
+from .widgets import パネル, ラベル, 横並び
 
 
 class サイドバー(QWidget):
@@ -21,13 +21,14 @@ class サイドバー(QWidget):
 
         自身.欄, 自身.ナビ = パネル(余白=12, 種類="sidebar")
         自身.欄.setParent(自身)
-        自身.閉じる = 丸アイコンボタン("angles-left", "サイドバーを折り畳む", 自身.折り畳む, 白背景=True)
+        自身.閉じる = 丸アイコンボタン(
+            "angles-left", "サイドバーを折りたたむ", 自身.固定を切り替える, 白背景=True,
+        )
         横並び(自身.ナビ, ラベル("VBA2SRC", "brand"), None, 自身.閉じる)
-        自身.固定ボタン = ボタン("固定", 自身.固定する)
-        自身.固定ボタン.setToolTip("サイドバーを固定する")
-        自身.ナビ.addWidget(自身.固定ボタン)
 
-        自身.開く = 丸アイコンボタン("angles-right", "サイドバーを固定表示する", 自身.固定する, 白背景=True)
+        自身.開く = 丸アイコンボタン(
+            "table-columns", "サイドバーを表示する", 自身.ボタンから表示する, 白背景=True,
+        )
         自身.開く.setParent(自身.余白)
         自身.端 = QWidget(自身)
         自身.待機 = QTimer(自身)
@@ -43,8 +44,7 @@ class サイドバー(QWidget):
         # 一時表示中も余白の幅は一定。本文をリフローさせず、サイドバーだけを重ねる。
         自身.余白.setFixedWidth(幅 if 自身.固定 else 45)
         自身.開く.move(6, 9)
-        自身.開く.setVisible(not 自身.固定)
-        自身.固定ボタン.setVisible(not 自身.固定)
+        自身.開く.setVisible(not 自身.固定 and not 自身.一時表示)
         自身.欄.setGeometry(0, 0, 幅, 自身.height())
         自身.欄.setVisible(自身.固定 or 自身.一時表示)
         自身.欄.raise_()
@@ -52,20 +52,34 @@ class サイドバー(QWidget):
         自身.端.setVisible(not 自身.固定 and not 自身.一時表示)
         自身.端.raise_()
 
-    def 折り畳む(自身):
-        自身.固定 = 自身.一時表示 = False
-        自身.配置を更新()
-
-    def 固定する(自身):
-        自身.固定 = True
+    def 固定を切り替える(自身):
+        自身.固定 = not 自身.固定
         自身.一時表示 = False
+        自身.待機.stop()
+        アイコン, 名前 = (
+            ("angles-left", "サイドバーを折りたたむ") if 自身.固定 else ("thumbtack", "サイドバーを固定")
+        )
+        自身.閉じる.表示を設定(アイコン, 名前)
+        自身.配置を更新()
+        if not 自身.固定:
+            自身.開く.setFocus()
+
+    def 一時表示する(自身):
+        自身.一時表示 = True
         自身.待機.stop()
         自身.配置を更新()
 
+    def ボタンから表示する(自身):
+        自身.一時表示する()
+        自身.閉じる.setFocus()
+
     def 一時表示を閉じる(自身):
         if not 自身.固定 and not 自身.欄.underMouse():
+            フォーカスを戻す = 自身.欄.isAncestorOf(自身.focusWidget())
             自身.一時表示 = False
             自身.配置を更新()
+            if フォーカスを戻す:
+                自身.開く.setFocus()
 
     def resizeEvent(自身, イベント):
         super().resizeEvent(イベント)
@@ -74,8 +88,7 @@ class サイドバー(QWidget):
     def eventFilter(自身, 部品, イベント):
         種類 = イベント.type()
         if 部品 is 自身.端 and 種類 == QEvent.Type.Enter and not 自身.固定:
-            自身.一時表示 = True
-            自身.配置を更新()
+            自身.一時表示する()
         elif 部品 is 自身.欄 and not 自身.固定:
             if 種類 == QEvent.Type.Leave:
                 自身.待機.start()
