@@ -25,6 +25,7 @@ from ..console import 表示値
 from ..formats import 対応拡張子, 比較モード一覧
 from .icon_button import 丸アイコンボタン
 from .widgets import (
+    比較HTML保存先を選ぶ,
     コメント印,
     スクロール欄,
     パスを開く,
@@ -625,13 +626,9 @@ class 一括画面(QWidget):
 
         if 自身.記録 is None or 自身.アプリ.処理中:
             return
-        先 = Path(自身.ルート or パス入力値(自身.出力先) or ".") / "現在の比較.html"
-        選択, _ = QFileDialog.getSaveFileName(自身, "比較をHTMLに保存", str(先), "HTML (*.html)")
-        if not 選択:
+        パス = 比較HTML保存先を選ぶ(自身, Path(自身.ルート or パス入力値(自身.出力先) or "."))
+        if パス is None:
             return
-        パス = Path(選択)
-        if not パス.suffix:
-            パス = パス.with_suffix(".html")
         記録, 比較組, 全件, 表示パス = 自身.記録, 自身.比較組, 自身.全件.isChecked(), 自身.表示パス
 
         def 完了(_):

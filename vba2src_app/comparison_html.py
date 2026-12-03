@@ -2,10 +2,13 @@
 
 import json
 from collections import defaultdict
+from dataclasses import dataclass
+from datetime import datetime
 from html import escape
 
-from .comparison_store import コメント範囲を割り当て, ファイルを書き出す, 日本日時を表示
+from .comparison_store import コメント範囲を割り当て, ファイルを書き出す, 日本日時を表示, 比較日時を取得
 from .diff_rows import 差分一覧を取得
+from .paths import 日本時間
 
 状態名 = {"変更": "changed", "追加": "added", "削除": "removed", "同一": "equal", "項目": "field"}
 # Font Awesome Free 6.7.2: arrow-up by Fonticons, Inc., CC BY 4.0.
@@ -146,6 +149,7 @@ tr[data-kind="field"] { background: var(--field); color: var(--accent); }
 .back-to-top:hover, .back-to-top:focus-visible { background: #fff; color: #0065ce; }
 .back-to-top svg { width: 13px; height: 17px; }
 .notice { margin: 12px; color: var(--muted); }
+.file-note { white-space: pre-line; overflow-wrap: anywhere; }
 @media (max-width: 700px) {
   header.report { padding: 9px 12px; }
   header.report h1 { font-size: 1.15rem; }
@@ -736,8 +740,12 @@ def 差分のHTML(識別子, 項目, コメント一覧, コメントID):
         f"{escape(項目.種類)} ・ {状態表示}"
         f' <b class="count-add" title="コード追加">+{追加}</b> <b class="count-del" title="コード削除">−{削除}</b>{コメント数}</span></header>\n'
     )
+    if 項目.注記:
+        yield f'<p class="notice file-note">{escape(項目.注記)}</p>\n'
     if not 行一覧:
-        yield '<p class="notice">表示する内容はありません。</p></article>\n'
+        if not 項目.注記:
+            yield '<p class="notice">表示する内容はありません。</p>'
+        yield '</article>\n'
         return
     yield (
         '<div class="table-wrap"><table aria-label="差分">'
@@ -774,10 +782,23 @@ def 差分のHTML(識別子, 項目, コメント一覧, コメントID):
     yield "</tbody></table></div></article>\n"
 
 
-def 比較本文を出力(出力, 記録, 基準, 対象, 全件, 選択, 接頭辞, 表示):
+@dataclass(frozen=True)
+class 比較HTML情報:
+    タイトル: str
+    基準: str
+    対象: str
+    補足: tuple[tuple[str, str], ...] = ()
+
+
+def 比較HTMLファイル名(日時=None):
+    作成日時 = datetime.fromisoformat(日時 or 比較日時を取得()).astimezone(日本時間)
+    return f"比較データ_{作成日時:%Y%m%d_%H%M%S}.html"
+
+
+def 比較本文を出力(出力, 記録, 基準, 対象, 全件, 選択, 接頭辞, 表示, *, レポート=None, 差分=None):
     左, 右 = 記録.結果[基準], 記録.結果[対象]
     失敗 = "失敗" in (左.状態, 右.状態)
-    ファイル = {} if 失敗 else 差分一覧を取得(記録, 基準, 対象)
+    ファイル = {} if 失敗 else 差分一覧を取得(記録, 基準, 対象) if 差分 is None else 差分
     識別子 = {パス: f"{接頭辞}file-{番号}" for 番号, パス in enumerate(ファイル, 1)}
     初期表示 = 識別子.get(選択, "")
     日時表示 = (
@@ -792,11 +813,14 @@ def 比較本文を出力(出力, 記録, 基準, 対象, 全件, 選択, 接頭
     コメント別 = {パス: 記録.ファイルのコメント(基準, 対象, パス) for パス in ファイル}
     コメント非表示 = "" if any(コメント別.values()) else " hidden"
     非表示 = "" if 表示 else " hidden"
+    タイトル = レポート.タイトル if レポート else "比較結果"
+    基準名, 対象名 = (レポート.基準, レポート.対象) if レポート else (str(左.パス), str(右.パス))
+    補足 = "".join(f"<dt>{escape(名前)}</dt><dd>{escape(値)}</dd>" for 名前, 値 in レポート.補足) if レポート else ""
     出力.write(
         f'<div data-prefix="{接頭辞}" data-initial-file="{初期表示}"{非表示}>'
-        '<header class="report"><h1>比較結果</h1><dl>'
-        f"<dt>基準</dt><dd>{escape(str(左.パス))}{基準の診断}</dd>"
-        f"<dt>比較対象</dt><dd>{escape(str(右.パス))}{対象の診断}</dd>"
+        f'<header class="report"><h1>{escape(タイトル)}</h1><dl>'
+        f"<dt>基準</dt><dd>{escape(基準名)}{基準の診断}</dd>"
+        f"<dt>比較対象</dt><dd>{escape(対象名)}{対象の診断}</dd>{補足}"
         f"<dt>比較日時</dt><dd>{日時表示}</dd></dl>"
         f'<div class="report-actions"{コメント非表示}><button id="{接頭辞}open-comments" aria-controls="{接頭辞}comment-sidebar" '
         'aria-expanded="false">コメント一覧</button><div class="comment-settings">'
@@ -876,7 +900,7 @@ def 比較本文を出力(出力, 記録, 基準, 対象, 全件, 選択, 接頭
     出力.write("</ol></aside></main></div>\n")
 
 
-def 現在の比較をHTML保存(パス, 記録, 基準, 対象, *, 全件=False, 選択=None, 他の対象=()):
+def 現在の比較をHTML保存(パス, 記録, 基準, 対象, *, 全件=False, 選択=None, 他の対象=(), レポート=None, 差分=None):
     対象一覧 = (対象, *他の対象)
     メタ情報 = {
         "schema": "vba2src.diff-report",
@@ -898,12 +922,15 @@ def 現在の比較をHTML保存(パス, 記録, 基準, 対象, *, 全件=False
     }
     if 他の対象:
         メタ情報["targets"] = [str(記録.結果[番号].パス) for 番号 in 対象一覧]
+    if レポート:
+        メタ情報.update(base=レポート.基準, target=レポート.対象, details=dict(レポート.補足))
     JSON = json.dumps(メタ情報, ensure_ascii=False, indent=2).replace("<", "\\u003c")
+    タイトル = レポート.タイトル if レポート else "比較結果"
     with ファイルを書き出す(パス) as 出力:
         出力.write(
             '<!doctype html>\n<html lang="ja">\n<head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
-            f"<title>VBA2SRC 比較結果</title>"
+            f"<title>VBA2SRC {escape(タイトル)}</title>"
             f'<script id="comparison-metadata" type="application/json">\n{JSON}\n</script>'
             f"<style>{スタイル}</style></head>\n<body>"
         )
@@ -914,5 +941,5 @@ def 現在の比較をHTML保存(パス, 記録, 基準, 対象, *, 全件=False
             出力.write("</select></label>")
         for 順序, 番号 in enumerate(対象一覧):
             接頭辞 = f"pair-{順序 + 1}-" if 他の対象 else ""
-            比較本文を出力(出力, 記録, 基準, 番号, 全件, 選択, 接頭辞, 順序 == 0)
+            比較本文を出力(出力, 記録, 基準, 番号, 全件, 選択, 接頭辞, 順序 == 0, レポート=レポート, 差分=差分)
         出力.write(f"\n<script>{操作}</script>\n</body></html>\n")

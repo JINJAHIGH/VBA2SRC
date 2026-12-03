@@ -166,7 +166,7 @@ def 入力を上書きしない(出力, 入力一覧):
 
 
 def 比較(引数):
-    from .comparison_html import 現在の比較をHTML保存
+    from .comparison_html import 比較HTMLファイル名, 現在の比較をHTML保存
     from .file_compare import 比較を実行
 
     if 引数.output is None and 引数.html is None:
@@ -184,7 +184,7 @@ def 比較(引数):
         HTML.parent.mkdir(parents=True, exist_ok=True)
         現在の比較をHTML保存(HTML, 記録, 0, 1, 全件=引数.all_files, 他の対象=range(2, len(記録.結果)))
     elif 引数.mode != "office":
-        HTML = 記録.フォルダ / "比較結果.html"
+        HTML = 記録.フォルダ / 比較HTMLファイル名(記録.日時)
     return 状態コード(x.状態 for x in 記録.結果), {
         "output": str(記録.フォルダ) if 記録.フォルダ else None, "html": str(HTML) if HTML else None,
         "files": [項目情報(x) for x in 記録.結果],

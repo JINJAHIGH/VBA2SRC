@@ -16,6 +16,7 @@ class 差分項目:
     左: object = None
     右: object = None
     既存行: tuple | None = None
+    注記: str = ""
 
     def 行を列挙(自身):
         if 自身.既存行 is not None:

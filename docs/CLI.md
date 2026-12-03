@@ -52,7 +52,7 @@ VBAの抽出、抽出情報の取得、ファイル比較、横断検索をWindo
 | `html --base N --target N` | 保存済み比較の1始まりの位置。既定値はそれぞれ `1` と `2` |
 | `--all-files` | 一致ファイルを含めてHTMLを開く。`compare` では `--html` と併用 |
 
-`compare` には `-o` と `--html` の少なくとも一方を指定します。`-o` のみを指定すると `auto` と `files` は結果フォルダにもHTMLを作成します。`office` のHTMLが必要な場合は `--html` を指定します。HTMLの拡張子は `.html` または `.htm` です。
+`compare` には `-o` と `--html` の少なくとも一方を指定します。`-o` のみを指定すると `auto` と `files` は結果フォルダに `比較データ_yyyymmdd_hhmmss.html` を作成します。日時は日本時間です。`office` のHTMLが必要な場合は `--html` を指定します。HTMLの拡張子は `.html` または `.htm` です。
 
 ## 横断検索
 

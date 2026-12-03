@@ -47,6 +47,15 @@ def パス入力値(入力):
     return 入力.text().strip().strip('"')
 
 
+def 比較HTML保存先を選ぶ(親, フォルダ, タイトル="比較をHTMLに保存"):
+    from ..comparison_html import 比較HTMLファイル名
+
+    選択, _ = QFileDialog.getSaveFileName(親, タイトル, str(フォルダ / 比較HTMLファイル名()), "HTML (*.html *.htm)")
+    if 選択:
+        パス = Path(選択)
+        return パス if パス.suffix else パス.with_suffix(".html")
+
+
 def ボタン(名前, 処理, *, 強調=False):
     部品 = QPushButton(名前)
     部品.clicked.connect(処理)

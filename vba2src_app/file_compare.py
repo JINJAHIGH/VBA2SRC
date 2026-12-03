@@ -10,7 +10,7 @@ from .batch import (
     対応拡張子,
     抽出項目,
 )
-from .comparison_html import 現在の比較をHTML保存
+from .comparison_html import 比較HTMLファイル名, 現在の比較をHTML保存
 from .comparison_store import 比較日時を取得, 比較記録, 比較記録を保存
 from .file_content import 内容を読む
 from .formats import 比較モード一覧 as 比較モード一覧
@@ -108,7 +108,7 @@ def 比較を実行(本文, モード, 出力先, 出力名, 進捗, *, まと�
     if フォルダ is not None:
         if モード != "Officeファイル":
             進捗("比較結果をHTMLに保存しています…")
-            現在の比較をHTML保存(フォルダ / "比較結果.html", 記録, 0, 1, 他の対象=range(2, len(結果)))
+            現在の比較をHTML保存(フォルダ / 比較HTMLファイル名(日時), 記録, 0, 1, 他の対象=range(2, len(結果)))
         進捗("比較結果を保存しています…")
         比較記録を保存(記録)
     return 記録

@@ -3,7 +3,7 @@
 import os
 from pathlib import Path
 
-from PySide6.QtCore import QProcess, QSettings, QSignalBlocker, Qt
+from PySide6.QtCore import QProcess, QSettings, QSignalBlocker, QStandardPaths, Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -26,11 +26,12 @@ from PySide6.QtWidgets import (
 
 from .. import git_operations as Git
 from ..formats import 対応拡張子
-from ..git_preview import 変更の差分, 状態名, 表示用の行
+from ..git_preview import 変更の差分, 変更の表示名, 状態名, 表示用の行
+from ..git_report import Git比較をHTML保存, Git比較範囲
 from ..git_repository import Gitエラー, Gitリポジトリ, Git変更
 from .diff_view import 差分ビュー
 from .git_actions import Git追加操作
-from .widgets import パネル, ボタン, ラベル, 横並び
+from .widgets import 比較HTML保存先を選ぶ, パスを開く, パネル, ボタン, ラベル, 横並び
 
 データ役割 = Qt.ItemDataRole.UserRole
 
@@ -53,12 +54,6 @@ def メニューボタン(名前):
     return 選択, メニュー
 
 
-def 変更の表示名(変更):
-    if 変更.前 and 変更.後 and 変更.前.パス != 変更.後.パス:
-        return f"{変更.前.パス} → {変更.後.パス}"
-    return 変更.パス
-
-
 class Git画面:
     def __init__(自身, アプリ):
         自身.アプリ = アプリ
@@ -67,6 +62,7 @@ class Git画面:
         自身.追加操作 = None
         自身.全履歴 = ()
         自身.履歴比較名 = ""
+        自身.履歴比較ID = None
         自身.最近 = QSettings("VBA2SRC", "Git")
         自身.画面, 配置 = パネル(余白=18)
         自身.画面.setObjectName("gitPage")
@@ -111,6 +107,11 @@ class Git画面:
         自身.退避タブを作成()
 
         右側, 右配置 = パネル(余白=0)
+        自身.HTML範囲 = None
+        自身.HTMLボタン = ボタン("HTML出力", 自身.HTMLを出力, 強調=True)
+        自身.HTMLボタン.setToolTip("表示中の比較範囲をHTMLレポートに保存する")
+        自身.HTMLボタン.setEnabled(False)
+        横並び(右配置, None, 自身.HTMLボタン)
         自身.表示名 = ラベル("", "section")
         自身.表示名.setWordWrap(True)
         自身.表示名.hide()
@@ -524,7 +525,14 @@ class Git画面:
         elif データ[0] == "競合":
             自身.競合を表示(データ[1])
         else:
-            自身.差分を開く(データ[1], データ[0])
+            分類, 変更 = データ
+            状態 = 自身.状態
+            if 分類 == "ステージ済み":
+                範囲 = Git比較範囲(分類, "HEAD" if 状態.HEAD else "初回コミット前", "ステージ（インデックス）",
+                              状態.ステージ済み, 基準ID=状態.HEAD, 作業状態=状態)
+            else:
+                範囲 = Git比較範囲(分類, "ステージ（インデックス）", "作業ツリー", 状態.未ステージ, 作業状態=状態)
+            自身.差分を開く(変更, 分類, 範囲=範囲)
 
     def 確認する(自身, タイトル, 本文):
         確認 = QMessageBox(QMessageBox.Icon.Question, タイトル, 本文,
@@ -573,11 +581,16 @@ class Git画面:
 
     def 比較差分を開く(自身, 項目, *_):
         比較先 = 自身.比較先.currentData()
-        if 項目 and 比較先:
-            現在 = 自身.状態.ブランチ or 自身.状態.HEAD[:8]
-            自身.差分を開く(項目.data(データ役割), f"{現在} → {比較先.表示名}")
+        if 比較先 is None or 自身.比較結果 is None:
+            自身.差分をクリア("比較するブランチを選んでください。")
+            return
+        現在 = 自身.状態.ブランチ or 自身.状態.HEAD[:8]
+        範囲 = Git比較範囲("ブランチ比較", 現在, 比較先.表示名, 自身.比較結果.変更, 自身.状態.HEAD, 比較先.ID)
+        if 項目:
+            自身.差分を開く(項目.data(データ役割), f"{現在} → {比較先.表示名}", 範囲=範囲)
         else:
             自身.差分をクリア("ブランチ間にファイルの差分はありません。")
+            自身.HTML出力対象を設定(範囲)
 
     def マージする(自身):
         if not 自身.マージ.isEnabled():
@@ -608,7 +621,14 @@ class Git画面:
         if 自身.状態.継続操作 == "rebase":
             案内 = "左は積み直し先、右は適用中のコミットです。編集後にステージしてRebaseを続行します。"
         if 競合.現在 or 競合.相手:
-            自身.差分を開く(Git変更("U", 競合.現在, 競合.相手), "競合", 案内)
+            変更一覧 = tuple(Git変更("U", 項目.現在, 項目.相手) for 項目 in 自身.状態.競合 if 項目.現在 or 項目.相手)
+            状態 = 自身.状態
+            基準名, 対象名 = ("積み直し先", "適用中のコミット") if 状態.継続操作 == "rebase" else (
+                "現在側（ステージ2）", "相手側（ステージ3）",
+            )
+            範囲 = Git比較範囲("競合", 基準名, 対象名, 変更一覧, 状態.HEAD,
+                          状態.マージ中[0] if len(状態.マージ中) == 1 else "")
+            自身.差分を開く(Git変更("U", 競合.現在, 競合.相手), "競合", 案内, 範囲=範囲)
         else:
             自身.差分をクリア("双方で削除されています。", 名前)
         自身.現在の版.setVisible(マージ中)
@@ -687,7 +707,9 @@ class Git画面:
 
     def 退避差分を表示(自身, 項目, *_):
         if 項目:
-            自身.差分を開く(項目.data(データ役割), "退避", "復元先は現在のブランチです。復元後も退避一覧に残ります。")
+            退避 = 自身.退避一覧.currentItem().data(データ役割)
+            範囲 = Git比較範囲("退避", "退避時点のHEAD", f"{退避.参照} · {退避.件名}", 自身.一覧内の変更(自身.退避ファイル), 対象ID=退避.ID)
+            自身.差分を開く(項目.data(データ役割), "退避", "復元先は現在のブランチです。復元後も退避一覧に残ります。", 範囲=範囲)
         else:
             自身.差分をクリア("この退避にファイルの差分はありません。")
 
@@ -726,6 +748,10 @@ class Git画面:
                 欄.addItem(表示)
             欄.setCurrentRow(0)
 
+    @staticmethod
+    def 一覧内の変更(欄):
+        return tuple(欄.item(番号).data(データ役割) for 番号 in range(欄.count()))
+
     def コミットを選ぶ(自身, 項目, *_):
         if 自身.履歴比較名:
             自身.履歴比較名 = ""
@@ -749,10 +775,23 @@ class Git画面:
         自身.処理する("コミットの変更を読み込んでいます…", lambda: リポジトリ.コミットの変更(コミット), 完了)
 
     def 履歴差分を開く(自身, 項目, *_):
-        if 項目:
-            自身.差分を開く(項目.data(データ役割), 自身.履歴比較名 or "コミット")
+        一覧 = 自身.一覧内の変更(自身.履歴ファイル)
+        if 自身.履歴比較名:
+            左, 右 = 自身.履歴比較ID
+            範囲 = Git比較範囲("コミット間比較", 左[:10], 右[:10], 一覧, 左, 右)
         else:
-            自身.差分をクリア("このコミットにファイルの変更はありません。")
+            選択コミット = 自身.履歴一覧.currentItem()
+            if 選択コミット is None:
+                自身.差分をクリア("コミット履歴はありません。")
+                return
+            コミット = 選択コミット.data(データ役割)
+            範囲 = Git比較範囲("コミット", "第1親" if コミット.親 else "初回コミット前",
+                          コミット.件名 or "コミット", 一覧, コミット.親, コミット.ID)
+        if 項目:
+            自身.差分を開く(項目.data(データ役割), 自身.履歴比較名 or "コミット", 範囲=範囲)
+        else:
+            自身.差分をクリア("表示するファイルの差分はありません。")
+            自身.HTML出力対象を設定(範囲)
 
     def 履歴一覧を表示(自身, 履歴, 見出し=""):
         自身.履歴モード.setText(見出し)
@@ -787,6 +826,7 @@ class Git画面:
             自身.タブ.setCurrentIndex(1)
             自身.履歴一覧.clear()
         自身.履歴比較名 = f"{左[:10]} → {右[:10]}"
+        自身.履歴比較ID = (左, 右)
         自身.履歴モード.setText(自身.履歴比較名)
         自身.履歴モード.show()
         自身.履歴に戻る.show()
@@ -795,6 +835,7 @@ class Git画面:
         自身.履歴差分を開く(自身.履歴ファイル.currentItem())
 
     def 差分をクリア(自身, 案内, 名前=""):
+        自身.HTML出力対象を設定(None)
         自身.競合操作欄.hide()
         自身.表示名.setText(名前)
         自身.表示名.setVisible(bool(名前))
@@ -802,7 +843,13 @@ class Git画面:
         自身.モジュール欄.hide()
         自身.差分.案内を表示(案内)
 
-    def 差分を開く(自身, 変更, 分類, 追加案内=""):
+    def HTML出力対象を設定(自身, 範囲, 変更=None, 表示内容=None):
+        自身.HTML範囲 = 範囲
+        自身.HTML選択 = 変更
+        自身.HTML表示内容 = 表示内容
+        自身.HTMLボタン.setEnabled(範囲 is not None)
+
+    def 差分を開く(自身, 変更, 分類, 追加案内="", *, 範囲=None):
         リポジトリ = 自身.リポジトリ
         名前 = f"{変更の表示名(変更)}   ·   {分類}"
         自身.差分をクリア("差分を読み込んでいます…", 名前)
@@ -815,6 +862,7 @@ class Git画面:
 
         def 完了(応答):
             項目, 注意 = 応答
+            自身.HTML出力対象を設定(範囲, 変更, 応答)
             注意 = "\n".join(文 for 文 in (注意, 追加案内) if 文)
             if not 項目:
                 自身.差分.案内を表示(注意)
@@ -827,6 +875,27 @@ class Git画面:
             自身.モジュールを表示(0)
 
         自身.処理する("ファイルの差分を読み込んでいます…", 処理, 完了)
+
+    def HTMLを出力(自身):
+        範囲 = 自身.HTML範囲
+        if 範囲 is None or 自身.アプリ.処理中:
+            return
+        既定 = 自身.アプリ.設定.保存先 or QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+        パス = 比較HTML保存先を選ぶ(自身.画面, Path(既定 or "."), "Gitの比較をHTMLに保存")
+        if パス is None:
+            return
+        リポジトリ, 選択, 表示 = 自身.リポジトリ, 自身.HTML選択, 自身.HTML表示内容
+        項目 = 自身.モジュール欄.currentData()
+        モジュール = 項目.パス if 項目 else None
+        ブランチ = 自身.状態.ブランチ or "ブランチ未選択"
+
+        def 完了(_):
+            案内 = "HTMLを保存しました。" if パスを開く(パス) else "HTMLを保存しました。ブラウザーで開けませんでした。"
+            自身.通知する(f"{案内}{パス}")
+
+        自身.処理する("Gitの比較をHTMLに出力しています…",
+                   lambda: Git比較をHTML保存(パス, リポジトリ, 範囲, ブランチ, 選択=選択, モジュール=モジュール, 表示内容=表示),
+                   完了)
 
     def モジュールを表示(自身, 番号):
         項目 = 自身.モジュール欄.itemData(番号)
