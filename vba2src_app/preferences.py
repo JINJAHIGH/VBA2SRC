@@ -6,6 +6,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile, gettempdir
 
+from .paths import 既定の結果フォルダ名
+
 設定パス = Path(gettempdir()) / "VBA2SRC" / "settings.json"
 
 
@@ -18,6 +20,7 @@ class GUI設定:
     コードサイズ: int = 10
     VBA候補: list[str] | None = None
     外観: str = "light"
+    出力フォルダ名: str = 既定の結果フォルダ名
 
 
 def 設定を読む():

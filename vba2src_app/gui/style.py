@@ -62,11 +62,17 @@ def 外観を適用(設定):
         QLabel#beta {{ background: {選択}; color: {強調}; border-radius: 9px;
                        min-height: 23px; max-height: 23px; padding: 3px 8px;
                        font-size: 8pt; font-weight: 700; }}
-        QLabel#sidebarBeta {{ background: {選択}; color: {強調}; border: 1px solid {枠};
+        QLabel#sidebarBeta {{ background: {強調}; color: white;
                               border-radius: 6px; padding: 1px 5px; font-size: 7pt; font-weight: 700; }}
         QLabel#gitFetchTime {{ color: {補助}; font-size: 8pt; }}
         QPushButton#gitCompact, QToolButton#gitCompact {{ padding: 2px 6px; min-height: 16px; font-size: 8pt; }}
         QToolButton#gitCompact {{ padding-right: 15px; }}
+        QToolButton#gitCompact::menu-indicator {{ subcontrol-origin: padding; subcontrol-position: right center; right: 4px; }}
+        QPushButton#gitCompact:checked {{ background: {強調}; border-color: {強調};
+                                          color: {'#14171d' if ダーク else 'white'}; }}
+        QFrame#gitDivider {{ background: {'#666a74' if ダーク else '#a9aeb9'}; }}
+        QLabel#gitUploadDrop {{ background: {面}; color: {強調}; border: 2px dashed {強調};
+                               border-radius: 8px; font-weight: 650; }}
         QLabel#section {{ font-weight: 650; }}
         QLabel#muted {{ color: {補助}; }}
         QFrame#card, QFrame#drop {{ background: {面}; border: 1px solid {枠}; border-radius: 13px; }}
@@ -115,6 +121,7 @@ def 外観を適用(設定):
         QLabel#commentMeta {{ color: {補助}; font-size: {設定.画面サイズ - 3}pt; }}
         QMenu {{ background: {面}; color: {文字}; border: 1px solid {枠}; border-radius: 10px; padding: 5px; }}
         QMenu::item {{ padding: 6px 22px 6px 28px; border-radius: 6px; }}
+        QMenu#gitFilterMenu::item {{ padding: 5px 12px 5px 9px; }}
         QMenu::item:selected {{ background: {選択}; color: {文字}; }}
         QMenu::item:disabled {{ color: {補助}; }}
         QMenu::separator {{ background: {枠}; height: 1px; margin: 4px 5px; }}

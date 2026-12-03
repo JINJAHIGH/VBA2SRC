@@ -2,9 +2,45 @@
 
 from functools import cache
 
-from PySide6.QtCore import QRectF, QSignalBlocker, QSize, Qt
+from PySide6.QtCore import QEvent, QObject, QRectF, QSignalBlocker, QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QCheckBox, QHeaderView, QStyledItemDelegate, QStyleOptionViewItem, QTreeWidget
+
+
+class Gitドロップ(QObject):
+    def __init__(自身, ウィンドウ, 画面, 一覧, 表示, 受信, 使用可能):
+        super().__init__(画面)
+        自身.画面, 自身.一覧, 自身.表示 = 画面, 一覧, 表示
+        自身.受信, 自身.使用可能 = 受信, 使用可能
+        for 部品 in (ウィンドウ, 画面):
+            部品.setAcceptDrops(True)
+            部品.installEventFilter(自身)
+
+    def eventFilter(自身, 部品, イベント):
+        種類 = イベント.type()
+        if 種類 in (QEvent.Type.DragLeave, QEvent.Type.Hide):
+            自身.表示.hide()
+        if 種類 not in (QEvent.Type.DragEnter, QEvent.Type.DragMove, QEvent.Type.Drop):
+            return False
+        URL一覧 = イベント.mimeData().urls()
+        if not (自身.画面.isVisible() and 自身.使用可能() and URL一覧
+                and all(URL.isLocalFile() for URL in URL一覧)):
+            自身.表示.hide()
+            return False
+        if 種類 != QEvent.Type.Drop:
+            自身.表示.show()
+            自身.表示.raise_()
+        else:
+            自身.表示.hide()
+            位置 = 自身.一覧.mapFromGlobal(部品.mapToGlobal(イベント.position().toPoint()))
+            if not 自身.一覧.rect().contains(位置):
+                イベント.ignore()
+                return True
+        イベント.setDropAction(Qt.DropAction.CopyAction)
+        イベント.accept()
+        if 種類 == QEvent.Type.Drop:
+            自身.受信([URL.toLocalFile() for URL in URL一覧])
+        return True
 
 
 class ファイルのチェック(QCheckBox):

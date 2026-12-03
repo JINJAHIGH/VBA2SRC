@@ -1,5 +1,6 @@
 """抽出画面とナビゲーションを作り、処理結果をGUIスレッドに戻す。"""
 
+from dataclasses import replace
 from pathlib import Path
 from queue import SimpleQueue
 from threading import Thread
@@ -10,6 +11,7 @@ from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
     QHBoxLayout,
+    QLineEdit,
     QMainWindow,
     QProgressBar,
     QStackedWidget,
@@ -19,7 +21,8 @@ from PySide6.QtWidgets import (
 )
 
 from .. import __version__
-from ..preferences import 設定を読む
+from ..paths import 既定の結果フォルダ名, 結果フォルダ名
+from ..preferences import 設定を保存, 設定を読む
 from .icon_button import 丸アイコンボタン
 from .sidebar import サイドバー
 from .style import 外観を適用
@@ -147,6 +150,18 @@ class メイン画面(QMainWindow):
         保存欄, 保存配置 = パネル(余白=0)
         自身.保存先 = パス欄(保存配置, "出力先フォルダ", 自身.設定.保存先)
         自身.保存先.setPlaceholderText("空欄の場合は対象ファイルと同じフォルダ")
+        自身.出力フォルダ名 = QLineEdit(自身.設定.出力フォルダ名)
+        自身.出力フォルダ名.setAccessibleName("出力フォルダ名の書式")
+        自身.出力フォルダ名.setPlaceholderText(既定の結果フォルダ名)
+        タグ案内 = "{filename} ファイル名（拡張子付き） / {stem} 拡張子なし / {ext} 拡張子 / {YYYYMMDD} 日付 / {HHmmss} 時刻"
+        自身.出力フォルダ名.setToolTip(タグ案内 + "\n{YYYY} {MM} {DD} {HH} {mm} {ss} も使えます。")
+        横並び(保存配置, ラベル("出力フォルダ名"), 自身.出力フォルダ名)
+        自身.出力名プレビュー = ラベル("", "muted")
+        自身.出力名プレビュー.setWordWrap(True)
+        保存配置.addWidget(自身.出力名プレビュー)
+        自身.出力フォルダ名.textChanged.connect(自身.出力名を更新)
+        自身.対象.textChanged.connect(自身.出力名を更新)
+        自身.出力名を更新()
         自身.まとめ = QCheckBox("モジュール別テキストファイル生成")
         自身.ログ = QCheckBox("詳細ログを保存する")
         横並び(保存配置, 自身.まとめ, 自身.ログ, None)
@@ -188,6 +203,13 @@ class メイン画面(QMainWindow):
         自身.対象.setText(一覧[0])
         自身.状態を表示("抽出する準備ができました。")
 
+    def 出力名を更新(自身):
+        try:
+            名前 = 結果フォルダ名(Path(パス入力値(自身.対象)).name or "ツール名.xlsm", 自身.出力フォルダ名.text().strip())
+            自身.出力名プレビュー.setText("フォルダ名の例  " + 名前)
+        except ValueError:
+            自身.出力名プレビュー.setText("フォルダ名のタグと波括弧を確認してください。")
+
     def 抽出を開始(自身):
         対象 = パス入力値(自身.対象)
         if not 対象:
@@ -197,12 +219,26 @@ class メイン画面(QMainWindow):
         保存 = not 自身.閲覧のみ.isChecked()
         保存先 = パス入力値(自身.保存先) or None
         ログ, まとめ = 自身.ログ.isChecked(), 自身.まとめ.isChecked()
+        出力名 = 自身.出力フォルダ名.text().strip() or 既定の結果フォルダ名
+        if 保存:
+            try:
+                結果フォルダ名(Path(対象).name, 出力名)
+            except ValueError:
+                自身.状態を表示("出力フォルダ名のタグと波括弧を確認してください。")
+                自身.出力フォルダ名.setFocus()
+                return
+            if 出力名 != 自身.設定.出力フォルダ名:
+                try:
+                    設定を保存(replace(設定を読む(), 出力フォルダ名=出力名))
+                    自身.設定 = replace(自身.設定, 出力フォルダ名=出力名)
+                except OSError:
+                    自身.状態を表示("出力フォルダ名の設定を保存できませんでした。")
 
         def 処理():
             from ..run import 抽出を実行
             from .results import 結果を読む, 閲覧結果を作成
 
-            実行 = 抽出を実行(対象, 保存先, 詳細ログ=ログ, 種類別出力=まとめ, 保存=保存)
+            実行 = 抽出を実行(対象, 保存先, 詳細ログ=ログ, 種類別出力=まとめ, 保存=保存, 出力名=出力名)
             結果 = None
             if 実行.フォルダ and (実行.フォルダ / "入力情報.json").is_file():
                 結果 = 結果を読む(実行.フォルダ)
@@ -336,6 +372,8 @@ class メイン画面(QMainWindow):
         for 欄 in (自身.保存先, *(画面.出力先 for 画面 in 自身.一括 if 画面 is not None)):
             if パス入力値(欄) == 自身.設定.保存先:
                 欄.setText(設定.保存先)
+        if 自身.出力フォルダ名.text() == 自身.設定.出力フォルダ名:
+            自身.出力フォルダ名.setText(設定.出力フォルダ名)
         自身.設定 = 設定
         外観を適用(設定)
         if 自身.一括[0] is not None and 自身.一括[0].差分 is not None:

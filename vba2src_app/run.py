@@ -13,7 +13,7 @@ from threading import get_ident
 from . import __version__
 from .candidate_config import 候補設定エラー, 既定候補を読む
 from .model import 抽出結果
-from .paths import 保存先の親を決定, 日本時間, 結果フォルダを作成
+from .paths import 保存先の親を決定, 既定の結果フォルダ名, 日本時間, 結果フォルダを作成
 from .preferences import 設定を読む
 from .runtime import LFログハンドラー, 例外を記録
 
@@ -33,7 +33,7 @@ class 実行結果:
     設定の注意: str = ""
 
 
-def 抽出を実行(対象パス, 保存先=None, *, 詳細ログ=False, 種類別出力=False, 保存=True):
+def 抽出を実行(対象パス, 保存先=None, *, 詳細ログ=False, 種類別出力=False, 保存=True, 出力名=既定の結果フォルダ名):
     """入力を読み取り専用で処理し、画面に依存しない実行結果を返す。"""
     フォルダ = None
     結果 = None
@@ -69,7 +69,7 @@ def 抽出を実行(対象パス, 保存先=None, *, 詳細ログ=False, 種類�
             処理段階 = "保存先の決定"
             親 = 保存先の親を決定(対象, 保存先)
             処理段階 = "結果フォルダの作成"
-            フォルダ = 結果フォルダを作成(親, 対象.name)
+            フォルダ = 結果フォルダを作成(親, 対象.name, 書式=出力名)
         if 保存 and 詳細ログ:
             処理段階 = "詳細ログの準備"
             ログフォルダ = フォルダ / "ログ"
