@@ -5,6 +5,8 @@ VBAの実行、元ファイルの保護変更、Officeへの書き戻しは行�
 
 バージョン1.13.3、JSONスキーマ2。ビルド済みのEXEはPythonやOfficeがないPCでも実行できます。
 
+[VBA2SRC 全機能ガイド（PDF）](docs/VBA2SRC-Complete-Guide-ja.pdf) では、抽出・比較・検索、Gitでの共同作業、設定、CLIとExcel連携までを、画面例と図で説明します。
+
 ## 起動方法
 
 ソースの実行とビルドには **Python 3.13 以上** が必要です。
