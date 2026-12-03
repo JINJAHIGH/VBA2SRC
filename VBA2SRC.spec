@@ -18,6 +18,7 @@ for ディレクトリ in (Path(sys.base_prefix), Path(sys.base_prefix) / "abi3t
 for 名前 in ("oletools", "olefile", "msoffcrypto-tool", "cryptography", "pyOpenVBA"):
     同梱データ += copy_metadata(名前)
 同梱データ += [("LICENSE", ".")]
+同梱データ += [("vba2src_app/assets/fontawesome/app.ico", "vba2src_app/assets/fontawesome")]
 ライセンス通知 = Path(SPECPATH) / "build/THIRD_PARTY_NOTICES.txt"
 if ライセンス通知.is_file():
     同梱データ += [(str(ライセンス通知), ".")]

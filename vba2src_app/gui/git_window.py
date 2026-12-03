@@ -10,6 +10,7 @@ from time import time
 from PySide6.QtCore import (
     QEasingCurve,
     QProcess,
+    QProcessEnvironment,
     QPropertyAnimation,
     QSettings,
     QSignalBlocker,
@@ -880,8 +881,19 @@ class Git画面:
         ) if os.environ.get(名前)]
         PATH = os.pathsep.join(値 for 値 in os.get_exec_path() if Path(値).is_absolute())
         実行ファイル = next((str(候補先) for 候補先 in 候補 if 候補先.is_file()), None) or shutil.which("Code.exe", path=PATH)
-        if not 実行ファイル or not QProcess.startDetached(実行ファイル, [str(パス)])[0]:
+        if not 実行ファイル or not 自身.VSCodeを起動(実行ファイル, パス):
             自身.通知する("VS Codeを開けませんでした。Visual Studio Codeのインストール先を確認してください。")
+
+    @staticmethod
+    def VSCodeを起動(実行ファイル, パス):
+        環境 = QProcessEnvironment.systemEnvironment()
+        for 名前 in ("ELECTRON_RUN_AS_NODE", "VSCODE_IPC_HOOK_CLI"):
+            環境.remove(名前)
+        プロセス = QProcess()
+        プロセス.setProcessEnvironment(環境)
+        プロセス.setProgram(実行ファイル)
+        プロセス.setArguments(["--new-window", str(パス)])
+        return プロセス.startDetached()
 
     def アップロード元を選ぶ(自身):
         if not 自身.リポジトリの場所が有効():
@@ -909,7 +921,7 @@ class Git画面:
             自身.通知する(str(例外))
             return
         if 指定.Office:
-            案内 = ("抽出結果でフォルダ全体を更新します。新しい抽出結果に含まれないファイルは削除されます。"
+            案内 = ("差分のある抽出ファイルを更新し、新しいファイルを追加します。"
                   if 指定.既存 else "新しいツールとしてフォルダを作成し、抽出結果を保存します。")
             題名 = "抽出結果を更新" if 指定.既存 else "新しいツールを追加"
         else:

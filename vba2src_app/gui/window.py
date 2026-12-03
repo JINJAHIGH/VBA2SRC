@@ -8,13 +8,16 @@ from threading import Thread
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
+    QApplication,
     QButtonGroup,
     QCheckBox,
     QHBoxLayout,
     QLineEdit,
     QMainWindow,
+    QMenu,
     QProgressBar,
     QStackedWidget,
+    QSystemTrayIcon,
     QTabWidget,
     QVBoxLayout,
     QWidget,
@@ -91,6 +94,8 @@ class メイン画面(QMainWindow):
         自身.進捗.hide()
         自身.状態を表示("ファイルを選択してください。")
         自身.処理中 = False
+        自身.トレイ = None
+        自身.終了予約 = False
         自身.通知 = SimpleQueue()
         自身.タイマー = QTimer(自身)
         自身.タイマー.setInterval(50)
@@ -354,10 +359,51 @@ class メイン画面(QMainWindow):
                 自身.完了処理(値)
             except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError) as 例外:
                 自身.状態を表示(f"処理を完了できませんでした。{例外}")
+            if 自身.終了予約 and not 自身.処理中:
+                自身.終了する()
             break
 
-    def closeEvent(自身, イベント):
+    def 常駐を開始(自身, アイコン):
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            return
+        自身.トレイ = QSystemTrayIcon(アイコン, 自身)
+        自身.トレイ.setToolTip("VBA2SRC")
+        メニュー = QMenu(自身)
+        メニュー.addAction("VBA2SRCを表示", 自身.ウィンドウを表示)
+        メニュー.addSeparator()
+        メニュー.addAction("終了", 自身.終了する)
+        自身.トレイ.setContextMenu(メニュー)
+        自身.トレイ.activated.connect(自身.トレイを押す)
+        自身.トレイ.show()
+        QApplication.instance().setQuitOnLastWindowClosed(False)
+
+    def トレイを押す(自身, 種類):
+        if 種類 in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick):
+            自身.ウィンドウを表示()
+
+    def ウィンドウを表示(自身):
+        自身.setWindowState(自身.windowState() & ~Qt.WindowState.WindowMinimized)
+        自身.show()
+        自身.raise_()
+        自身.activateWindow()
+
+    def 終了する(自身):
+        自身.終了予約 = True
         if 自身.処理中:
+            案内 = "処理が終わり次第、VBA2SRCを終了します。"
+            自身.状態を表示(案内)
+            if 自身.トレイ is not None and not 自身.isVisible():
+                自身.トレイ.showMessage("VBA2SRC", 案内)
+            return
+        if 自身.トレイ is not None:
+            自身.トレイ.hide()
+        QApplication.instance().quit()
+
+    def closeEvent(自身, イベント):
+        if 自身.トレイ is not None and (not 自身.終了予約 or 自身.処理中):
+            自身.hide()
+            イベント.ignore()
+        elif 自身.処理中:
             自身.状態を表示("処理が完了してからウィンドウを閉じてください。")
             イベント.ignore()
         else:
