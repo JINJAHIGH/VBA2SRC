@@ -7,6 +7,7 @@ import subprocess
 from dataclasses import dataclass
 from itertools import batched
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from .git_identity import Git作成者の環境
 
@@ -149,6 +150,7 @@ class Git状態:
     マージ中: tuple[str, ...]
     退避一覧: tuple[退避情報, ...]
     継続操作: str = ""
+    追跡リモート: str = ""
 
 
 def 版(パス, モード, オブジェクト=""):
@@ -205,15 +207,16 @@ class Gitリポジトリ:
     def 状態(自身):
         状態 = 作業状態を読む(自身.実行("--no-optional-locks", "status", "--porcelain=v2", "--branch",
                                           "--untracked-files=all", "--ignore-submodules=none", "-z"))
-        参照 = 自身.実行("for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)", "refs/heads/", "refs/remotes/")
-        参照一覧 = tuple(ブランチ参照(名前, ID) for 名前, ID, 別名 in (
-            行.split("\0") for 行 in 参照.decode().splitlines()
-        ) if not 別名)
+        参照 = 自身.実行("for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)%00%(upstream:remotename)",
+                      "refs/heads/", "refs/remotes/")
+        参照行 = [行.split("\0") for 行 in 参照.decode().splitlines()]
+        参照一覧 = tuple(ブランチ参照(名前, ID) for 名前, ID, 別名, _ in 参照行 if not 別名)
+        追跡リモート = next((遠隔 for 名前, _, _, 遠隔 in 参照行 if 名前 == f"refs/heads/{状態[0]}"), "")
         ブランチ一覧 = tuple(枝.参照.removeprefix("refs/heads/") for 枝 in 参照一覧 if 枝.参照.startswith("refs/heads/"))
         リモート一覧 = 自身.実行("remote")
         マージ中, 継続操作 = 自身.進行中の操作を読む()
         return Git状態(*状態, ブランチ一覧, tuple(リモート一覧.decode().splitlines()), 参照一覧,
-                     マージ中, 自身.退避一覧を読む(), 継続操作)
+                     マージ中, 自身.退避一覧を読む(), 継続操作, 追跡リモート)
 
     def 進行中の操作を読む(自身):
         名前 = ("MERGE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD")
@@ -288,6 +291,79 @@ class Gitリポジトリ:
             自身.実行("commit", "--no-edit", 作成者=True)
         else:
             自身.実行("commit", "-F", "-", 入力=メッセージ.encode("utf-8"), 作成者=True)
+
+    def 選択をコミット(自身, 表示状態, メッセージ, 全体パス, 選択パス):
+        インデックス = Path(os.fsdecode(自身.実行("rev-parse", "--path-format=absolute", "--git-path", "index").rstrip(b"\r\n")))
+        ロック = インデックス.with_name(インデックス.name + ".lock")
+        try:
+            ロックファイル = ロック.open("xb")
+        except FileExistsError as 例外:
+            raise Gitエラー("別の操作がGitのインデックスを使用しています。") from 例外
+        ロックを保持 = True
+        try:
+            ロックファイル.close()
+            現在 = 自身.状態()
+            自身.作業位置を確認(現在, 表示状態)
+            if (現在.ステージ済み != 表示状態.ステージ済み or 現在.未ステージ != 表示状態.未ステージ
+                    or 現在.競合 or 現在.継続操作):
+                raise Gitエラー("変更一覧が変わりました。コミットするファイルを確認してください。")
+            if 現在.マージ中 and any(not set(変更.操作パス) <= 選択パス.keys() for 変更 in 現在.ステージ済み):
+                raise Gitエラー("マージを確定するには、ステージ済みの全ファイルを選択してください。")
+            if not 選択パス and not 現在.マージ中:
+                raise Gitエラー("コミット対象を選択してください。")
+            with TemporaryDirectory(prefix="vba2src-index-", dir=インデックス.parent) as 一時:
+                コミット用, 元 = Path(一時, "commit-index"), Path(一時, "original-index")
+                if インデックス.exists():
+                    shutil.copyfile(インデックス, コミット用)
+                    shutil.copyfile(インデックス, 元)
+                if 除外 := set(全体パス) - set(選択パス):
+                    if 現在.HEAD:
+                        自身.インデックスを合わせる(コミット用, 現在.HEAD, 除外)
+                    else:
+                        自身.実行("update-index", "--force-remove", "-z", "--stdin",
+                                 入力=自身.パスを連結(除外), 一時インデックス=コミット用)
+                if 更新 := tuple(パス for パス, 全体 in 選択パス.items() if 全体):
+                    自身.実行("add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul",
+                             入力=自身.パスを連結(更新), リテラルパス=True, 一時インデックス=コミット用)
+                # 確定前に次のインデックスを準備し、除外したファイルのステージを維持する。
+                if 選択パス:
+                    ツリー = 自身.実行("write-tree", 一時インデックス=コミット用).decode("ascii").strip()
+                    自身.インデックスを合わせる(元, ツリー, 選択パス)
+                shutil.copyfile(元, ロック)
+                引数 = ("--no-edit",) if not メッセージ and 現在.マージ中 else ("-F", "-")
+                自身.実行("commit", *引数, 入力=メッセージ.encode("utf-8"), 作成者=True, 一時インデックス=コミット用)
+                ロック.replace(インデックス)
+                ロックを保持 = False
+        finally:
+            if ロックを保持:
+                ロック.unlink(missing_ok=True)
+
+    @staticmethod
+    def パスを連結(パス一覧):
+        return b"".join(os.fsencode(パス) + b"\0" for パス in パス一覧)
+
+    def インデックスを合わせる(自身, インデックス, 版, パス一覧):
+        自身.実行("reset", "-q", 版, "--pathspec-from-file=-", "--pathspec-file-nul",
+                 入力=自身.パスを連結(パス一覧), リテラルパス=True, 一時インデックス=インデックス)
+
+    def 無視ルールを追加(自身, 表示状態, パス, フォルダ=False):
+        現在 = 自身.状態()
+        自身.作業位置を確認(現在, 表示状態)
+        if not any(項目.種別 == "?" and (
+            項目.パス.startswith(パス + "/") if フォルダ else 項目.パス == パス
+        ) for 項目 in 現在.未ステージ):
+            raise Gitエラー("対象の未追跡ファイルが見つかりません。")
+        if any(文字 in パス for 文字 in ("\r", "\n", "\0")):
+            raise Gitエラー("改行を含むパスは無視ルールに追加できません。")
+        設定 = 自身.パス / ".gitignore"
+        if 設定.is_symlink() or (設定.exists() and not 設定.is_file()):
+            raise Gitエラー("通常の .gitignore ファイルを使用してください。")
+        ルール = os.fsencode("/" + re.sub(r"([\\*?\[\] ])", r"\\\1", パス) + ("/" if フォルダ else ""))
+        with 設定.open("ab+") as ファイル:
+            ファイル.seek(0)
+            内容 = ファイル.read()
+            if ルール not in 内容.splitlines():
+                ファイル.write((b"\n" if 内容 and not 内容.endswith(b"\n") else b"") + ルール + b"\n")
 
     @staticmethod
     def 作業位置を確認(現在, 表示状態):
@@ -396,7 +472,9 @@ class Gitリポジトリ:
         追跡先 = 自身.実行("for-each-ref", "--format=%(upstream:remotename)%00%(upstream:remoteref)",
                            f"refs/heads/{ブランチ}").decode().splitlines()
         対応 = 追跡先[0].split("\0") if 追跡先 else ("", "")
-        送信先, 参照 = 対応 if 表示状態.追跡先 else (リモート, f"refs/heads/{ブランチ}")
+        送信先, 参照 = 対応 if 表示状態.追跡リモート not in ("", ".") and 表示状態.追跡先 else (
+            リモート, f"refs/heads/{ブランチ}",
+        )
         if not 送信先 or not 参照.startswith("refs/heads/"):
             raise Gitエラー("Push先のリモートブランチを確認できません。")
         自身.実行("push", "--set-upstream", "--no-follow-tags", "--", 送信先,
