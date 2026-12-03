@@ -2,8 +2,63 @@
 
 from functools import cache
 
-from PySide6.QtCore import QRectF, Qt
+from PySide6.QtCore import QRectF, QSignalBlocker, QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtWidgets import QCheckBox, QHeaderView, QStyledItemDelegate, QStyleOptionViewItem, QTreeWidget
+
+
+class ファイルのチェック(QCheckBox):
+    def nextCheckState(自身):
+        自身.setCheckState(
+            Qt.CheckState.Unchecked if 自身.checkState() == Qt.CheckState.Checked else Qt.CheckState.Checked
+        )
+
+
+class ファイル名の描画(QStyledItemDelegate):
+    def initStyleOption(自身, オプション, 位置):
+        super().initStyleOption(オプション, 位置)
+        # チェック状態は一覧のモデルで保持し、見た目は隣のQCheckBoxが描画する。
+        オプション.features &= ~QStyleOptionViewItem.ViewItemFeature.HasCheckIndicator
+
+
+class 変更ファイル一覧(QTreeWidget):
+    チェック列 = 2
+
+    def __init__(自身):
+        super().__init__()
+        自身.setColumnCount(3)
+        自身.setItemDelegateForColumn(0, ファイル名の描画(自身))
+        見出し = 自身.header()
+        見出し.setStretchLastSection(False)
+        見出し.moveSection(自身.チェック列, 0)
+        見出し.setSectionResizeMode(自身.チェック列, QHeaderView.ResizeMode.ResizeToContents)
+        自身.itemChanged.connect(自身.チェックを反映)
+
+    def チェックを取り付ける(自身, 項目):
+        チェック = ファイルのチェック()
+        チェック.setAccessibleName(f"{項目.text(0)}をコミット対象に含める")
+        チェック.setToolTip(自身.toolTip())
+        チェック.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        チェック.setContentsMargins(4, 0, 0, 0)
+        チェック.setCheckState(項目.checkState(0))
+        チェック.checkStateChanged.connect(lambda 状態: 項目.setCheckState(0, 状態))
+        サイズ = チェック.sizeHint()
+        項目.setSizeHint(自身.チェック列, QSize(サイズ.width() + 4, サイズ.height()))
+        自身.setItemWidget(項目, 自身.チェック列, チェック)
+
+    def チェックを反映(自身, 項目, 列):
+        if 列 == 0 and (チェック := 自身.itemWidget(項目, 自身.チェック列)):
+            with QSignalBlocker(チェック):
+                チェック.setCheckState(項目.checkState(0))
+
+    def keyPressEvent(自身, イベント):
+        if イベント.key() == Qt.Key.Key_Space and (項目 := 自身.currentItem()):
+            チェック = 自身.itemWidget(項目, 自身.チェック列)
+            if チェック and チェック.isEnabled():
+                チェック.click()
+                イベント.accept()
+                return
+        super().keyPressEvent(イベント)
 
 
 def 同期先(状態):

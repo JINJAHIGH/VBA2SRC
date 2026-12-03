@@ -27,7 +27,6 @@ from PySide6.QtWidgets import (
     QSplitter,
     QTabWidget,
     QToolButton,
-    QTreeWidget,
     QTreeWidgetItem,
 )
 
@@ -38,7 +37,7 @@ from ..git_report import Git比較をHTML保存, Git比較範囲
 from ..git_repository import Gitエラー, Gitリポジトリ, Git変更, 競合情報
 from .diff_view import 差分ビュー
 from .git_actions import Git追加操作
-from .git_controls import ファイルアイコン, 取得アイコン, 取得時刻の表示, 同期先, 同期表示
+from .git_controls import ファイルアイコン, 取得アイコン, 取得時刻の表示, 同期先, 同期表示, 変更ファイル一覧
 from .widgets import 比較HTML保存先を選ぶ, パスを開く, パネル, ボタン, ラベル, 横並び
 
 データ役割 = Qt.ItemDataRole.UserRole
@@ -229,13 +228,11 @@ class Git画面:
         メニュー.addSeparator()
         メニュー.addAction("フィルターを解除", 自身.絞り込みを解除)
         横並び(配置, 絞込, 自身.検索欄)
-        自身.変更一覧 = QTreeWidget()
+        自身.変更一覧 = 変更ファイル一覧()
         自身.変更一覧.setAccessibleName("変更ファイル")
         自身.変更一覧.setToolTip("チェックを入れたファイルをコミットに含めます。")
         自身.変更一覧.setRootIsDecorated(False)
-        自身.変更一覧.setColumnCount(2)
         自身.変更一覧.setHeaderHidden(True)
-        自身.変更一覧.header().setStretchLastSection(False)
         自身.変更一覧.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         自身.変更一覧.header().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         自身.変更一覧.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
@@ -520,6 +517,7 @@ class Git画面:
                 項目.setToolTip(1, 種別)
                 項目.setData(1, Qt.ItemDataRole.AccessibleTextRole, 種別)
                 項目.setIcon(1, ファイルアイコン(行.表示種別, 自身.アプリ.設定.外観 == "dark"))
+                自身.変更一覧.チェックを取り付ける(項目)
                 if 選択 and 選択.パス == パス:
                     選択先 = 項目
             自身.変更一覧.setCurrentItem(選択先 or 自身.変更一覧.topLevelItem(0))
@@ -535,6 +533,7 @@ class Git画面:
         with QSignalBlocker(自身.変更一覧):
             for 項目, _ in 自身.変更項目():
                 項目.setCheckState(0, Qt.CheckState.Checked if 選択 else Qt.CheckState.Unchecked)
+                自身.変更一覧.チェックを反映(項目, 0)
         自身.絞り込む()
         自身.操作を更新()
 
