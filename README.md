@@ -187,6 +187,8 @@ macOS、実SMB共有、Python未導入のクリーンWindows VMは未検証で�
 
 ## Git（BETA）
 
+[Git利用ガイド（PDF）](docs/VBA2SRC-Git-Guide-ja.pdf) では、基本用語からコミット、共同作業、競合解消までを売上集計ツールの例で説明します。
+
 Git for Windowsをインストールし、`git` をPATHに設定してください。サイドバーの **Git → 開く** から、既存の作業フォルダを開くか、社内GitのURLや共有リポジトリのフルパスを指定してクローンできます。リモート認証とフックには既存のGit設定を使います。
 
 VBA2SRCが作成するコミットの作成者名はWindowsのログオン名、メールは `ログオン名@jinjadevelopment.net` です。運用先のドメインは、既定のVBAパスワード候補と同じ外部設定ファイル `vba2src_config.py` で `Gitメールドメイン = "example.co.jp"` のように指定できます。単一EXE配布では `dist` フォルダの一つ上にこのファイルを置きます。ドメインは操作時に読み込まれるので、変更後の再ビルドは不要です。
