@@ -1,11 +1,13 @@
 """既定の保存先、外観、書体と既存の利用者設定を編集する。"""
 
 import os
+from dataclasses import replace
 from subprocess import SubprocessError
 
+from PySide6.QtCore import QSignalBlocker
 from PySide6.QtGui import QFont, QFontInfo
 from PySide6.QtWidgets import (
-    QComboBox,
+    QCheckBox,
     QDialog,
     QFontComboBox,
     QMessageBox,
@@ -26,6 +28,7 @@ class 設定画面(QDialog):
         自身.setWindowTitle("VBA2SRC | 設定")
         自身.resize(535, 430)
         自身.確定 = 確定
+        自身.保存済み = 設定
         配置 = QVBoxLayout(自身)
         タブ = QTabWidget()
         配置.addWidget(タブ, 1)
@@ -35,9 +38,7 @@ class 設定画面(QDialog):
         タブ.addTab(自身.保護設定, "VBA保護")
         自身.保存先 = パス欄(内容, "既定の出力先フォルダ")
         内容.addWidget(ラベル("空欄の場合は対象ファイルと同じフォルダ", "hint"))
-        自身.外観 = QComboBox()
-        自身.外観.addItem("ライト", "light")
-        自身.外観.addItem("ダーク", "dark")
+        自身.外観 = QCheckBox("ダークモード")
         横並び(内容, ラベル("外観"), 自身.外観, None)
         自身.書体欄 = []
         for 名前, 最小, 最大 in (("画面", 9, 14), ("コード", 8, 24)):
@@ -50,22 +51,40 @@ class 設定画面(QDialog):
             自身.書体欄.append((書体, サイズ))
         横並び(内容, ボタン("フォントを既定値に戻す", 自身.フォントを初期化), None)
         if os.name == "nt":
-            横並び(内容, ボタン("タスクバーに追加", 自身.タスクバーへ追加), None)
+            横並び(内容, ボタン("タスクバーに追加（開発中）", 自身.タスクバーへ追加), None)
         内容.addStretch()
 
         自身.案内 = ラベル("", "muted")
         自身.案内.setWordWrap(True)
         配置.addWidget(自身.案内)
-        横並び(配置, ボタン("すべて既定値に戻す", 自身.初期化), None,
+        初期化ボタン = ボタン("すべて既定値に戻す", 自身.初期化)
+        初期化ボタン.setObjectName("resetDefaults")
+        横並び(配置, 初期化ボタン, None,
              ボタン("キャンセル", 自身.reject), ボタン("保存", 自身.保存, 強調=True))
         自身.設定を表示(設定)
-        自身.表示当初 = 自身.入力値()
+        自身.外観.toggled.connect(自身.外観を変更)
 
     def 設定を表示(自身, 設定):
         自身.保存先.setText(設定.保存先)
         自身.出力フォルダ名 = 設定.出力フォルダ名
-        自身.外観.setCurrentIndex(自身.外観.findData(設定.外観))
+        with QSignalBlocker(自身.外観):
+            自身.外観.setChecked(設定.外観 == "dark")
         自身.フォントを表示(設定)
+
+    def 外観を変更(自身, ダーク):
+        設定 = replace(自身.保存済み, 外観="dark" if ダーク else "light")
+        if 設定 == 自身.保存済み:
+            return
+        try:
+            設定を保存(設定)
+        except OSError as 例外:
+            with QSignalBlocker(自身.外観):
+                自身.外観.setChecked(自身.保存済み.外観 == "dark")
+            自身.案内.setText(f"外観を保存できませんでした。{例外}")
+            return
+        自身.保存済み = 設定
+        自身.案内.clear()
+        自身.確定(設定)
 
     def フォントを初期化(自身):
         自身.フォントを表示(GUI設定())
@@ -85,22 +104,16 @@ class 設定画面(QDialog):
         )
 
     def 初期化(自身):
-        if not 自身.確認("既定値に戻す", "すべての項目を既定値に戻しますか？ 保存するまでは反映されません。"):
+        if not 自身.確認("既定値に戻す", "すべての項目を既定値に戻しますか？ 外観はすぐに反映されます。"):
             return
         自身.設定を表示(GUI設定())
         自身.保護設定.初期化()
         自身.案内.clear()
+        自身.外観を変更(False)
 
     def 確認(自身, 題名, 本文):
         ボタン = QMessageBox.StandardButton
         return QMessageBox.question(自身, 題名, 本文, ボタン.Yes | ボタン.No, ボタン.No) == ボタン.Yes
-
-    def reject(自身):
-        if 自身.入力値() != 自身.表示当初 and not 自身.確認(
-            "変更を破棄", "保存されていない設定があります。変更を破棄しますか？"
-        ):
-            return
-        super().reject()
 
     def 入力値(自身):
         (画面書体, 画面サイズ), (コード書体, コードサイズ) = (
@@ -109,7 +122,7 @@ class 設定画面(QDialog):
             for 名前 in (書体.currentFont().family(),)
         )
         return GUI設定(
-            保存先=パス入力値(自身.保存先), 外観=自身.外観.currentData(),
+            保存先=パス入力値(自身.保存先), 外観="dark" if 自身.外観.isChecked() else "light",
             画面フォント=画面書体, 画面サイズ=画面サイズ,
             コードフォント=コード書体, コードサイズ=コードサイズ,
             VBA候補=自身.保護設定.設定値(),

@@ -1,6 +1,7 @@
 """コードとの差分行番号を揃え、コメントとミニマップを表示する。"""
 
 from collections import defaultdict
+from html import escape
 
 from PySide6.QtCore import QEvent, QRect, Qt
 from PySide6.QtGui import QColor, QKeySequence, QPainter, QShortcut, QTextCursor, QTextFormat
@@ -19,7 +20,7 @@ from ..comparison_store import コメント範囲を割り当て
 from .code_navigation import コード先頭ボタン
 from .line_comment import コメントプレビュー
 from .minimap import ミニマップ
-from .style import コード書体
+from .style import コード書体, 差分数を着色
 from .widgets import コメント印, ラベル
 
 
@@ -385,7 +386,7 @@ class 差分コード(QPlainTextEdit):
 
 
 class 差分ビュー(QWidget):
-    def __init__(自身, 設定, コメントを開く):
+    def __init__(自身, 設定, コメントを開く, *, 数を着色=False):
         super().__init__()
         配置 = QVBoxLayout(自身)
         配置.setContentsMargins(0, 0, 0, 0)
@@ -393,6 +394,10 @@ class 差分ビュー(QWidget):
         自身.名前.setWordWrap(True)
         配置.addWidget(自身.名前)
         自身.集計 = ラベル("", "muted")
+        自身.数を着色 = 数を着色
+        自身.ダーク = 設定.外観 == "dark"
+        自身.集計内容 = ("", None, "")
+        自身.集計注意 = ""
         配置.addWidget(自身.集計)
         行 = QHBoxLayout()
         行.setSpacing(4)
@@ -404,7 +409,9 @@ class 差分ビュー(QWidget):
 
     def 案内を表示(自身, 案内):
         自身.名前.setText("差分")
-        自身.集計.setText(案内)
+        自身.集計内容 = (案内, None, "")
+        自身.集計注意 = ""
+        自身.集計を描画()
         自身.コード.内容を設定(())
 
     def 表示(自身, 項目, コメント):
@@ -416,17 +423,40 @@ class 差分ビュー(QWidget):
 
     def 集計を設定(自身, 項目, 行一覧, コメント):
         状態 = "差分なし" if 項目.状態 == "同一" else 項目.状態
+        件数, 補足 = None, ""
         if 項目.種類 == "バイナリファイル":
             状態 = "バイナリ  ・  " + 状態
         elif 項目.状態 != "同一":
             追加 = sum(行[0] == "追加" for 行 in 行一覧)
             削除 = sum(行[0] == "削除" for 行 in 行一覧)
-            状態 += f"  ・  +{追加}  −{削除}"
+            件数 = 追加, 削除
         if not 行一覧:
-            状態 += "  ・  内容は空です。"
+            補足 += "  ・  内容は空です。"
         if コメント:
-            状態 += f"  ・  コメント {len(コメント)} 件"
-        自身.集計.setText(状態)
+            補足 += f"  ・  コメント {len(コメント)} 件"
+        自身.集計内容 = (状態, 件数, 補足)
+        自身.集計注意 = ""
+        自身.集計を描画()
+
+    def 集計に追記(自身, 注意):
+        自身.集計注意 = 注意
+        自身.集計を描画()
+
+    def 集計を描画(自身):
+        状態, 件数, 補足 = 自身.集計内容
+        注意 = "\n" + 自身.集計注意 if 自身.集計注意 else ""
+        if 自身.数を着色 and 件数:
+            追加 = 差分数を着色(件数[0], "+", 自身.ダーク, 追加=True)
+            削除 = 差分数を着色(件数[1], "−", 自身.ダーク, 追加=False)
+            本文 = f"{escape(状態)}  ・  {追加}  {削除}{escape(補足 + 注意)}".replace("\n", "<br>")
+            自身.集計.setTextFormat(Qt.TextFormat.RichText)
+        else:
+            個数 = f"  ・  +{件数[0]}  −{件数[1]}" if 件数 else ""
+            本文 = 状態 + 個数 + 補足 + 注意
+            自身.集計.setTextFormat(Qt.TextFormat.PlainText)
+        自身.集計.setText(本文)
 
     def 配色を反映(自身, ダーク):
         自身.コード.配色を反映(ダーク)
+        自身.ダーク = ダーク
+        自身.集計を描画()

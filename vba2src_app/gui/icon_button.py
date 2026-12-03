@@ -3,7 +3,7 @@
 from functools import cache
 
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPalette
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPalette, QTransform
 from PySide6.QtWidgets import QPushButton
 
 # Fonticons, Inc. / CC BY 4.0。16×16に正規化した輪郭。出典はassets/fontawesome/README.md。
@@ -172,8 +172,9 @@ class 丸アイコンボタン(QPushButton):
         自身.setFixedSize(ボタンサイズ, ボタンサイズ)
         自身.clicked.connect(処理)
 
-    def 表示を設定(自身, アイコン, 名前):
-        自身.パス = 描画パス(アイコン)
+    def 表示を設定(自身, アイコン, 名前, *, 傾き=0):
+        パス = 描画パス(アイコン)
+        自身.パス = QTransform().translate(8, 8).rotate(傾き).translate(-8, -8).map(パス) if 傾き else パス
         自身.setAccessibleName(名前)
         自身.setToolTip(名前)
         自身.update()

@@ -121,6 +121,7 @@ def JSONを書き出す(パス, 内容):
 def 入力を保存形式に変換(項目):
     return {
         "source_path": str(項目.パス),
+        "source_modified_at": 項目.更新日時,
         "status": 項目.状態,
         "diagnostic": 項目.診断,
         "files": {
@@ -223,7 +224,10 @@ def 入力を読む(行):
                  and 詳細状態 in 処理状態 and isinstance(理由, str))
         明細.append((Path(路), 詳細状態, 理由))
     除外 = frozenset(相対パスを読む(項目) for 項目 in 行["excluded_paths"])
-    return 抽出項目(Path(元パス), None, 状態, 診断, 比較内容, {}, tuple(明細), 除外)
+    更新日時 = 行.get("source_modified_at")
+    if 更新日時 is not None:
+        日時を確認(更新日時)
+    return 抽出項目(Path(元パス), None, 状態, 診断, 比較内容, {}, tuple(明細), 除外, 更新日時)
 
 
 def 比較記録を読む(フォルダ):

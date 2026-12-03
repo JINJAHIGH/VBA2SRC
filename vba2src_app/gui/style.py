@@ -17,6 +17,12 @@ def 基本スタイル(アプリ):
     アプリ.setStyle("windows11" if "windows11" in QStyleFactory.keys() else "Fusion")
 
 
+def 差分数を着色(件数, 符号, ダーク, *, 追加):
+    色一覧 = ("#77d599", "#ff9298", "#b1b3be") if ダーク else ("#20723b", "#ad2730", "#5e6270")
+    色 = 色一覧[0 if 追加 else 1] if 件数 else 色一覧[2]
+    return f'<span style="color:{色}">{符号}{件数}</span>'
+
+
 def コード書体(設定):
     書体 = QFont(設定.コードフォント)
     if not 設定.コードフォント:
@@ -71,7 +77,9 @@ def 外観を適用(設定):
         QToolButton#gitCompact::menu-indicator {{ subcontrol-origin: padding; subcontrol-position: right center; right: 4px; }}
         QPushButton#gitCompact:checked {{ background: {強調}; border-color: {強調};
                                           color: {'#14171d' if ダーク else 'white'}; }}
-        QFrame#gitDivider {{ background: {'#666a74' if ダーク else '#a9aeb9'}; }}
+        QSplitter#gitToolbarSplitter::handle {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+                stop:0 transparent, stop:0.43 transparent, stop:0.44 {枠}, stop:0.56 {枠},
+                stop:0.57 transparent, stop:1 transparent); }}
         QLabel#gitUploadDrop {{ background: {面}; color: {強調}; border: 2px dashed {強調};
                                border-radius: 8px; font-weight: 650; }}
         QLabel#section {{ font-weight: 650; }}
@@ -99,7 +107,9 @@ def 外観を適用(設定):
         QWidget#gitPage QPushButton#accent:disabled {{ background: {背景}; color: {補助}; border-color: {枠}; }}
         QPushButton#navigation {{ text-align: left; padding: 9px 14px; border: 1px solid transparent;
                                   background: transparent; }}
-        QPushButton#navigation:hover, QPushButton#navigation:checked {{ background: {選択}; color: {強調}; }}
+        QPushButton#navigation:hover:!checked {{ background: {'#414349' if ダーク else '#e1e1e7'}; color: {文字}; }}
+        QPushButton#navigation:checked {{ background: {選択}; color: {強調}; }}
+        QPushButton#resetDefaults:hover {{ background: {'#a83242' if ダーク else '#bc2938'}; color: white; }}
         QPushButton#navigation:focus {{ border-color: {強調}; }}
         QLineEdit, QPlainTextEdit, QTableView, QListView {{
             background: {面}; border: 1px solid {枠}; border-radius: 8px; padding: 4px;

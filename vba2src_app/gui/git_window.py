@@ -4,6 +4,8 @@ import os
 import shutil
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from datetime import datetime
+from html import escape
 from pathlib import Path
 from time import time
 
@@ -26,7 +28,6 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QFileDialog,
-    QFrame,
     QHeaderView,
     QInputDialog,
     QLineEdit,
@@ -51,6 +52,7 @@ from ..formats import 対応拡張子
 from ..git_preview import 変更の差分, 変更の表示名, 状態名, 表示用の行
 from ..git_report import Git比較をHTML保存, Git比較範囲
 from ..git_repository import Gitエラー, Gitリポジトリ, Git変更, 競合情報
+from ..paths import 日本時間
 from .diff_view import 差分ビュー
 from .git_actions import Git追加操作
 from .git_controls import (
@@ -61,8 +63,10 @@ from .git_controls import (
     同期先,
     同期表示,
     変更ファイル一覧,
+    履歴一覧,
     絞り込みアイコン,
 )
+from .style import 差分数を着色
 from .widgets import 比較HTML保存先を選ぶ, パスを開く, パネル, ボタン, ラベル, 全形式, 対応形式, 横並び
 
 データ役割 = Qt.ItemDataRole.UserRole
@@ -136,7 +140,6 @@ class Git画面:
 
         ツールバー, 上部 = パネル(余白=10, 種類="gitToolbar")
         上部.setSpacing(5)
-        上部.addWidget(ラベル("現在のリポジトリ", "section"))
         自身.リポジトリ欄 = 一覧入力("リポジトリ", 7)
         自身.リポジトリ欄.activated.connect(自身.最近を開く)
         自身.最近を表示()
@@ -164,13 +167,20 @@ class Git画面:
         自身.更新 = ボタン("更新", 自身.更新する)
         自身.更新.setToolTip("リポジトリの状態を再読み込み")
         自身.管理, 管理メニュー = メニューボタン("操作")
-        区切り = QFrame()
-        区切り.setObjectName("gitDivider")
-        区切り.setFixedSize(1, 24)
-        上段 = 横並び(上部, 自身.リポジトリ欄, 追加, 区切り, 自身.ブランチ欄, 自身.新規)
-        上段.setAlignment(区切り, Qt.AlignmentFlag.AlignVCenter)
-        上段.setStretch(0, 3)
-        上段.setStretch(3, 2)
+        自身.上段の分割 = QSplitter()
+        自身.上段の分割.setObjectName("gitToolbarSplitter")
+        自身.上段の分割.setHandleWidth(9)
+        自身.上段の分割.setChildrenCollapsible(False)
+        for 見出し, 一覧, 操作 in (("現在のリポジトリ", 自身.リポジトリ欄, 追加),
+                                 ("現在のブランチ", 自身.ブランチ欄, 自身.新規)):
+            欄, 欄配置 = パネル(余白=0)
+            欄配置.setSpacing(5)
+            欄配置.addWidget(ラベル(見出し, "section"))
+            横並び(欄配置, 一覧, 操作).setStretch(0, 1)
+            自身.上段の分割.addWidget(欄)
+        自身.上段の分割.setSizes((560, 380))
+        自身.上段の分割.handle(1).setToolTip("左右にドラッグして選択欄の幅を調整")
+        上部.addWidget(自身.上段の分割)
         自身.同期状態 = ラベル("リポジトリを開いてください。", "muted")
         自身.同期状態.setWordWrap(True)
         自身.同期状態.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
@@ -227,7 +237,7 @@ class Git画面:
         自身.モジュール欄.activated.connect(自身.モジュールを表示)
         自身.モジュール欄.hide()
         右配置.addWidget(自身.モジュール欄)
-        自身.差分 = 差分ビュー(アプリ.設定, None)
+        自身.差分 = 差分ビュー(アプリ.設定, None, 数を着色=True)
         自身.差分.名前.hide()
         自身.差分.集計.setWordWrap(True)
         自身.差分.案内を表示("リポジトリを開くと変更と履歴を確認できます。")
@@ -236,7 +246,7 @@ class Git画面:
         分割.setChildrenCollapsible(False)
         分割.addWidget(自身.タブ)
         分割.addWidget(右側)
-        分割.setSizes([280, 600])
+        分割.setSizes([312, 600])
         分割.setStretchFactor(1, 1)
         配置.addWidget(分割, 1)
         自身.追加操作 = Git追加操作(自身, 管理メニュー)
@@ -349,7 +359,7 @@ class Git画面:
         自身.履歴に戻る = ボタン("ブランチ履歴に戻る", 自身.通常履歴に戻る)
         自身.履歴に戻る.hide()
         配置.addWidget(自身.履歴に戻る)
-        自身.履歴一覧 = QListWidget()
+        自身.履歴一覧 = 履歴一覧()
         自身.履歴一覧.setAccessibleName("コミット履歴")
         自身.履歴一覧.currentItemChanged.connect(自身.コミットを選ぶ)
         配置.addWidget(自身.履歴一覧, 2)
@@ -571,16 +581,7 @@ class Git画面:
             for 名前 in 状態.ブランチ一覧:
                 自身.ブランチ欄.addItem(名前, 名前)
             自身.ブランチ欄.setCurrentIndex(max(0, 自身.ブランチ欄.findData(状態.ブランチ)))
-        同期 = (f"{状態.追跡先}　↑ {状態.送信待ち}　↓ {状態.取得待ち}" if 状態.追跡先
-              else "追跡先なし" if 状態.リモート一覧 else "ローカルリポジトリ")
-        if 状態.競合:
-            同期 += f"　・　競合 {len(状態.競合)} 件"
-        elif 状態.マージ中:
-            同期 += "　・　マージを確定できます"
-        if 状態.継続操作:
-            同期 += f"　・　{Git.継続できる操作.get(状態.継続操作, 状態.継続操作)} 進行中"
-        自身.同期状態.setText(同期)
-        自身.同期状態.setToolTip(同期)
+        自身.同期概要を表示()
         自身.中止.setVisible(bool(状態.マージ中))
         自身.変更を表示(状態)
         自身.全履歴 = 履歴
@@ -590,6 +591,31 @@ class Git画面:
         自身.退避一覧を表示(状態.退避一覧)
         自身.操作を更新()
         自身.タブを切り替える(自身.タブ.currentIndex())
+
+    def 同期概要を表示(自身):
+        状態 = 自身.状態
+        if 状態 is None:
+            return
+        同期 = (f"{状態.追跡先}　↑ {状態.送信待ち}　↓ {状態.取得待ち}" if 状態.追跡先
+              else "追跡先なし" if 状態.リモート一覧 else "ローカルリポジトリ")
+        if 状態.競合:
+            同期 += f"　・　競合 {len(状態.競合)} 件"
+        elif 状態.マージ中:
+            同期 += "　・　マージを確定できます"
+        if 状態.継続操作:
+            同期 += f"　・　{Git.継続できる操作.get(状態.継続操作, 状態.継続操作)} 進行中"
+        自身.同期状態.setToolTip(同期)
+        表示 = escape(同期)
+        if 状態.追跡先:
+            ダーク = 自身.アプリ.設定.外観 == "dark"
+            # ハイライトする文字列は、追跡先名より後ろにある同期件数だけ。
+            左 = escape(状態.追跡先)
+            記号 = f"　↑ {状態.送信待ち}　↓ {状態.取得待ち}"
+            送信 = 差分数を着色(状態.送信待ち, "↑ ", ダーク, 追加=True)
+            取得 = 差分数を着色(状態.取得待ち, "↓ ", ダーク, 追加=False)
+            表示 = f"{左}　{送信}　{取得}{escape(同期[len(状態.追跡先) + len(記号):])}"
+        自身.同期状態.setTextFormat(Qt.TextFormat.RichText)
+        自身.同期状態.setText(表示)
 
     def 変更を表示(自身, 状態):
         選択 = 自身.現在の変更行()
@@ -1243,7 +1269,7 @@ class Git画面:
             自身.変更ファイルを表示(自身.履歴ファイル, 一覧)
             自身.履歴差分を開く(自身.履歴ファイル.currentItem())
 
-        自身.処理する("コミットの変更を読み込んでいます…", lambda: リポジトリ.コミットの変更(コミット), 完了)
+        自身.プレビューを実行(lambda: リポジトリ.コミットの変更(コミット), 完了)
 
     def 履歴差分を開く(自身, 項目, *_):
         一覧 = 自身.一覧内の変更(自身.履歴ファイル)
@@ -1259,7 +1285,7 @@ class Git画面:
             範囲 = Git比較範囲("コミット", "第1親" if コミット.親 else "初回コミット前",
                           コミット.件名 or "コミット", 一覧, コミット.親, コミット.ID)
         if 項目:
-            自身.差分を開く(項目.data(データ役割), 自身.履歴比較名 or "コミット", 範囲=範囲)
+            自身.差分を開く(項目.data(データ役割), 自身.履歴比較名 or "コミット", 範囲=範囲, プレビュー=True)
         else:
             自身.差分をクリア("表示するファイルの差分はありません。")
             自身.HTML出力対象を設定(範囲)
@@ -1271,12 +1297,13 @@ class Git画面:
         with QSignalBlocker(自身.履歴一覧):
             自身.履歴一覧.clear()
             for コミット in 履歴:
+                日時 = datetime.fromisoformat(コミット.日時).astimezone(日本時間).strftime("%Y-%m-%d %H:%M:%S")
                 項目 = QListWidgetItem(
-                    f"{コミット.件名 or '（件名なし）'}\n{コミット.ID[:8]}  ·  {コミット.作成者}  ·  {コミット.日時[:10]}"
+                    f"{コミット.件名 or '（件名なし）'}\n{コミット.ID[:8]}  ·  {コミット.作成者}  ·  {日時}"
                 )
                 項目.setToolTip(f"{コミット.日時}\n{コミット.ID}")
                 項目.setData(データ役割, コミット)
-                自身.履歴一覧.addItem(項目)
+                自身.履歴一覧.項目を追加(項目)
             自身.履歴一覧.setCurrentRow(0)
 
     def 通常履歴に戻る(自身):
@@ -1431,10 +1458,10 @@ class Git画面:
             else:
                 自身.差分.表示(応答, {})
             if 注意:
-                自身.差分.集計.setText(f"{自身.差分.集計.text()}\n{注意}")
+                自身.差分.集計に追記(注意)
             自身.アプリ.状態を表示("差分の確認が完了しました。")
 
-        if 自身.タブ.currentIndex() == 0:
+        if 自身.タブ.currentIndex() in (0, 1):
             自身.プレビューを実行(lambda: 表示用の行(項目), 完了)
         else:
             自身.処理する("差分を整形しています…", lambda: 表示用の行(項目), 完了)

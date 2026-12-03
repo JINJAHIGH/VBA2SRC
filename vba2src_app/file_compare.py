@@ -1,5 +1,6 @@
 """比較モードに応じて、ファイルやフォルダを比較対象にまとめる。"""
 
+from datetime import datetime
 from pathlib import Path
 
 from .batch import (
@@ -14,6 +15,7 @@ from .comparison_html import 比較HTMLファイル名, 現在の比較をHTML�
 from .comparison_store import 比較日時を取得, 比較記録, 比較記録を保存
 from .file_content import 内容を読む
 from .formats import 比較モード一覧 as 比較モード一覧
+from .paths import 日本時間
 
 ファイル内容 = Path("ファイル内容")
 
@@ -98,12 +100,20 @@ def 比較を実行(本文, モード, 出力先, 出力名, 進捗, *, まと�
     if モード not in 比較モード一覧:
         raise ValueError("比較モードを選択してください。")
     対象 = 比較対象を準備(本文, モード)
+    更新日時 = {}
+    for パス in 対象:
+        try:
+            更新日時[パス] = datetime.fromtimestamp(パス.stat().st_mtime, 日本時間).isoformat(timespec="seconds")
+        except (OSError, OverflowError, ValueError):
+            pass
     フォルダ = 作業フォルダを作成(出力先, 出力名, "比較結果") if 出力先 is not None else None
     日時 = 比較日時を取得()
     if モード == "Officeファイル":
         結果 = 一括抽出(対象, フォルダ, 進捗, まとめ=まとめ, 詳細ログ=詳細ログ)
     else:
         結果 = ファイルを比較(対象, モード, フォルダ, 進捗, まとめ, 詳細ログ)
+    for 項目 in 結果:
+        項目.更新日時 = 更新日時.get(項目.パス)
     記録 = 比較記録(フォルダ, 日時, モード, 結果)
     if フォルダ is not None:
         if モード != "Officeファイル":

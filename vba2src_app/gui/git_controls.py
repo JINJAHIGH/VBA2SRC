@@ -1,10 +1,45 @@
 """Git画面で使う同期表示とファイル状態のアイコン。"""
 
 from functools import cache
+from html import escape
 
-from PySide6.QtCore import QEvent, QObject, QRectF, QSignalBlocker, QSize, Qt
+from PySide6.QtCore import QEvent, QObject, QRectF, QSignalBlocker, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
-from PySide6.QtWidgets import QCheckBox, QHeaderView, QStyledItemDelegate, QStyleOptionViewItem, QTreeWidget
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QHeaderView,
+    QLabel,
+    QListWidget,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
+    QTreeWidget,
+)
+
+
+class 履歴の文面(QLabel):
+    選択 = Signal()
+
+    def mousePressEvent(自身, イベント):
+        if イベント.button() == Qt.MouseButton.LeftButton:
+            自身.選択.emit()
+        super().mousePressEvent(イベント)
+
+
+class 履歴一覧(QListWidget):
+    def 項目を追加(自身, 項目):
+        本文 = 項目.text()
+        件名, _, 詳細 = 本文.partition("\n")
+        文面 = 履歴の文面(f"{escape(件名)}<br><small>{escape(詳細).replace('  ·  ', '  ·  ')}</small>")
+        文面.setTextFormat(Qt.TextFormat.RichText)
+        文面.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        文面.setContentsMargins(3, 0, 3, 0)
+        文面.setToolTip(項目.toolTip())
+        文面.選択.connect(lambda: 自身.setCurrentItem(項目))
+        項目.setSizeHint(文面.sizeHint())
+        項目.setText("")
+        項目.setData(Qt.ItemDataRole.AccessibleTextRole, 本文)
+        自身.addItem(項目)
+        自身.setItemWidget(項目, 文面)
 
 
 class Gitドロップ(QObject):

@@ -1,6 +1,7 @@
 """固定表示と左端からの一時表示を、同じサイドバーで切り替える。"""
 
 from PySide6.QtCore import QEvent, QTimer
+from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import QHBoxLayout, QWidget
 
 from .icon_button import 丸アイコンボタン
@@ -23,13 +24,13 @@ class サイドバー(QWidget):
         自身.欄.setParent(自身)
         自身.閉じる = 丸アイコンボタン(
             "angles-left", "サイドバーを折りたたむ", 自身.固定を切り替える,
-            白背景=True, アイコンサイズ=11, ボタンサイズ=24,
+            白背景=True, アイコンサイズ=13, ボタンサイズ=24,
         )
         横並び(自身.ナビ, ラベル("VBA2SRC", "brand"), None, 自身.閉じる)
 
         自身.開く = 丸アイコンボタン(
             "table-columns", "サイドバーを表示する", 自身.ボタンから表示する,
-            白背景=True, アイコンサイズ=11, ボタンサイズ=24,
+            白背景=True, アイコンサイズ=13, ボタンサイズ=24,
         )
         自身.開く.setParent(自身.余白)
         自身.端 = QWidget(自身)
@@ -61,7 +62,7 @@ class サイドバー(QWidget):
         アイコン, 名前 = (
             ("angles-left", "サイドバーを折りたたむ") if 自身.固定 else ("thumbtack", "サイドバーを固定")
         )
-        自身.閉じる.表示を設定(アイコン, 名前)
+        自身.閉じる.表示を設定(アイコン, 名前, 傾き=0 if 自身.固定 else 32)
         自身.配置を更新()
         if not 自身.固定:
             自身.開く.setFocus()
@@ -87,13 +88,21 @@ class サイドバー(QWidget):
         super().resizeEvent(イベント)
         自身.配置を更新()
 
+    def showEvent(自身, イベント):
+        super().showEvent(イベント)
+        自身.window().installEventFilter(自身)
+
     def eventFilter(自身, 部品, イベント):
         種類 = イベント.type()
         if 部品 is 自身.端 and 種類 == QEvent.Type.Enter and not 自身.固定:
             自身.一時表示する()
-        elif 部品 is 自身.欄 and not 自身.固定:
+        elif 自身.一時表示 and 部品 is 自身.window() and 種類 == QEvent.Type.Leave:
+            自身.待機.start(500)
+        elif 部品 is 自身.欄 and 自身.一時表示:
             if 種類 == QEvent.Type.Leave:
-                自身.待機.start()
+                画面 = 自身.window()
+                画面内 = 画面.rect().contains(画面.mapFromGlobal(QCursor.pos()))
+                自身.待機.start(160 if 画面内 else 500)
             elif 種類 == QEvent.Type.Enter:
                 自身.待機.stop()
         return super().eventFilter(部品, イベント)

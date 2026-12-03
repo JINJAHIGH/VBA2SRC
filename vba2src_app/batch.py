@@ -25,6 +25,7 @@ class 抽出項目:
     検索内容: dict
     処理明細: tuple = ()
     比較対象外: frozenset = frozenset()
+    更新日時: str | None = None
 
 
 def パス一覧を読む(本文, *, フォルダを許可=False):

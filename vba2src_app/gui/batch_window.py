@@ -1,6 +1,7 @@
 """比較と検索の入力を組み立て、共通処理の結果を画面に結びつける。"""
 
 from collections import Counter, defaultdict
+from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import QEasingCurve, QEvent, QSignalBlocker, Qt, QVariantAnimation
@@ -10,7 +11,6 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QFileDialog,
-    QHeaderView,
     QLineEdit,
     QMenu,
     QPlainTextEdit,
@@ -23,6 +23,8 @@ from PySide6.QtWidgets import (
 
 from ..console import 表示値
 from ..formats import 対応拡張子, 比較モード一覧
+from ..paths import 日本時間
+from .comparison_list import 差分状態役割, 比較パスの描画
 from .icon_button import 丸アイコンボタン
 from .widgets import (
     比較HTML保存先を選ぶ,
@@ -33,9 +35,11 @@ from .widgets import (
     パス入力値,
     パス欄,
     パネル,
+    ヘルプボタン,
     ボタン,
     ラベル,
     全形式,
+    出力オプションを配置,
     対応形式,
     横並び,
     表,
@@ -63,7 +67,7 @@ class 一括画面(QWidget):
             配置.addWidget(ラベル("比較", "heading"))
         自身.タブ = QTabWidget()
         配置.addWidget(自身.タブ, 1)
-        自身.タブ.addTab(スクロール欄(自身.条件画面()), "条件")
+        自身.タブ.addTab(スクロール欄(自身.条件画面()), "条件" if 自身.検索 else "比較設定")
         自身.結果プレースホルダー = QWidget()
         自身.タブ.addTab(自身.結果プレースホルダー, "結果")
         自身.差分 = None
@@ -86,9 +90,12 @@ class 一括画面(QWidget):
         else:
             自身.比較モード = QComboBox()
             自身.比較モード.addItems(比較モード一覧)
-            自身.閲覧のみ = QCheckBox("閲覧のみ")
-            自身.閲覧のみ.setChecked(True)
-            横並び(内容, ラベル("比較モード", "section"), 自身.比較モード, 自身.閲覧のみ, None)
+            自身.ファイル出力 = QCheckBox("ファイル出力")
+            モードヘルプ = ヘルプボタン("比較モード",
+                "自動\nすべてのファイルを対象にし、OfficeファイルはVBAや設定を抽出して比較します。\n\n"
+                "Officeファイル\n対応するOfficeファイルのVBAや設定を抽出して比較します。ほかの拡張子は対象外です。\n\n"
+                "通常ファイル\nすべてのファイルを対象にし、Officeファイルはバイナリとして比較します。")
+            横並び(内容, ラベル("比較モード", "section"), 自身.比較モード, モードヘルプ, 自身.ファイル出力, None)
 
         パス枠, パス配置 = パネル(余白=0)
         自身.ファイル一覧 = パス一覧入力()
@@ -142,17 +149,21 @@ class 一括画面(QWidget):
         配置.addWidget(出力枠)
         自身.出力先 = パス欄(出力配置, "出力先フォルダ", 自身.アプリ.設定.保存先)
         if not 自身.検索:
+            出力配置.addWidget(ラベル("出力フォルダ名", "section"))
             自身.出力名 = QLineEdit()
+            自身.出力名.setAccessibleName("出力フォルダ名")
             自身.出力名.setPlaceholderText("比較結果フォルダ名（空欄で日時を使用）")
             出力配置.addWidget(自身.出力名)
         オプション, オプション配置 = パネル(余白=0)
         出力配置.addWidget(オプション)
         自身.まとめ = QCheckBox("モジュール別テキストファイル生成")
         自身.ログ = QCheckBox("詳細ログを保存する")
-        横並び(オプション配置, 自身.まとめ, 自身.ログ, None)
-        if not 自身.検索:
+        if 自身.検索:
+            横並び(オプション配置, 自身.まとめ, 自身.ログ, None)
+        else:
+            出力オプションを配置(オプション配置, 自身.まとめ, 自身.ログ)
             出力枠.hide()
-            自身.閲覧のみ.toggled.connect(lambda 閲覧: 出力枠.setVisible(not 閲覧))
+            自身.ファイル出力.toggled.connect(出力枠.setVisible)
             自身.比較モード.currentTextChanged.connect(lambda モード: オプション.setVisible(モード != "通常ファイル"))
         横並び(配置, None, ボタン("検索を実行" if 自身.検索 else "比較を実行", 自身.開始, 強調=True))
         配置.addStretch()
@@ -192,7 +203,7 @@ class 一括画面(QWidget):
             自身.アプリ.状態を表示("比較結果フォルダを指定してください。")
 
     def 開始(自身):
-        保存 = 自身.検索 or not 自身.閲覧のみ.isChecked()
+        保存 = 自身.検索 or 自身.ファイル出力.isChecked()
         出力先 = パス入力値(自身.出力先)
         if 保存 and not 出力先:
             自身.アプリ.状態を表示("出力先フォルダを指定してください。")
@@ -272,17 +283,23 @@ class 一括画面(QWidget):
         from .find_dialog import 比較検索
 
         自身.比較欄 = [QComboBox(), QComboBox()]
+        自身.最終更新日 = []
         選択行 = 横並び(配置)
         for 名前, 選択 in zip(("基準", "比較対象"), 自身.比較欄, strict=True):
             選択.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
             選択.setMinimumContentsLength(8)
-            選択行.addWidget(ラベル(名前))
-            選択行.addWidget(選択, 1)
+            選択パネル, 選択配置 = パネル(余白=0)
+            選択配置.setSpacing(3)
+            横並び(選択配置, ラベル(名前), 選択).setStretch(1, 1)
+            日付欄 = ラベル("最終更新日：—", "hint")
+            選択配置.addWidget(日付欄)
+            自身.最終更新日.append(日付欄)
+            選択行.addWidget(選択パネル, 1)
             選択.currentIndexChanged.connect(自身.比較を表示)
 
         自身.入替ボタン = 丸アイコンボタン("right-left", "基準と比較対象を入れ替える", 自身.比較対象を入れ替える)
         自身.入替ボタン.setEnabled(False)
-        選択行.insertWidget(2, 自身.入替ボタン)
+        選択行.insertWidget(1, 自身.入替ボタン, alignment=Qt.AlignmentFlag.AlignTop)
 
         自身.全件 = QCheckBox("すべてのファイルを表示")
         自身.全件.toggled.connect(自身.一覧を表示)
@@ -298,16 +315,13 @@ class 一括画面(QWidget):
         自身.コメント一覧ボタン = ボタン("コメント一覧", 自身.コメント欄を切替)
         自身.コメント一覧ボタン.hide()
         コメント設定.hide()
-        自身.検索ボタン = 丸アイコンボタン("magnifying-glass", "比較内を検索 (Ctrl+F)", 自身.検索を開く)
+        自身.検索ボタン = 丸アイコンボタン("magnifying-glass", "比較内を検索 (Ctrl+F)", 自身.検索を開く, 白背景=True)
         横並び(配置, 自身.全件, None, 自身.検索ボタン, 自身.コメント一覧ボタン, コメント設定, 自身.HTMLボタン)
         自身.差分領域 = QSplitter()
         自身.差分領域.setChildrenCollapsible(False)
         配置.addWidget(自身.差分領域, 1)
-        自身.差分一覧 = 表(("ファイル", "差分"))
-        ヘッダー = 自身.差分一覧.horizontalHeader()
-        ヘッダー.setStretchLastSection(False)
-        ヘッダー.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        ヘッダー.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        自身.差分一覧 = 表(("ファイル",))
+        自身.差分一覧.setItemDelegate(比較パスの描画(自身.差分一覧))
         自身.差分一覧.setMinimumWidth(120)
         自身.差分一覧.currentCellChanged.connect(自身.差分を表示)
         自身.差分領域.addWidget(自身.差分一覧)
@@ -415,6 +429,11 @@ class 一括画面(QWidget):
         自身.検索窓.条件変更()
         自身.検索表示パス = None
         基準, 対象 = (欄.currentIndex() for 欄 in 自身.比較欄)
+        旧版 = 自身.記録 is not None and 自身.記録.旧版差分 is not None
+        for 欄, 番号 in zip(自身.最終更新日, (基準, 対象 + int(旧版) if 対象 >= 0 else -1), strict=True):
+            値 = 自身.結果[番号].更新日時 if 0 <= 番号 < len(自身.結果) else None
+            日時 = datetime.fromisoformat(値).astimezone(日本時間).strftime("%Y/%m/%d %H:%M") if 値 else "—"
+            欄.setText(f"最終更新日：{日時}")
         自身.比較ファイル = {}
         自身.表示パス = None
         自身.HTMLボタン.setEnabled(基準 >= 0 and 対象 >= 0)
@@ -427,7 +446,6 @@ class 一括画面(QWidget):
         if 基準 < 0 or 対象 < 0:
             自身.案内.setText("比較対象がありません。")
         else:
-            旧版 = 自身.記録.旧版差分 is not None
             自身.比較組 = 基準, 対象 + int(旧版)
             if any(自身.結果[番号].状態 == "失敗" for 番号 in 自身.比較組):
                 自身.案内.setText("比較できません。「ファイル別の処理結果」を確認してください。")
@@ -446,14 +464,17 @@ class 一括画面(QWidget):
             コメントあり = bool(自身.ファイルのコメント(パス))
             if 自身.全件.isChecked() or 項目.状態 != "同一" or コメントあり or パス == 自身.検索表示パス:
                 自身.表示ファイル.append(パス)
-                行一覧.append((パス.as_posix(), 項目.状態))
+                行一覧.append((パス.as_posix(),))
         with QSignalBlocker(自身.差分一覧):
             表を更新(自身.差分一覧, 行一覧)
-            if not 自身.差分.コード.印を隠す:
-                印 = コメント印()
-                for 番号, パス in enumerate(自身.表示ファイル):
-                    if 自身.ファイルのコメント(パス):
-                        自身.差分一覧.item(番号, 0).setIcon(印)
+            印 = コメント印()
+            for 番号, パス in enumerate(自身.表示ファイル):
+                項目 = 自身.差分一覧.item(番号, 0)
+                状態 = 自身.比較ファイル[パス].状態
+                項目.setData(差分状態役割, 状態)
+                項目.setToolTip(f"{パス.as_posix()}\n{状態}")
+                if not 自身.差分.コード.印を隠す and 自身.ファイルのコメント(パス):
+                    項目.setIcon(印)
         if 自身.表示ファイル:
             行 = 自身.表示ファイル.index(自身.表示パス) if 自身.表示パス in 自身.表示ファイル else 0
             自身.差分一覧.setCurrentCell(行, 0)

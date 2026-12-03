@@ -12,7 +12,6 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
-    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
@@ -145,10 +144,20 @@ def ヘルプボタン(項目, 説明):
     部品.setText("?")
     部品.setObjectName("helpIcon")
     部品.setFixedSize(20, 20)
+    部品.setFocusPolicy(Qt.FocusPolicy.NoFocus)
     部品.setAccessibleName(f"{項目}のヘルプ")
     部品.setToolTip(説明)
-    部品.clicked.connect(lambda: QMessageBox.information(部品, 項目, 説明))
     return 部品
+
+
+def 出力オプションを配置(配置, まとめ, ログ):
+    まとめヘルプ = ヘルプボタン(
+        まとめ.text(), "出力先の「VBAまとめ」に、取得したコードを種類ごとにまとめます。\n\n"
+        "・標準モジュール.txt\n・クラスモジュール.txt\n・ドキュメントモジュール.txt\n・フォーム.txt\n\n"
+        "取得できた種類のファイルが作成されます。",
+    )
+    ログヘルプ = ヘルプボタン(ログ.text(), "抽出結果の「ログ」に「実行ログ.txt」を保存します。")
+    横並び(配置, まとめ, まとめヘルプ, ログ, ログヘルプ, None).setSpacing(5)
 
 
 def パスを開く(パス):
