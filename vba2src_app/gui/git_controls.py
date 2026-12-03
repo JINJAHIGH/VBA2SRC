@@ -26,13 +26,19 @@ class 履歴の文面(QLabel):
 
 
 class 履歴一覧(QListWidget):
+    def __init__(自身):
+        super().__init__()
+        自身.setObjectName("gitCommitHistory")
+        自身.setSpacing(3)
+
     def 項目を追加(自身, 項目):
         本文 = 項目.text()
-        件名, _, 詳細 = 本文.partition("\n")
-        文面 = 履歴の文面(f"{escape(件名)}<br><small>{escape(詳細).replace('  ·  ', '  ·  ')}</small>")
+        件名, 詳細, 日時 = 本文.split("\n", 2)
+        詳細 = escape(詳細).replace("  ·  ", "&nbsp; · &nbsp;")
+        文面 = 履歴の文面(f"{escape(件名)}<br><small>{詳細}<br>{escape(日時)}</small>")
         文面.setTextFormat(Qt.TextFormat.RichText)
         文面.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        文面.setContentsMargins(3, 0, 3, 0)
+        文面.setContentsMargins(8, 6, 8, 6)
         文面.setToolTip(項目.toolTip())
         文面.選択.connect(lambda: 自身.setCurrentItem(項目))
         項目.setSizeHint(文面.sizeHint())

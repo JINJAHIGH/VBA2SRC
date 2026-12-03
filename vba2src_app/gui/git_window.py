@@ -1299,7 +1299,7 @@ class Git画面:
             for コミット in 履歴:
                 日時 = datetime.fromisoformat(コミット.日時).astimezone(日本時間).strftime("%Y-%m-%d %H:%M:%S")
                 項目 = QListWidgetItem(
-                    f"{コミット.件名 or '（件名なし）'}\n{コミット.ID[:8]}  ·  {コミット.作成者}  ·  {日時}"
+                    f"{コミット.件名 or '（件名なし）'}\n{コミット.ID[:8]}  ·  {コミット.作成者}\n{日時}"
                 )
                 項目.setToolTip(f"{コミット.日時}\n{コミット.ID}")
                 項目.setData(データ役割, コミット)

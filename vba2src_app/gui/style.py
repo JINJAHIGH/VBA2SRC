@@ -88,6 +88,7 @@ def 外観を適用(設定):
         QToolButton#helpIcon {{ padding: 0; background: {面}; color: {補助};
                                 border: 1px solid {枠}; border-radius: 10px; font-weight: 700; }}
         QToolButton#helpIcon:hover, QToolButton#helpIcon:focus {{ background: {選択}; color: {強調}; }}
+        QFrame#helpBubble {{ background: {面}; border: 1px solid {枠}; border-radius: 8px; }}
         QFrame#card, QFrame#drop {{ background: {面}; border: 1px solid {枠}; border-radius: 13px; }}
         QFrame#gitToolbar {{ background: {サイド}; border: 1px solid {枠}; border-radius: 9px; }}
         QToolButton#gitMenuButton {{ background: {面}; border: 1px solid {枠}; border-radius: 8px;
@@ -117,6 +118,8 @@ def 外観を適用(設定):
         QListWidget#resultNavigation::item {{ padding: 8px 7px; border-radius: 6px; }}
         QListWidget#resultNavigation::item:selected {{ color: {強調}; background: {選択}; }}
         QListWidget#resultNavigation::item:hover {{ background: {選択}; }}
+        QListWidget#gitCommitHistory::item {{ border-radius: 6px; }}
+        QListWidget#gitCommitHistory::item:selected {{ background: {選択}; }}
         QTableWidget::item:selected {{ background: {選択}; color: {文字}; }}
         QLineEdit {{ min-height: 20px; padding: 4px 8px; }}
         QComboBox, QSpinBox {{ min-height: 26px; }}

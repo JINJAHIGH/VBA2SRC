@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QUrl, Signal
+from PySide6.QtCore import QPoint, Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -139,15 +139,51 @@ def 読み込み欄(タブ, 名前, 読み込む, *, 初期値="", 案内="", �
     return 入力
 
 
-def ヘルプボタン(項目, 説明):
-    部品 = QToolButton()
-    部品.setText("?")
-    部品.setObjectName("helpIcon")
-    部品.setFixedSize(20, 20)
-    部品.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-    部品.setAccessibleName(f"{項目}のヘルプ")
-    部品.setToolTip(説明)
-    return 部品
+class ヘルプボタン(QToolButton):
+    def __init__(自身, 項目, 説明):
+        super().__init__()
+        自身.setText("?")
+        自身.setObjectName("helpIcon")
+        自身.setFixedSize(20, 20)
+        自身.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        自身.setAccessibleName(f"{項目}のヘルプ")
+        自身.setAccessibleDescription(説明)
+
+        自身.吹き出し = QFrame(
+            自身, Qt.WindowType.ToolTip | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowDoesNotAcceptFocus | Qt.WindowType.WindowTransparentForInput,
+        )
+        自身.吹き出し.setObjectName("helpBubble")
+        自身.吹き出し.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        配置 = QVBoxLayout(自身.吹き出し)
+        配置.setContentsMargins(12, 9, 12, 9)
+        自身.説明 = ラベル(説明)
+        自身.説明.setWordWrap(True)
+        配置.addWidget(自身.説明)
+
+    def enterEvent(自身, イベント):
+        super().enterEvent(イベント)
+        画面 = 自身.screen().availableGeometry()
+        起点 = 自身.mapToGlobal(QPoint(0, 0))
+        自身.説明.ensurePolished()
+        文字幅 = 自身.説明.fontMetrics().horizontalAdvance
+        自然幅 = max(文字幅(行) for 行 in 自身.説明.text().split("\n"))
+        本文幅 = min(max(自然幅 + 4, 120), 380, 画面.width() - 24)
+        幅, 高さ = 本文幅 + 24, 自身.説明.heightForWidth(本文幅) + 18
+        X = min(max(起点.x(), 画面.left()), 画面.right() + 1 - 幅)
+        Y = 起点.y() + 自身.height() + 6
+        if Y + 高さ > 画面.bottom() + 1:
+            Y = max(画面.top(), 起点.y() - 高さ - 6)
+        自身.吹き出し.setGeometry(X, Y, 幅, 高さ)
+        自身.吹き出し.show()
+
+    def leaveEvent(自身, イベント):
+        自身.吹き出し.hide()
+        super().leaveEvent(イベント)
+
+    def hideEvent(自身, イベント):
+        自身.吹き出し.hide()
+        super().hideEvent(イベント)
 
 
 def 出力オプションを配置(配置, まとめ, ログ):
