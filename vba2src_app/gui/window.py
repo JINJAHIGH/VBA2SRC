@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMenu,
     QProgressBar,
+    QSizePolicy,
     QStackedWidget,
     QSystemTrayIcon,
     QTabWidget,
@@ -91,10 +92,15 @@ class メイン画面(QMainWindow):
         自身.進捗 = QProgressBar()
         自身.進捗.setRange(0, 0)
         自身.進捗.setFixedWidth(96)
-        自身.statusBar().addPermanentWidget(自身.進捗)
+        自身.進捗.setAccessibleName("処理の進捗")
+        自身.処理案内 = ラベル("")
+        自身.処理案内.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        自身.statusBar().addWidget(自身.進捗)
+        自身.statusBar().addWidget(自身.処理案内, 1)
         自身.進捗.hide()
-        自身.状態を表示("ファイルを選択してください。")
+        自身.処理案内.hide()
         自身.処理中 = False
+        自身.状態を表示("ファイルを選択してください。")
         自身.トレイ = None
         自身.終了予約 = False
         自身.通知 = SimpleQueue()
@@ -324,7 +330,11 @@ class メイン画面(QMainWindow):
             自身.状態を表示(f"フォルダを表示できませんでした。{フォルダ}")
 
     def 状態を表示(自身, メッセージ):
-        自身.statusBar().showMessage(メッセージ.partition("\n")[0])
+        概要 = メッセージ.partition("\n")[0]
+        if 自身.処理中:
+            自身.処理案内.setText(概要)
+        else:
+            自身.statusBar().showMessage(概要)
         自身.statusBar().setToolTip(メッセージ)
 
     def 処理を開始(自身, メッセージ, 処理, 完了処理):
@@ -332,8 +342,10 @@ class メイン画面(QMainWindow):
             return False
         自身.処理中 = True
         自身.完了処理 = 完了処理
+        自身.statusBar().clearMessage()
         自身.状態を表示(メッセージ)
         自身.進捗.show()
+        自身.処理案内.show()
         自身.ページ.setEnabled(False)
         自身.設定ボタン.setEnabled(False)
 
@@ -360,6 +372,7 @@ class メイン画面(QMainWindow):
             自身.処理中 = False
             自身.タイマー.stop()
             自身.進捗.hide()
+            自身.処理案内.hide()
             自身.ページ.setEnabled(True)
             自身.設定ボタン.setEnabled(True)
             try:
@@ -368,6 +381,8 @@ class メイン画面(QMainWindow):
                 自身.完了処理(値)
             except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError) as 例外:
                 自身.状態を表示(f"処理を完了できませんでした。{例外}")
+            if not 自身.処理中 and not 自身.statusBar().currentMessage():
+                自身.状態を表示("処理が完了しました。")
             if 自身.終了予約 and not 自身.処理中:
                 自身.終了する()
             break

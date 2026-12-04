@@ -145,6 +145,7 @@ class コミット情報:
 class ブランチ参照:
     参照: str
     ID: str
+    チェックアウト中: bool = False
 
     @property
     def 表示名(自身):
@@ -256,11 +257,12 @@ class Gitリポジトリ:
     def 状態(自身):
         状態 = 作業状態を読む(自身.実行("--no-optional-locks", "status", "--porcelain=v2", "--branch",
                                           "--untracked-files=all", "--ignore-submodules=none", "-z"))
-        参照 = 自身.実行("for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)%00%(upstream:remotename)",
+        形式 = "%(refname)%00%(objectname)%00%(symref)%00%(upstream:remotename)%00%(if)%(worktreepath)%(then)1%(end)"
+        参照 = 自身.実行("for-each-ref", f"--format={形式}",
                       "refs/heads/", "refs/remotes/")
         参照行 = [行.split("\0") for 行 in 参照.decode().splitlines()]
-        参照一覧 = tuple(ブランチ参照(名前, ID) for 名前, ID, 別名, _ in 参照行 if not 別名)
-        追跡リモート = next((遠隔 for 名前, _, _, 遠隔 in 参照行 if 名前 == f"refs/heads/{状態[0]}"), "")
+        参照一覧 = tuple(ブランチ参照(名前, ID, bool(使用中)) for 名前, ID, 別名, _, 使用中 in 参照行 if not 別名)
+        追跡リモート = next((遠隔 for 名前, _, _, 遠隔, _ in 参照行 if 名前 == f"refs/heads/{状態[0]}"), "")
         ブランチ一覧 = tuple(枝.参照.removeprefix("refs/heads/") for 枝 in 参照一覧 if 枝.参照.startswith("refs/heads/"))
         リモート一覧 = 自身.実行("remote")
         マージ中, 継続操作 = 自身.進行中の操作を読む()

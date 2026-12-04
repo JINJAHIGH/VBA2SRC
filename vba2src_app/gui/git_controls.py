@@ -7,23 +7,23 @@ from PySide6.QtCore import (
     QEasingCurve,
     QEvent,
     QObject,
-    QPropertyAnimation,
     QRectF,
     QSignalBlocker,
     QSize,
     Qt,
+    QVariantAnimation,
     Signal,
 )
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
-    QHBoxLayout,
     QHeaderView,
     QLabel,
     QListWidget,
     QListWidgetItem,
     QSizePolicy,
+    QSplitter,
     QStyledItemDelegate,
     QStyleOptionViewItem,
     QTreeWidget,
@@ -76,32 +76,53 @@ class 差分ファイル一覧(QListWidget):
         自身.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
 
 
-class Office内ファイル欄(QWidget):
+class Git分割(QSplitter):
+    def __init__(自身, 方向=Qt.Orientation.Horizontal):
+        super().__init__(方向)
+        自身.setObjectName("gitPaneSplitter")
+        自身.setHandleWidth(8)
+        自身.setChildrenCollapsible(False)
+
+    def 取っ手を設定(自身, 案内):
+        自身.handle(1).setToolTip(案内)
+
+
+class Office内ファイル欄(Git分割):
     def __init__(自身, ファイル一覧, 選ぶ):
         super().__init__()
         自身.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
-        配置 = QHBoxLayout(自身)
-        配置.setContentsMargins(0, 0, 0, 0)
-        配置.setSpacing(5)
-        配置.addWidget(ファイル一覧, 9)
+        ファイル一覧.setMinimumWidth(72)
+        自身.addWidget(ファイル一覧)
         自身.欄, 内容 = パネル(余白=0)
         自身.欄.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
         内容.setSpacing(3)
-        内容.addWidget(ラベル("Office内ファイル", "muted"))
+        自身.見出し = ラベル("Office内ファイル", "muted")
+        内容.addWidget(自身.見出し)
         自身.一覧 = 差分ファイル一覧()
         自身.一覧.setAccessibleName("Office内ファイル")
         自身.一覧.currentItemChanged.connect(lambda 項目, _: 選ぶ(項目) if 項目 else None)
         内容.addWidget(自身.一覧, 1)
-        配置.addWidget(自身.欄, 11)
+        自身.addWidget(自身.欄)
+        自身.setStretchFactor(0, 1)
+        自身.setStretchFactor(1, 1)
+        自身.取っ手を設定("左右にドラッグしてファイル一覧の幅を調整")
+        自身.最大幅 = 自身.欄.maximumWidth()
         自身.欄.setMaximumWidth(0)
         自身.欄.hide()
         自身.展開 = False
-        自身.動き = QPropertyAnimation(自身.欄, b"maximumWidth", 自身)
+        自身.比率 = 0.55
+        自身.splitterMoved.connect(自身.幅を記録)
+        自身.動き = QVariantAnimation(自身)
         自身.動き.setDuration(175)
         自身.動き.setEasingCurve(QEasingCurve.Type.InOutCubic)
+        自身.動き.valueChanged.connect(自身.途中の幅を表示)
         自身.動き.finished.connect(自身.表示を確定)
 
-    def 一覧を表示(自身, 項目一覧):
+    def 一覧を表示(自身, 項目一覧, 形式=""):
+        if 項目一覧:
+            見出し = f"{形式 or 'Office'}内ファイル"
+            自身.見出し.setText(見出し)
+            自身.一覧.setAccessibleName(見出し)
         with QSignalBlocker(自身.一覧):
             自身.一覧.clear()
             for 内容, 種別, アイコン in 項目一覧:
@@ -117,25 +138,37 @@ class Office内ファイル欄(QWidget):
     def 展開を切り替える(自身, 開く):
         if 自身.展開 == 開く:
             return
+        開始幅 = 自身.sizes()[1]
         自身.展開 = 開く
         自身.動き.stop()
         自身.欄.setEnabled(開く)
+        自身.欄.setMinimumWidth(0)
         自身.欄.show()
-        自身.動き.setStartValue(自身.欄.maximumWidth())
-        自身.動き.setEndValue(自身.列幅() if 開く else 0)
+        自身.handle(1).setEnabled(False)
+        自身.動き.setStartValue(開始幅)
+        自身.動き.setEndValue(round(自身.列の領域() * 自身.比率) if 開く else 0)
         自身.動き.start()
 
-    def 列幅(自身):
-        return max(0, (自身.width() - 5) * 11 // 20)
+    def 列の領域(自身):
+        return max(0, 自身.width() - 自身.handleWidth())
+
+    def 途中の幅を表示(自身, 幅):
+        自身.欄.setMaximumWidth(幅)
+        自身.setSizes([max(0, 自身.列の領域() - 幅), 幅])
 
     def 表示を確定(自身):
-        自身.欄.setMaximumWidth(自身.列幅() if 自身.展開 else 0)
         自身.欄.setVisible(自身.展開)
+        if 自身.展開:
+            自身.欄.setMaximumWidth(自身.最大幅)
+            自身.欄.setMinimumWidth(90)
+            右 = round(自身.列の領域() * 自身.比率)
+            自身.setSizes([自身.列の領域() - 右, 右])
+        自身.handle(1).setEnabled(自身.展開)
 
-    def resizeEvent(自身, イベント):
-        super().resizeEvent(イベント)
-        if 自身.展開 and 自身.動き.state() != QPropertyAnimation.State.Running:
-            自身.表示を確定()
+    def 幅を記録(自身, *_):
+        左, 右 = 自身.sizes()
+        if 自身.展開 and 左 + 右:
+            自身.比率 = 右 / (左 + 右)
 
 
 class 履歴の文面(QLabel):

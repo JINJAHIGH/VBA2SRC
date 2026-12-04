@@ -77,9 +77,13 @@ def 外観を適用(設定):
         QToolButton#gitCompact::menu-indicator {{ subcontrol-origin: padding; subcontrol-position: right center; right: 4px; }}
         QPushButton#gitCompact:checked {{ background: {強調}; border-color: {強調};
                                           color: {'#14171d' if ダーク else 'white'}; }}
-        QSplitter#gitToolbarSplitter::handle {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+        QSplitter#gitPaneSplitter::handle:horizontal {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
                 stop:0 transparent, stop:0.43 transparent, stop:0.44 {枠}, stop:0.56 {枠},
                 stop:0.57 transparent, stop:1 transparent); }}
+        QSplitter#gitPaneSplitter::handle:vertical {{ background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                stop:0 transparent, stop:0.43 transparent, stop:0.44 {枠}, stop:0.56 {枠},
+                stop:0.57 transparent, stop:1 transparent); }}
+        QSplitter#gitPaneSplitter::handle:hover {{ background: {選択}; }}
         QLabel#gitUploadDrop {{ background: {面}; color: {強調}; border: 2px dashed {強調};
                                border-radius: 8px; font-weight: 650; }}
         QLabel#section {{ font-weight: 650; }}

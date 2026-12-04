@@ -147,10 +147,17 @@ def ローカルブランチを変更(リポジトリ, 表示状態, ブラン�
         raise Gitエラー("ローカルブランチが更新されました。選択し直してください。")
     名前 = ブランチ.参照.removeprefix("refs/heads/")
     if 新名 is None:
+        if ブランチ not in ローカル削除候補(現在):
+            raise Gitエラー("作業ツリーでチェックアウト中のブランチは削除できません。")
         リポジトリ.実行("branch", "-D" if 強制 else "-d", "--", 名前)
     else:
         ブランチ名を確認(リポジトリ, 新名)
         リポジトリ.実行("branch", "-m", "--", 名前, 新名)
+
+
+def ローカル削除候補(状態):
+    return tuple(枝 for 枝 in 状態.参照一覧 if 枝.参照.startswith("refs/heads/") and not 枝.チェックアウト中
+                 and 枝.参照 != f"refs/heads/{状態.ブランチ}")
 
 
 def ブランチ名を確認(リポジトリ, 名前):
@@ -173,15 +180,68 @@ def リモート参照の内訳(ブランチ, リモート一覧):
     return リモート, 参照[len(リモート) + 1:] if リモート else ""
 
 
-def リモートブランチを削除(リポジトリ, 表示状態, ブランチ):
-    現在 = 作業を確認(リポジトリ, 表示状態)
-    リモート, 名前 = リモート参照の内訳(ブランチ, 現在.リモート一覧)
-    if ブランチ not in 現在.参照一覧 or not ブランチ.参照.startswith("refs/remotes/") or not リモート:
+def 参照パターンに一致(パターン, 参照):
+    前, 星, 後 = パターン.partition("*")
+    if not 星:
+        return "" if パターン == 参照 else None
+    if 参照.startswith(前) and 参照.endswith(後) and len(参照) >= len(前) + len(後):
+        return 参照[len(前):len(参照) - len(後)]
+    return None
+
+
+@dataclass(frozen=True)
+class リモート削除先:
+    リモート: str
+    参照: str
+    取得URL: str
+    送信URL: tuple[str, ...]
+
+
+def リモート削除先を読む(リポジトリ, 状態, ブランチ):
+    if ブランチ not in 状態.参照一覧 or not ブランチ.参照.startswith("refs/remotes/"):
         raise Gitエラー("対象のリモート追跡ブランチが変わりました。選択し直してください。")
-    参照 = f"refs/heads/{名前}"
+    対応先 = set()
+    for リモート in 状態.リモート一覧:
+        設定 = リポジトリ.実行("config", "-z", "--get-all", f"remote.{リモート}.fetch", 許容=(0, 1))
+        参照指定 = 設定.decode("utf-8", errors="surrogateescape").split("\0")
+        除外 = tuple(指定[1:] for 指定 in 参照指定 if 指定.startswith("^"))
+        for 指定 in 参照指定:
+            元, 区切り, 先 = 指定.removeprefix("+").partition(":")
+            if not 区切り or not 元.startswith("refs/heads/"):
+                continue
+            一致 = 参照パターンに一致(先, ブランチ.参照)
+            if 一致 is not None:
+                参照 = 元.replace("*", 一致)
+                if not any(参照パターンに一致(条件, 参照) is not None for 条件 in 除外):
+                    対応先.add((リモート, 参照))
+    if len(対応先) != 1:
+        raise Gitエラー("追跡名に対応する共有ブランチを一意に確認できません。リモートのFetch設定を確認してください。")
+    リモート, 参照 = 対応先.pop()
+    取得 = リポジトリ.実行("remote", "get-url", "--", リモート).decode().rstrip("\r\n")
+    送信 = tuple(リポジトリ.実行("remote", "get-url", "--push", "--all", "--", リモート).decode().splitlines())
+    return リモート削除先(リモート, 参照, 取得, 送信)
+
+
+def リモートブランチを削除(リポジトリ, 表示状態, ブランチ, *, 確認した削除先=None):
+    現在 = 作業を確認(リポジトリ, 表示状態)
+    削除先 = リモート削除先を読む(リポジトリ, 現在, ブランチ)
+    if 確認した削除先 is not None and 確認した削除先 != 削除先:
+        raise Gitエラー("確認後に共有ブランチの対応が変わりました。選択し直してください。")
+    リモート, 参照 = 削除先.リモート, 削除先.参照
     # 最後のFetch以降に共同作業者が更新したブランチは削除しない。
-    リポジトリ.実行("push", "--no-follow-tags", f"--force-with-lease={参照}:{ブランチ.ID}", "--", リモート,
-                 f":{参照}", ネットワーク=True)
+    try:
+        リポジトリ.実行("push", "--no-follow-tags", f"--force-with-lease={参照}:{ブランチ.ID}", "--", リモート,
+                     f":{参照}", ネットワーク=True, 英語診断=True)
+    except Gitエラー as 例外:
+        if "(stale info)" not in str(例外):
+            raise
+        for URL in dict.fromkeys((削除先.取得URL, *削除先.送信URL)):
+            if リポジトリ.実行("ls-remote", "--exit-code", "--heads", "--", URL, 参照,
+                            ネットワーク=True, 許容=(0, 2)):
+                raise Gitエラー("共有側でブランチが更新されました。Fetchしてから選択し直してください。") from 例外
+        リポジトリ.実行("update-ref", "--no-deref", "-d", ブランチ.参照, ブランチ.ID)
+        return "共有側ですでに削除されていたため、追跡表示を更新しました。"
+    return "リモートブランチを削除しました。"
 
 
 @dataclass(frozen=True)

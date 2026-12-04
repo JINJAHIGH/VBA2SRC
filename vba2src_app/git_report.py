@@ -8,7 +8,7 @@ from .comparison_html import 比較HTML情報, 現在の比較をHTML保存
 from .comparison_store import 比較日時を取得, 比較記録
 from .diff_rows import 差分項目
 from .git_operations import 親を読む
-from .git_preview import 変更の差分, 変更の表示名, 状態名, 表示用の行
+from .git_preview import Git差分表示, 変更の差分, 変更の表示名, 状態名, 表示用の行
 from .git_repository import Gitエラー, Git変更, Git状態
 
 
@@ -70,10 +70,10 @@ def Git比較をHTML保存(パス, リポジトリ, 範囲, ブランチ, *, 選
         try:
             内容 = 変更の差分(リポジトリ, 変更)
         except (Gitエラー, OSError) as 例外:
-            内容 = (), f"差分を読み込めませんでした。{例外}"
+            内容 = Git差分表示(注意=f"差分を読み込めませんでした。{例外}")
         if 変更 == 選択 and 表示内容 is not None and 変更.後 and not 変更.後.オブジェクト and 内容 != 表示内容:
             raise Gitエラー("表示後に作業ファイルが変わりました。「更新」で確認してからHTMLを出力してください。")
-        for 項目 in 差分を整える(変更, *内容):
+        for 項目 in 差分を整える(変更, 内容.項目, 内容.注意):
             表示パス = 項目.パス
             番号 = 0
             while 表示パス in 出力差分:

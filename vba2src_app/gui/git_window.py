@@ -38,7 +38,6 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QSizePolicy,
-    QSplitter,
     QStackedLayout,
     QTabWidget,
     QToolButton,
@@ -50,7 +49,7 @@ from PySide6.QtWidgets import (
 from .. import git_operations as Git
 from .. import git_upload
 from ..formats import 対応拡張子
-from ..git_preview import Office変更か, 変更の差分, 変更の表示名, 状態名, 表示用の行
+from ..git_preview import Git差分表示, Office変更か, 変更の差分, 変更の表示名, 状態名, 表示用の行
 from ..git_report import Git比較をHTML保存, Git比較範囲
 from ..git_repository import Gitエラー, Gitリポジトリ, Git変更, 競合情報
 from ..paths import 日本時間
@@ -59,6 +58,7 @@ from .git_actions import Git追加操作
 from .git_clone import クローン画面
 from .git_controls import (
     Gitドロップ,
+    Git分割,
     Office内ファイル欄,
     コミットショートカット,
     ファイルアイコン,
@@ -174,10 +174,7 @@ class Git画面:
         自身.更新 = ボタン("更新", 自身.更新する)
         自身.更新.setToolTip("リポジトリの状態を再読み込み")
         自身.管理, 管理メニュー = メニューボタン("操作")
-        自身.上段の分割 = QSplitter()
-        自身.上段の分割.setObjectName("gitToolbarSplitter")
-        自身.上段の分割.setHandleWidth(9)
-        自身.上段の分割.setChildrenCollapsible(False)
+        自身.上段の分割 = Git分割()
         for 見出し, 一覧, 操作 in (("現在のリポジトリ", 自身.リポジトリ欄, 追加),
                                  ("現在のブランチ", 自身.ブランチ欄, 自身.新規)):
             欄, 欄配置 = パネル(余白=0)
@@ -186,7 +183,7 @@ class Git画面:
             横並び(欄配置, 一覧, 操作).setStretch(0, 1)
             自身.上段の分割.addWidget(欄)
         自身.上段の分割.setSizes((560, 380))
-        自身.上段の分割.handle(1).setToolTip("左右にドラッグして選択欄の幅を調整")
+        自身.上段の分割.取っ手を設定("左右にドラッグしてリポジトリ欄とブランチ欄の幅を調整")
         上部.addWidget(自身.上段の分割)
         自身.同期状態 = ラベル("リポジトリを開いてください。", "muted")
         自身.同期状態.setWordWrap(True)
@@ -240,17 +237,19 @@ class Git画面:
         横並び(競合配置, 自身.現在の版, 自身.相手の版, 自身.エディター, 自身.編集版, None)
         右配置.addWidget(自身.競合操作欄)
         自身.競合操作欄.hide()
-        自身.差分 = 差分ビュー(アプリ.設定, None, 数を着色=True)
+        自身.コード分割 = Git分割()
+        自身.差分 = 差分ビュー(アプリ.設定, None, 数を着色=True, ミニマップ分割=自身.コード分割)
+        自身.コード分割.取っ手を設定("左右にドラッグしてコードとミニマップの幅を調整")
         自身.差分.名前.hide()
         自身.差分.集計.setWordWrap(True)
         自身.差分.案内を表示("リポジトリを開くと変更と履歴を確認できます。")
         右配置.addWidget(自身.差分, 1)
-        分割 = QSplitter(Qt.Orientation.Horizontal)
-        分割.setChildrenCollapsible(False)
+        自身.作業領域分割 = 分割 = Git分割()
         分割.addWidget(自身.タブ)
         分割.addWidget(右側)
         分割.setSizes([312, 600])
         分割.setStretchFactor(1, 1)
+        分割.取っ手を設定("左右にドラッグして一覧とコードの幅を調整")
         配置.addWidget(分割, 1)
         自身.追加操作 = Git追加操作(自身, 管理メニュー)
         自身.操作を更新()
@@ -367,12 +366,18 @@ class Git画面:
         自身.履歴一覧 = 履歴一覧()
         自身.履歴一覧.setAccessibleName("コミット履歴")
         自身.履歴一覧.currentItemChanged.connect(自身.コミットを選ぶ)
-        配置.addWidget(自身.履歴一覧, 2)
-        配置.addWidget(ラベル("コミット内のファイル", "muted"))
+        ファイル欄, ファイル配置 = パネル(余白=0)
+        ファイル配置.addWidget(ラベル("コミット内のファイル", "muted"))
         自身.履歴ファイル = 差分ファイル一覧()
         自身.履歴ファイル.setAccessibleName("コミット内の変更ファイル")
         自身.履歴ファイル.currentItemChanged.connect(自身.履歴差分を開く)
-        自身.ファイル欄を配置(配置, 自身.履歴ファイル)
+        自身.ファイル欄を配置(ファイル配置, 自身.履歴ファイル)
+        自身.履歴分割 = Git分割(Qt.Orientation.Vertical)
+        自身.履歴分割.addWidget(自身.履歴一覧)
+        自身.履歴分割.addWidget(ファイル欄)
+        自身.履歴分割.setSizes([340, 180])
+        自身.履歴分割.取っ手を設定("上下にドラッグしてコミット履歴とファイル一覧の高さを調整")
+        配置.addWidget(自身.履歴分割, 1)
         自身.タブ.addTab(欄, "履歴")
 
     def ブランチ比較タブを作成(自身):
@@ -396,12 +401,18 @@ class Git画面:
         自身.退避一覧 = QListWidget()
         自身.退避一覧.setAccessibleName("退避一覧")
         自身.退避一覧.currentItemChanged.connect(自身.退避を表示)
-        配置.addWidget(自身.退避一覧, 2)
-        配置.addWidget(ラベル("退避内のファイル", "muted"))
+        ファイル欄, ファイル配置 = パネル(余白=0)
+        ファイル配置.addWidget(ラベル("退避内のファイル", "muted"))
         自身.退避ファイル = 差分ファイル一覧()
         自身.退避ファイル.setAccessibleName("退避内のファイル")
         自身.退避ファイル.currentItemChanged.connect(自身.退避差分を表示)
-        自身.ファイル欄を配置(配置, 自身.退避ファイル)
+        自身.ファイル欄を配置(ファイル配置, 自身.退避ファイル)
+        自身.退避分割 = Git分割(Qt.Orientation.Vertical)
+        自身.退避分割.addWidget(自身.退避一覧)
+        自身.退避分割.addWidget(ファイル欄)
+        自身.退避分割.setSizes([240, 145])
+        自身.退避分割.取っ手を設定("上下にドラッグして退避一覧とファイル一覧の高さを調整")
+        配置.addWidget(自身.退避分割, 1)
         自身.復元 = ボタン("復元", 自身.退避を復元)
         自身.復元.setToolTip("選択した退避を現在のブランチに復元する")
         自身.退避削除 = ボタン("削除…", 自身.退避を削除)
@@ -537,9 +548,11 @@ class Git画面:
             自身.退避名.clear()
             自身.比較先.clear()
             自身.状態を表示(状態, 履歴)
-            自身.通知する(エラー or f"{自身.リポジトリ.パス.name} を開きました。")
+            完了案内 = "をクローンしました。" if クローン先 else "を開きました。"
+            自身.通知する(エラー or f"{自身.リポジトリ.パス.name} {完了案内}")
 
-        自身.処理する(メッセージ, 処理, 完了, 同期見出し="リポジトリを更新中…")
+        自身.処理する(メッセージ, 処理, 完了, 同期見出し="リポジトリを更新中…",
+                    失敗案内="クローンに失敗しました。" if クローン先 else "")
 
     @staticmethod
     def 更新を読む(リポジトリ, 取得する):
@@ -576,7 +589,7 @@ class Git画面:
             自身.以前の接続先.pop(パス, None)
         自身.最近.setValue("cloneSources", 自身.以前の接続先)
 
-    def 処理する(自身, メッセージ, 処理, 完了, *, 同期見出し=""):
+    def 処理する(自身, メッセージ, 処理, 完了, *, 同期見出し="", 失敗案内=""):
         def 実行():
             try:
                 return 処理(), ""
@@ -590,7 +603,7 @@ class Git画面:
                 自身.同期を描画()
             値, エラー = 結果
             if エラー:
-                自身.通知する(エラー)
+                自身.通知する(f"{失敗案内}\n{エラー}" if 失敗案内 else エラー)
             else:
                 完了(値)
 
@@ -599,7 +612,7 @@ class Git画面:
             自身.同期タイマー.start()
             自身.同期を描画()
 
-    def リポジトリを操作(自身, メッセージ, 操作=None, 成功時=None, *, 変更タブへ=False, 成功案内="",
+    def リポジトリを操作(自身, メッセージ, 操作=None, 成功時=None, *, 変更タブへ=False, 成功案内="", 失敗案内="",
                    取得する=False, 同期見出し="リポジトリを更新中…"):
         if not 自身.リポジトリの場所が有効():
             return
@@ -626,9 +639,11 @@ class Git画面:
             自身.状態を表示(状態, 履歴)
             if エラー and 状態.競合 and 変更タブへ:
                 エラー = f"競合が {len(状態.競合)} 件あります。「変更」で確認できます。\n{エラー}"
+            if エラー and 失敗案内:
+                エラー = f"{失敗案内}\n{エラー}"
             自身.通知する(エラー or 取得エラー or 成功案内 or 結果案内 or "リポジトリの状態を更新しました。")
 
-        自身.処理する(メッセージ, 処理, 完了, 同期見出し=同期見出し)
+        自身.処理する(メッセージ, 処理, 完了, 同期見出し=同期見出し, 失敗案内=失敗案内)
 
     def 更新する(自身):
         自身.リポジトリを操作("リポジトリの状態を更新しています…", 取得する=True)
@@ -960,11 +975,12 @@ class Git画面:
                 自身.通知する("ローカルとリモートの履歴が分岐しています。「ブランチ比較」で取り込むか、操作メニューからRebaseしてください。")
                 return
             自身.リポジトリを操作("Pullしています…", lambda r: r.Pull(状態), lambda: 自身.取得を記録(リモート),
-                           同期見出し=f"Pull {リモート}…")
+                           同期見出し=f"Pull {リモート}…", 成功案内="Pullが完了しました。", 失敗案内="Pullに失敗しました。")
         elif 名前 == "Fetch":
             自身.リポジトリを操作("Fetchしています…", 取得する=True, 同期見出し=f"Fetch {リモート}…")
         else:
-            自身.リポジトリを操作("Pushしています…", lambda r: r.Push(状態, リモート), 同期見出し=表示 + "…")
+            自身.リポジトリを操作("Pushしています…", lambda r: r.Push(状態, リモート), 同期見出し=表示 + "…",
+                           成功案内="Pushが完了しました。", 失敗案内="Pushに失敗しました。")
 
     def 外部で開く(自身, コード):
         if not 自身.リポジトリの場所が有効():
@@ -1495,10 +1511,10 @@ class Git画面:
             try:
                 return 変更の差分(リポジトリ, 変更)
             except (Gitエラー, OSError) as 例外:
-                return (), str(例外)
+                return Git差分表示(注意=str(例外))
 
         def 完了(応答):
-            項目, 注意 = 応答
+            項目, 注意 = 応答.項目, 応答.注意
             自身.HTML出力対象を設定(範囲, 変更, 応答)
             注意 = "\n".join(文 for 文 in (注意, 追加案内) if 文)
             if not 項目:
@@ -1511,7 +1527,7 @@ class Git画面:
             if Office:
                 ダーク = 自身.アプリ.設定.外観 == "dark"
                 欄.一覧を表示(tuple((差分, 差分.状態, ファイルアイコン(Office状態.get(差分.状態, "M"), ダーク))
-                                  for 差分 in 項目))
+                                  for 差分 in 項目), 応答.Office形式)
             自身.モジュールを表示(項目[0])
 
         if プレビュー:

@@ -386,7 +386,7 @@ class 差分コード(QPlainTextEdit):
 
 
 class 差分ビュー(QWidget):
-    def __init__(自身, 設定, コメントを開く, *, 数を着色=False):
+    def __init__(自身, 設定, コメントを開く, *, 数を着色=False, ミニマップ分割=None):
         super().__init__()
         配置 = QVBoxLayout(自身)
         配置.setContentsMargins(0, 0, 0, 0)
@@ -399,13 +399,22 @@ class 差分ビュー(QWidget):
         自身.集計内容 = ("", None, "")
         自身.集計注意 = ""
         配置.addWidget(自身.集計)
-        行 = QHBoxLayout()
-        行.setSpacing(4)
-        配置.addLayout(行, 1)
         自身.コード = 差分コード(設定, コメントを開く)
         自身.先頭ボタン = コード先頭ボタン(自身.コード)
-        行.addWidget(自身.コード, 1)
-        行.addWidget(自身.コード.ミニマップ)
+        if ミニマップ分割 is None:
+            行 = QHBoxLayout()
+            行.setSpacing(4)
+            配置.addLayout(行, 1)
+            行.addWidget(自身.コード, 1)
+            行.addWidget(自身.コード.ミニマップ)
+        else:
+            自身.コード.ミニマップ.setMinimumWidth(40)
+            自身.コード.ミニマップ.setMaximumWidth(250)
+            ミニマップ分割.addWidget(自身.コード)
+            ミニマップ分割.addWidget(自身.コード.ミニマップ)
+            ミニマップ分割.setSizes([500, 98])
+            ミニマップ分割.setStretchFactor(0, 1)
+            配置.addWidget(ミニマップ分割, 1)
 
     def 案内を表示(自身, 案内):
         自身.名前.setText("差分")

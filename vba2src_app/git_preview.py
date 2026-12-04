@@ -1,6 +1,6 @@
 """Gitの版からファイルを取り出し、通常ファイルとOfficeの差分を作る。"""
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -10,6 +10,13 @@ from .file_content import 内容を読む
 from .formats import 対応拡張子
 
 状態名 = {"?": "未追跡", "A": "追加", "M": "変更", "D": "削除", "R": "名前変更", "C": "コピー", "T": "種類変更"}
+
+
+@dataclass(frozen=True)
+class Git差分表示:
+    項目: tuple[差分項目, ...] = ()
+    注意: str = ""
+    Office形式: str = ""
 
 
 def 変更の表示名(変更):
@@ -48,25 +55,40 @@ def 変更の差分(リポジトリ, 変更):
     if 左 == 右 and 変更.前 and 変更.後 and 変更.前.モード != 変更.後.モード:
         案内 = f"Gitファイルモード  {変更.前.モード} → {変更.後.モード}"
     状態 = 状態名.get(変更.種別, "変更") if 左 != 右 else "同一"
-    return (差分項目(パス, 状態, 種別, 左, 右),), 案内
+    return Git差分表示((差分項目(パス, 状態, 種別, 左, 右),), 案内)
 
 
 def Office差分(取得):
-    内容一覧, 注意 = [], []
+    内容一覧, 注意, 形式 = [], [], []
     for 側, 場所 in zip(("変更前", "変更後"), 取得, strict=True):
         結果 = Officeを抽出(場所, None) if 場所 else None
         内容 = dict(結果.比較内容) if 結果 else {}
+        if 場所:
+            形式.append(Officeアプリ名(場所, 内容.get(Path("入力情報.json"), {}).get("ファイル形式", "")))
         # 元ファイルのハッシュはOffice内の差分と分ける。
         内容.pop(Path("SHA256.txt"), None)
         内容一覧.append(内容)
         if 結果 and 結果.状態 != "成功":
             注意.append(f"{側}のOffice抽出：{結果.状態}  {結果.診断}")
             if 結果.状態 == "失敗":
-                return (), "\n".join(注意)
+                return Git差分表示(注意="\n".join(注意))
     項目 = 内容から差分を作成(*内容一覧)
     if not 項目:
         注意.append("抽出したVBAや設定に差分はありません。")
-    return tuple(項目.values()), "\n".join(注意)
+    return Git差分表示(tuple(項目.values()), "\n".join(注意), "・".join(dict.fromkeys(形式)))
+
+
+def Officeアプリ名(パス, 形式):
+    アプリ = str(形式).partition(" ")[0]
+    if アプリ in ("Excel", "Word", "Access"):
+        return アプリ
+    # 汎用OLEなどホストを特定できない形式では、選択された拡張子を使う。
+    拡張子 = パス.suffix.lower()
+    if 拡張子 in (".accdb", ".mdb"):
+        return "Access"
+    if 拡張子 in (".doc", ".docm", ".docx", ".dot", ".dotm", ".dotx"):
+        return "Word"
+    return "Excel" if 拡張子 in 対応拡張子 else "Office"
 
 
 def 表示用の行(項目):

@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 
 from .. import git_operations as Git
 from ..git_patch import 行をステージ, 行差分を取得
+from ..git_repository import Gitエラー
 from .widgets import ラベル
 
 
@@ -76,7 +77,7 @@ class Git追加操作:
             "行を選んでステージ…": 開始可能 and len(変更) == 1 and 変更[0].未ステージ is not None,
             "選択した変更を破棄…": 開始可能 and bool(変更),
             "ローカルブランチ名を変更…": 開始可能 and 履歴あり,
-            "ローカルブランチを削除…": 開始可能 and 履歴あり,
+            "ローカルブランチを削除…": bool(開始可能 and Git.ローカル削除候補(状態)),
             "リモートブランチをチェックアウト…": リモートあり, "リモートブランチを削除…": リモートあり,
             "タグを作成…": 履歴あり, "タグをPush…": bool(状態 and 状態.リモート一覧),
             "Revert…": ブランチ上, "Cherry-pick…": ブランチ上, "Amend…": ブランチ上,
@@ -103,8 +104,10 @@ class Git追加操作:
 
     def ローカル枝を選ぶ(自身, 名前, *, 変更対象=False):
         状態 = 自身.ページ.状態
-        return 自身.枝を選ぶ(名前, [枝 for 枝 in 状態.参照一覧 if 枝.参照.startswith("refs/heads/")
-                             and (not 変更対象 or 枝.参照 != f"refs/heads/{状態.ブランチ}")])
+        枝一覧 = Git.ローカル削除候補(状態) if 変更対象 else (
+            枝 for 枝 in 状態.参照一覧 if 枝.参照.startswith("refs/heads/")
+        )
+        return 自身.枝を選ぶ(名前, tuple(枝一覧))
 
     def ファイル履歴(自身):
         ページ = 自身.ページ
@@ -200,7 +203,7 @@ class Git追加操作:
         枝 = 自身.ローカル枝を選ぶ("ブランチの削除", 変更対象=True)
         if not 枝:
             return
-        選択 = ("マージ済みなら削除", "未マージでも強制削除")
+        選択 = ("追跡先（未設定時はHEAD）にマージ済みなら削除", "未マージでも強制削除")
         値, OK = QInputDialog.getItem(ページ.画面, "ブランチの削除", "削除方法", 選択, editable=False)
         状態 = ページ.状態
         if OK and ページ.確認する("ローカルブランチを削除", f"{枝.表示名}\n{値}を実行しますか？"):
@@ -221,8 +224,18 @@ class Git追加操作:
         ページ = 自身.ページ
         状態 = ページ.状態
         枝 = 自身.枝を選ぶ("リモートブランチの削除", [b for b in 状態.参照一覧 if b.参照.startswith("refs/remotes/")])
-        if 枝 and ページ.確認する("リモートブランチを削除", f"共有リモートの {枝.表示名} を削除しますか？"):
-            自身.操作する("リモートブランチの削除", lambda r: Git.リモートブランチを削除(r, 状態, 枝))
+        if not 枝 or not ページ.リポジトリの場所が有効():
+            return
+        try:
+            削除先 = Git.リモート削除先を読む(ページ.リポジトリ, 状態, 枝)
+        except Gitエラー as 例外:
+            ページ.通知する(str(例外))
+            return
+        名前 = 削除先.参照.removeprefix("refs/heads/")
+        if ページ.確認する("リモートブランチを削除", f"共有リモート「{削除先.リモート}」のブランチ「{名前}」を削除しますか？"):
+            ページ.リポジトリを操作("リモートブランチを削除しています…",
+                               lambda r: Git.リモートブランチを削除(r, 状態, 枝, 確認した削除先=削除先),
+                               失敗案内="リモートブランチの削除に失敗しました。")
 
     def タグを作成(自身):
         ページ = 自身.ページ
