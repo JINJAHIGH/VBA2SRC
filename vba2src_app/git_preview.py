@@ -18,13 +18,17 @@ def 変更の表示名(変更):
     return 変更.パス
 
 
+def Office変更か(変更):
+    return all(
+        Path(版.パス).suffix.lower() in 対応拡張子 and 版.モード not in {"120000", "160000"}
+        for 版 in (変更.前, 変更.後) if 版
+    )
+
+
 def 変更の差分(リポジトリ, 変更):
     版一覧 = (変更.前, 変更.後)
     パス = Path(変更.パス)
-    Office = all(
-        Path(版.パス).suffix.lower() in 対応拡張子 and 版.モード not in {"120000", "160000"}
-        for 版 in 版一覧 if 版
-    )
+    Office = Office変更か(変更)
     上限 = (64 if Office else 8) * 1024 * 1024
     with TemporaryDirectory(prefix="VBA2SRC-git-") as 一時:
         取得 = []

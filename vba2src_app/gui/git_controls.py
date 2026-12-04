@@ -3,17 +3,139 @@
 from functools import cache
 from html import escape
 
-from PySide6.QtCore import QEvent, QObject, QRectF, QSignalBlocker, QSize, Qt, Signal
+from PySide6.QtCore import (
+    QEasingCurve,
+    QEvent,
+    QObject,
+    QPropertyAnimation,
+    QRectF,
+    QSignalBlocker,
+    QSize,
+    Qt,
+    Signal,
+)
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
+    QHBoxLayout,
     QHeaderView,
     QLabel,
     QListWidget,
+    QListWidgetItem,
+    QSizePolicy,
     QStyledItemDelegate,
     QStyleOptionViewItem,
     QTreeWidget,
+    QWidget,
 )
+
+from .widgets import パネル, ラベル
+
+
+class コミットショートカット(QObject):
+    def __init__(自身, 画面, ボタン, 有効):
+        super().__init__(画面)
+        自身.画面, 自身.ボタン, 自身.有効 = 画面, ボタン, 有効
+        画面.installEventFilter(自身)
+
+    def eventFilter(自身, 部品, イベント):
+        種類 = イベント.type()
+        if 部品 is 自身.画面:
+            if 種類 == QEvent.Type.Show:
+                QApplication.instance().installEventFilter(自身)
+            elif 種類 == QEvent.Type.Hide:
+                QApplication.instance().removeEventFilter(自身)
+        if not (種類 in (QEvent.Type.ShortcutOverride, QEvent.Type.KeyPress)
+                and イベント.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+                and (イベント.modifiers() & ~Qt.KeyboardModifier.KeypadModifier) == Qt.KeyboardModifier.ControlModifier
+                and 自身.ボタン.isVisible() and 自身.ボタン.isEnabled() and 自身.有効()
+                and isinstance(部品, QWidget) and 部品.window() is 自身.画面.window()
+                and (部品 is 自身.画面 or 自身.画面.isAncestorOf(部品))):
+            return False
+        # 説明欄などのキー処理より先に受け取り、長押しでの連続実行を防ぐ。
+        イベント.accept()
+        if 種類 == QEvent.Type.KeyPress and not イベント.isAutoRepeat():
+            自身.ボタン.click()
+        return True
+
+
+class 右側のアイコン(QStyledItemDelegate):
+    def initStyleOption(自身, オプション, 位置):
+        super().initStyleOption(オプション, 位置)
+        オプション.decorationPosition = QStyleOptionViewItem.Position.Right
+
+
+class 差分ファイル一覧(QListWidget):
+    def __init__(自身):
+        super().__init__()
+        自身.setItemDelegate(右側のアイコン(自身))
+        自身.setIconSize(QSize(16, 16))
+        自身.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        自身.setTextElideMode(Qt.TextElideMode.ElideMiddle)
+        自身.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
+
+
+class Office内ファイル欄(QWidget):
+    def __init__(自身, ファイル一覧, 選ぶ):
+        super().__init__()
+        自身.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
+        配置 = QHBoxLayout(自身)
+        配置.setContentsMargins(0, 0, 0, 0)
+        配置.setSpacing(5)
+        配置.addWidget(ファイル一覧, 9)
+        自身.欄, 内容 = パネル(余白=0)
+        自身.欄.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
+        内容.setSpacing(3)
+        内容.addWidget(ラベル("Office内ファイル", "muted"))
+        自身.一覧 = 差分ファイル一覧()
+        自身.一覧.setAccessibleName("Office内ファイル")
+        自身.一覧.currentItemChanged.connect(lambda 項目, _: 選ぶ(項目) if 項目 else None)
+        内容.addWidget(自身.一覧, 1)
+        配置.addWidget(自身.欄, 11)
+        自身.欄.setMaximumWidth(0)
+        自身.欄.hide()
+        自身.展開 = False
+        自身.動き = QPropertyAnimation(自身.欄, b"maximumWidth", 自身)
+        自身.動き.setDuration(175)
+        自身.動き.setEasingCurve(QEasingCurve.Type.InOutCubic)
+        自身.動き.finished.connect(自身.表示を確定)
+
+    def 一覧を表示(自身, 項目一覧):
+        with QSignalBlocker(自身.一覧):
+            自身.一覧.clear()
+            for 内容, 種別, アイコン in 項目一覧:
+                名前 = 内容.パス.as_posix()
+                行 = QListWidgetItem(アイコン, 内容.パス.name)
+                行.setData(Qt.ItemDataRole.UserRole, 内容)
+                行.setData(Qt.ItemDataRole.AccessibleTextRole, f"{名前}、{種別}")
+                行.setToolTip(f"{名前}\n{種別}")
+                自身.一覧.addItem(行)
+            自身.一覧.setCurrentRow(0)
+        自身.展開を切り替える(bool(項目一覧))
+
+    def 展開を切り替える(自身, 開く):
+        if 自身.展開 == 開く:
+            return
+        自身.展開 = 開く
+        自身.動き.stop()
+        自身.欄.setEnabled(開く)
+        自身.欄.show()
+        自身.動き.setStartValue(自身.欄.maximumWidth())
+        自身.動き.setEndValue(自身.列幅() if 開く else 0)
+        自身.動き.start()
+
+    def 列幅(自身):
+        return max(0, (自身.width() - 5) * 11 // 20)
+
+    def 表示を確定(自身):
+        自身.欄.setMaximumWidth(自身.列幅() if 自身.展開 else 0)
+        自身.欄.setVisible(自身.展開)
+
+    def resizeEvent(自身, イベント):
+        super().resizeEvent(イベント)
+        if 自身.展開 and 自身.動き.state() != QPropertyAnimation.State.Running:
+            自身.表示を確定()
 
 
 class 履歴の文面(QLabel):

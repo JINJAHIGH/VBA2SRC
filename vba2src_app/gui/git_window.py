@@ -1,6 +1,7 @@
 """変更、履歴、ブランチの比較・マージ、作業の退避を操作する。"""
 
 import os
+import re
 import shutil
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -49,14 +50,17 @@ from PySide6.QtWidgets import (
 from .. import git_operations as Git
 from .. import git_upload
 from ..formats import 対応拡張子
-from ..git_preview import 変更の差分, 変更の表示名, 状態名, 表示用の行
+from ..git_preview import Office変更か, 変更の差分, 変更の表示名, 状態名, 表示用の行
 from ..git_report import Git比較をHTML保存, Git比較範囲
 from ..git_repository import Gitエラー, Gitリポジトリ, Git変更, 競合情報
 from ..paths import 日本時間
 from .diff_view import 差分ビュー
 from .git_actions import Git追加操作
+from .git_clone import クローン画面
 from .git_controls import (
     Gitドロップ,
+    Office内ファイル欄,
+    コミットショートカット,
     ファイルアイコン,
     取得アイコン,
     取得時刻の表示,
@@ -64,12 +68,14 @@ from .git_controls import (
     同期表示,
     変更ファイル一覧,
     履歴一覧,
+    差分ファイル一覧,
     絞り込みアイコン,
 )
 from .style import 差分数を着色
-from .widgets import 比較HTML保存先を選ぶ, パスを開く, パネル, ボタン, ラベル, 全形式, 対応形式, 横並び
+from .widgets import 比較HTML保存先を選ぶ, パスを開く, パネル, ボタン, ラベル, 全形式, 横並び
 
 データ役割 = Qt.ItemDataRole.UserRole
+Office状態 = {"追加": "A", "削除": "D", "変更": "M"}
 
 
 @dataclass(frozen=True)
@@ -130,6 +136,7 @@ class Git画面:
         自身.最近 = QSettings("VBA2SRC", "Git")
         自身.一覧の場所 = None
         自身.最後の取得 = 自身.最近.value("lastFetch") or {}
+        自身.以前の接続先 = 自身.最近.value("cloneSources") or {}
         自身.同期中 = ""
         自身.回転角 = 0
         自身.プレビュー実行器 = ThreadPoolExecutor(max_workers=1, thread_name_prefix="git-preview")
@@ -190,11 +197,9 @@ class Git画面:
         下段.setStretch(0, 1)
         配置.addWidget(ツールバー)
 
-        自身.通知欄 = ラベル("", "muted")
-        自身.通知欄.setWordWrap(True)
-        自身.通知欄.hide()
-        配置.addWidget(自身.通知欄)
         自身.タブ = QTabWidget()
+        自身.Office欄一覧 = []
+        自身.表示中の差分項目 = None
         自身.タブ.currentChanged.connect(自身.タブを切り替える)
         自身.変更タブを作成()
         自身.履歴タブを作成()
@@ -212,7 +217,9 @@ class Git画面:
         自身.HTMLボタン = ボタン("HTML出力", 自身.HTMLを出力, 強調=True)
         自身.HTMLボタン.setToolTip("表示中の比較範囲をHTMLレポートに保存する")
         自身.HTMLボタン.setEnabled(False)
-        自身.アップロード = ボタン("アップロード", 自身.アップロード元を選ぶ)
+        自身.アップロード, 取込メニュー = メニューボタン("アップロード")
+        取込メニュー.addAction("ファイルをアップロード…", 自身.アップロード元を選ぶ)
+        取込メニュー.addAction("フォルダをアップロード…", lambda: 自身.アップロード元を選ぶ(フォルダ=True))
         自身.Explorer = ボタン("Explorerで開く", lambda: 自身.外部で開く(False))
         自身.VSCode = ボタン("VS Codeで開く", lambda: 自身.外部で開く(True))
         右上 = 横並び(右配置, None, 自身.アップロード, 自身.Explorer, 自身.VSCode, 自身.HTMLボタン)
@@ -233,10 +240,6 @@ class Git画面:
         横並び(競合配置, 自身.現在の版, 自身.相手の版, 自身.エディター, 自身.編集版, None)
         右配置.addWidget(自身.競合操作欄)
         自身.競合操作欄.hide()
-        自身.モジュール欄 = 一覧入力("比較するVBAモジュールまたは設定", 10)
-        自身.モジュール欄.activated.connect(自身.モジュールを表示)
-        自身.モジュール欄.hide()
-        右配置.addWidget(自身.モジュール欄)
         自身.差分 = 差分ビュー(アプリ.設定, None, 数を着色=True)
         自身.差分.名前.hide()
         自身.差分.集計.setWordWrap(True)
@@ -313,13 +316,13 @@ class Git画面:
         重ねる.addWidget(自身.変更一覧)
         自身.ドロップ表示 = ラベル("", "gitUploadDrop")
         自身.ドロップ表示.setTextFormat(Qt.TextFormat.RichText)
-        自身.ドロップ表示.setText('<span style="font-size: 29pt">⇩</span><br>ファイルを1件ドロップ')
+        自身.ドロップ表示.setText('<span style="font-size: 29pt">⇩</span><br>ファイルまたはフォルダをドロップ')
         自身.ドロップ表示.setAlignment(Qt.AlignmentFlag.AlignCenter)
         自身.ドロップ表示.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
         自身.ドロップ表示.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         重ねる.addWidget(自身.ドロップ表示)
         自身.ドロップ表示.hide()
-        配置.addWidget(一覧枠, 1)
+        自身.ファイル欄を配置(配置, 一覧枠)
         自身.ドロップ = Gitドロップ(自身.アプリ, 自身.画面, 自身.変更一覧, 自身.ドロップ表示,
                                    自身.ドロップを受信, lambda: 自身.リポジトリ is not None
                                    and 自身.タブ.currentIndex() == 0 and not 自身.アプリ.処理中)
@@ -347,6 +350,8 @@ class Git画面:
         自身.本文.setFixedHeight(48)
         配置.addWidget(自身.本文)
         自身.コミット = ボタン("コミット", 自身.コミットする, 強調=True)
+        自身.コミットキー = コミットショートカット(自身.画面, 自身.コミット,
+                                        lambda: 自身.タブ.currentIndex() == 0 and not 自身.アプリ.処理中)
         配置.addWidget(自身.コミット)
         自身.タブ.addTab(欄, "変更")
 
@@ -364,10 +369,10 @@ class Git画面:
         自身.履歴一覧.currentItemChanged.connect(自身.コミットを選ぶ)
         配置.addWidget(自身.履歴一覧, 2)
         配置.addWidget(ラベル("コミット内のファイル", "muted"))
-        自身.履歴ファイル = QListWidget()
+        自身.履歴ファイル = 差分ファイル一覧()
         自身.履歴ファイル.setAccessibleName("コミット内の変更ファイル")
         自身.履歴ファイル.currentItemChanged.connect(自身.履歴差分を開く)
-        配置.addWidget(自身.履歴ファイル, 1)
+        自身.ファイル欄を配置(配置, 自身.履歴ファイル)
         自身.タブ.addTab(欄, "履歴")
 
     def ブランチ比較タブを作成(自身):
@@ -378,10 +383,10 @@ class Git画面:
         自身.比較集計 = ラベル("", "muted")
         自身.比較集計.setWordWrap(True)
         配置.addWidget(自身.比較集計)
-        自身.比較ファイル = QListWidget()
+        自身.比較ファイル = 差分ファイル一覧()
         自身.比較ファイル.setAccessibleName("ブランチ間の変更ファイル")
         自身.比較ファイル.currentItemChanged.connect(自身.比較差分を開く)
-        配置.addWidget(自身.比較ファイル, 1)
+        自身.ファイル欄を配置(配置, 自身.比較ファイル)
         自身.マージ = ボタン("現在のブランチにマージ…", 自身.マージする, 強調=True)
         配置.addWidget(自身.マージ)
         自身.比較タブ = 自身.タブ.addTab(欄, "ブランチ比較")
@@ -393,10 +398,10 @@ class Git画面:
         自身.退避一覧.currentItemChanged.connect(自身.退避を表示)
         配置.addWidget(自身.退避一覧, 2)
         配置.addWidget(ラベル("退避内のファイル", "muted"))
-        自身.退避ファイル = QListWidget()
+        自身.退避ファイル = 差分ファイル一覧()
         自身.退避ファイル.setAccessibleName("退避内のファイル")
         自身.退避ファイル.currentItemChanged.connect(自身.退避差分を表示)
-        配置.addWidget(自身.退避ファイル, 1)
+        自身.ファイル欄を配置(配置, 自身.退避ファイル)
         自身.復元 = ボタン("復元", 自身.退避を復元)
         自身.復元.setToolTip("選択した退避を現在のブランチに復元する")
         自身.退避削除 = ボタン("削除…", 自身.退避を削除)
@@ -416,11 +421,23 @@ class Git画面:
         配置.addWidget(自身.退避)
         自身.退避タブ = 自身.タブ.addTab(欄, "退避")
 
+    def ファイル欄を配置(自身, 配置, 一覧):
+        欄 = Office内ファイル欄(一覧, 自身.モジュールを選ぶ)
+        自身.Office欄一覧.append(欄)
+        配置.addWidget(欄, 1)
+
     def 最近を表示(自身, 追加=None, 置換=None):
         一覧 = 自身.最近.value("repositories", [], type=list)
         if 追加:
             一覧 = [str(追加), *(パス for パス in 一覧 if パス not in (str(追加), str(置換)))][:10]
+        elif 置換:
+            一覧 = [パス for パス in 一覧 if パス != str(置換)]
+        if 追加 or 置換:
             自身.最近.setValue("repositories", 一覧)
+            自身.以前の接続先 = {パス: URL for パス, URL in 自身.以前の接続先.items() if パス in 一覧}
+            自身.最近.setValue("cloneSources", 自身.以前の接続先)
+            自身.最後の取得 = {キー: 値 for キー, 値 in 自身.最後の取得.items() if キー.partition("\n")[0] in 一覧}
+            自身.最近.setValue("lastFetch", 自身.最後の取得)
         with QSignalBlocker(自身.リポジトリ欄):
             自身.リポジトリ欄.clear()
             if 自身.リポジトリ is None:
@@ -428,7 +445,9 @@ class Git画面:
             for パス in 一覧:
                 自身.リポジトリ欄.addItem(Path(パス).name or パス, パス)
                 自身.リポジトリ欄.setItemData(自身.リポジトリ欄.count() - 1, パス, Qt.ItemDataRole.ToolTipRole)
-        自身.リポジトリ欄.setToolTip(str(追加 or "最近開いたリポジトリ"))
+            if 自身.リポジトリ:
+                自身.リポジトリ欄.setCurrentIndex(自身.リポジトリ欄.findData(str(自身.リポジトリ.パス)))
+        自身.リポジトリ欄.setToolTip(str(自身.リポジトリ.パス) if 自身.リポジトリ else "最近開いたリポジトリ")
 
     def 最近を開く(自身, 番号):
         パス = 自身.リポジトリ欄.itemData(番号)
@@ -447,17 +466,41 @@ class Git画面:
 
     def リポジトリの場所を確認(自身, パス):
         確認 = QMessageBox(QMessageBox.Icon.Warning, "ローカルリポジトリが見つかりません",
-                         f"次のフォルダが見つかりません。\n{パス}\n\n新しい場所を指定するか、もう一度クローンしてください。",
+                         f"次のフォルダが見つかりません。\n{パス}\n\n保存場所の変更、再クローン、設定の削除を選べます。",
                          QMessageBox.StandardButton.Cancel, 自身.画面)
         確認.setTextFormat(Qt.TextFormat.PlainText)
         再設定 = 確認.addButton("場所を再設定", QMessageBox.ButtonRole.ActionRole)
         クローン = 確認.addButton("新しくクローン", QMessageBox.ButtonRole.ActionRole)
+        削除 = 確認.addButton("設定を削除", QMessageBox.ButtonRole.DestructiveRole)
+        削除.setToolTip("このアプリの最近のリポジトリ一覧から削除します。")
         確認.setDefaultButton(QMessageBox.StandardButton.Cancel)
         確認.exec()
         if 確認.clickedButton() == 再設定:
             自身.リポジトリを選ぶ(置換=パス)
         elif 確認.clickedButton() == クローン:
             自身.クローン(置換=パス)
+        elif 確認.clickedButton() == 削除:
+            自身.リポジトリ設定を削除(パス)
+
+    def リポジトリ設定を削除(自身, パス):
+        if 自身.リポジトリ and 自身.リポジトリ.パス == パス:
+            自身.リポジトリ = 自身.状態 = 自身.比較結果 = 自身.一覧の場所 = None
+            自身.全履歴 = ()
+            自身.履歴比較名 = ""
+            for 一覧 in (自身.変更一覧, 自身.履歴一覧, 自身.履歴ファイル, 自身.比較先, 自身.比較ファイル,
+                       自身.退避一覧, 自身.退避ファイル, 自身.ブランチ欄):
+                with QSignalBlocker(一覧):
+                    一覧.clear()
+            for 欄 in (自身.中止, 自身.履歴モード, 自身.履歴に戻る, 自身.作業差分欄):
+                欄.hide()
+            自身.比較集計.clear()
+            自身.同期状態.setTextFormat(Qt.TextFormat.PlainText)
+            自身.同期状態.setText("リポジトリを開いてください。")
+            自身.同期状態.setToolTip("")
+            自身.差分をクリア("リポジトリを開くと変更と履歴を確認できます。")
+            自身.操作を更新()
+        自身.最近を表示(置換=パス)
+        自身.通知する("最近のリポジトリから設定を削除しました。")
 
     def リポジトリを選ぶ(自身, *, 置換=None):
         パス = QFileDialog.getExistingDirectory(自身.画面, "ローカルリポジトリを開く")
@@ -465,24 +508,30 @@ class Git画面:
             自身.ローカルを開く(Path(パス), 置換=置換)
 
     def クローン(自身, *, 置換=None):
-        接続先, OK = QInputDialog.getText(自身.画面, "クローン", "接続先（GitのURLまたはローカルのフルパス）")
-        if not OK or not 接続先.strip():
+        既定 = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation) or Path.home())
+        親 = Path(自身.最近.value("cloneParent", str(既定), type=str))
+        if 置換 and 置換.parent.is_dir():
+            親 = 置換.parent
+        if not 親.is_dir():
+            親 = 既定 if 既定.is_dir() else Path.home()
+        画面 = クローン画面(自身.画面, 親, 自身.以前の接続先.get(str(置換), ""))
+        if not 画面.exec():
             return
-        保存先 = QFileDialog.getSaveFileName(
-            自身.画面, "クローン先の新しいフォルダ名を入力", options=QFileDialog.Option.DontConfirmOverwrite,
-        )[0]
-        if 保存先:
-            自身.開く(lambda: Gitリポジトリ.クローン(接続先.strip(), Path(保存先)), "クローンしています…", 置換=置換)
+        接続先, 保存先 = 画面.接続先.text().strip(), Path(画面.保存先.text().strip())
+        自身.開く(lambda: Gitリポジトリ.クローン(接続先, 保存先), "クローンしています…", 置換=置換, クローン先=保存先.parent)
 
-    def 開く(自身, 開く処理, メッセージ="リポジトリを開いています…", *, 置換=None):
+    def 開く(自身, 開く処理, メッセージ="リポジトリを開いています…", *, 置換=None, クローン先=None):
         def 処理():
             リポジトリ = 開く処理()
             return リポジトリ, *自身.更新を読む(リポジトリ, 取得する=True)
 
         def 完了(応答):
-            自身.リポジトリ, 状態, 履歴, 取得先, エラー = 応答
-            自身.取得を記録(取得先)
+            自身.リポジトリ, 状態, 履歴, 取得先, エラー, 接続先 = 応答
             自身.最近を表示(自身.リポジトリ.パス, 置換)
+            自身.取得を記録(取得先)
+            自身.接続先を記録(接続先)
+            if クローン先:
+                自身.最近.setValue("cloneParent", str(クローン先))
             自身.件名.clear()
             自身.本文.clear()
             自身.退避名.clear()
@@ -495,7 +544,7 @@ class Git画面:
     @staticmethod
     def 更新を読む(リポジトリ, 取得する):
         状態 = リポジトリ.状態()
-        取得先, エラー = "", ""
+        取得先, エラー, 接続先 = "", "", None
         if 取得する and (リモート := 同期先(状態)):
             try:
                 リポジトリ.Fetch(リモート)
@@ -503,7 +552,29 @@ class Git画面:
             except Gitエラー as 例外:
                 エラー = f"Fetchに失敗しました。\n{例外}"
             状態 = リポジトリ.状態()
-        return 状態, リポジトリ.履歴(状態.HEAD), 取得先, エラー
+            try:
+                元 = "origin" if "origin" in 状態.リモート一覧 else リモート
+                接続先 = リポジトリ.実行("remote", "get-url", "--", 元).decode("utf-8").rstrip("\r\n")
+            except (Gitエラー, UnicodeError):
+                pass
+            else:
+                # HTTP認証情報は設定に複製しない。ローカル相対パスは移動前の位置で解決する。
+                接続先 = re.sub(r"^(https?://)[^/]*@", r"\1", 接続先, flags=re.IGNORECASE)
+                if 接続先 and not Path(接続先).is_absolute() and ":" not in 接続先:
+                    接続先 = os.path.abspath(リポジトリ.パス / 接続先)
+        elif 取得する:
+            接続先 = ""
+        return 状態, リポジトリ.履歴(状態.HEAD), 取得先, エラー, 接続先
+
+    def 接続先を記録(自身, 接続先):
+        if 接続先 is None:
+            return
+        パス = str(自身.リポジトリ.パス)
+        if 接続先:
+            自身.以前の接続先[パス] = 接続先
+        else:
+            自身.以前の接続先.pop(パス, None)
+        自身.最近.setValue("cloneSources", 自身.以前の接続先)
 
     def 処理する(自身, メッセージ, 処理, 完了, *, 同期見出し=""):
         def 実行():
@@ -544,8 +615,9 @@ class Git画面:
             return *自身.更新を読む(リポジトリ, 取得する and not エラー), エラー, 結果 if isinstance(結果, str) else ""
 
         def 完了(応答):
-            状態, 履歴, 取得先, 取得エラー, エラー, 結果案内 = 応答
+            状態, 履歴, 取得先, 取得エラー, 接続先, エラー, 結果案内 = 応答
             自身.取得を記録(取得先)
+            自身.接続先を記録(接続先)
             if not エラー and 成功時:
                 成功時()
             if 変更タブへ:
@@ -778,7 +850,8 @@ class Git画面:
         自身.全解除.setEnabled(自身.全選択.isEnabled())
         自身.HTML可否を更新(選択数)
         自身.コミット.setText("マージを確定" if マージ中 else f"{選択数} 件をコミット" if 選択数 else "コミット")
-        自身.コミット.setToolTip("マージを確定するには、ステージ済みの全ファイルを選択してください。" if 必須を除外 else "")
+        自身.コミット.setToolTip("マージを確定するには、ステージ済みの全ファイルを選択してください。"
+                            if 必須を除外 else "コミット (Ctrl+Enter)")
         自身.件名.setPlaceholderText("マージの件名（任意）" if マージ中 else "コミットの件名")
         自身.コミット.setEnabled(bool(状態 and not 状態.継続操作 and not 状態.競合
                                   and not 必須を除外 and (マージ中 or 選択数 and 自身.件名.text().strip())))
@@ -809,7 +882,7 @@ class Git画面:
         return [(項目.checkState(0), 行) for 項目, 行 in 自身.変更項目()]
 
     def コミットする(自身):
-        if not 自身.コミット.isEnabled():
+        if not 自身.コミット.isEnabled() or 自身.アプリ.処理中:
             return
         状態 = 自身.状態
         件名, 本文 = 自身.件名.text().strip(), 自身.本文.toPlainText().strip()
@@ -921,50 +994,64 @@ class Git画面:
         プロセス.setArguments(["--new-window", str(パス)])
         return プロセス.startDetached()
 
-    def アップロード元を選ぶ(自身):
+    def アップロード元を選ぶ(自身, *, フォルダ=False):
         if not 自身.リポジトリの場所が有効():
             return
-        ファイル, _ = QFileDialog.getOpenFileName(自身.画面, "アップロードするファイル", "",
-                                                f"{全形式};;{対応形式}")
-        if ファイル:
-            自身.ドロップを受信([ファイル])
+        if フォルダ:
+            選択 = QFileDialog.getExistingDirectory(自身.画面, "アップロードするフォルダ")
+        else:
+            選択, _ = QFileDialog.getOpenFileName(自身.画面, "アップロードするファイル", "", 全形式)
+        if 選択:
+            自身.ドロップを受信([選択])
 
     def ドロップを受信(自身, 一覧):
-        if len(一覧) != 1 or not Path(一覧[0]).is_file():
-            自身.通知する("アップロードするファイルを1件指定してください。")
+        if len(一覧) != 1:
+            自身.通知する("アップロードするファイルまたはフォルダを1件指定してください。")
             return
         if 自身.アプリ.処理中 or not 自身.リポジトリの場所が有効():
             return
-        ファイル = Path(一覧[0])
+        元 = Path(一覧[0])
         リポジトリ, 状態 = 自身.リポジトリ, 自身.状態
-        題名 = "ツール別フォルダの親を選択" if ファイル.suffix.lower() in 対応拡張子 else "保存先フォルダを選択"
-        親 = QFileDialog.getExistingDirectory(自身.画面, 題名, str(リポジトリ.パス))
+        親 = QFileDialog.getExistingDirectory(自身.画面, "保存先の親フォルダを選択", str(リポジトリ.パス))
         if not 親:
             return
-        try:
-            指定 = git_upload.保存先を決める(リポジトリ.パス, ファイル, 親)
-        except (Gitエラー, OSError) as 例外:
-            自身.通知する(str(例外))
-            return
-        if 指定.Office:
-            案内 = ("差分のある抽出ファイルを更新し、新しいファイルを追加します。"
-                  if 指定.既存 else "新しいツールとしてフォルダを作成し、抽出結果を保存します。")
-            題名 = "抽出結果を更新" if 指定.既存 else "新しいツールを追加"
-        else:
-            案内 = "同じ名前のファイルを上書きします。" if 指定.既存 else ""
-            題名 = "ファイルを上書き"
-        if 案内 and not 自身.確認する(題名, f"{指定.保存先}\n\n{案内}"):
-            return
 
-        def 保存(対象):
-            def 書込みを確認():
-                対象.作業位置を確認(対象.状態(), 状態)
+        def 検証():
+            指定 = git_upload.保存先を決める(リポジトリ.パス, 元, 親)
+            return git_upload.差分を調べる(指定)
 
-            書込みを確認()
-            return git_upload.取り込む(指定, 書込みを確認=書込みを確認)
+        def 完了(計画):
+            if not 計画.差分あり:
+                自身.通知する("差分がありませんでした。")
+                return
+            if (計画.更新 or 計画.削除 or 計画.削除フォルダ) and not 自身.取り込みを確認(計画):
+                自身.通知する("アップロードをキャンセルしました。")
+                return
 
-        メッセージ = "Officeファイルから抽出しています…" if 指定.Office else "ファイルを保存しています…"
-        自身.リポジトリを操作(メッセージ, 保存, 変更タブへ=True, 同期見出し="アップロード中…")
+            def 保存(対象):
+                return git_upload.取り込む(計画.指定, 計画=計画, 削除を許可=True,
+                                       書込みを確認=lambda: 対象.作業位置を確認(対象.状態(), 状態))
+
+            自身.リポジトリを操作("変更分を反映しています…", 保存, 変更タブへ=True, 同期見出し="アップロード中…")
+
+        自身.処理する("アップロード前に差分を調べています…", 検証, 完了)
+
+    def 取り込みを確認(自身, 計画):
+        保存先 = 計画.指定.保存先
+        文 = f"{保存先}\n\n{計画.件数を表示()}\n\n差分をローカルリポジトリに反映しますか？"
+        確認 = QMessageBox(QMessageBox.Icon.Warning, "アップロードの差分を確認", 文,
+                         QMessageBox.StandardButton.Cancel, 自身.画面)
+        確認.setTextFormat(Qt.TextFormat.PlainText)
+        確認.setDetailedText("\n".join(
+            f"{状態}  {パス.as_posix() if パス.parts else 保存先.name}{末尾}"
+            for 状態, 一覧, 末尾 in (("追加", 計画.追加, ""), ("変更", 計画.更新, ""), ("削除", 計画.削除, ""),
+                               ("追加", 計画.作成フォルダ, "/"), ("削除", 計画.削除フォルダ, "/"))
+            for パス in 一覧
+        ))
+        反映 = 確認.addButton("反映する", QMessageBox.ButtonRole.AcceptRole)
+        確認.setDefaultButton(QMessageBox.StandardButton.Cancel)
+        確認.exec()
+        return 確認.clickedButton() == 反映
 
     def タブを切り替える(自身, 番号):
         自身.ドロップ表示.hide()
@@ -1233,17 +1320,30 @@ class Git画面:
             自身.リポジトリを操作("退避を削除しています…", lambda リポジトリ: リポジトリ.退避を削除(退避),
                            成功案内="退避を削除しました。")
 
-    @staticmethod
-    def 変更ファイルを表示(欄, 一覧):
+    def 変更ファイルを表示(自身, 欄, 一覧):
         with QSignalBlocker(欄):
             欄.clear()
             for 変更 in 一覧:
                 名前 = 変更の表示名(変更)
-                表示 = QListWidgetItem(f"{状態名.get(変更.種別, '変更')}  {名前}")
+                種別 = 状態名.get(変更.種別, "変更")
+                表示 = QListWidgetItem(ファイルアイコン(変更.種別, 自身.アプリ.設定.外観 == "dark"), 名前)
                 表示.setData(データ役割, 変更)
-                表示.setToolTip(名前)
+                表示.setData(Qt.ItemDataRole.AccessibleTextRole, f"{名前}、{種別}")
+                表示.setToolTip(f"{名前}\n{種別}")
                 欄.addItem(表示)
             欄.setCurrentRow(0)
+
+    def 状態アイコンを更新(自身, ダーク):
+        for 項目, 行 in 自身.変更項目():
+            項目.setIcon(1, ファイルアイコン(行.表示種別, ダーク))
+        for 欄 in (自身.履歴ファイル, 自身.比較ファイル, 自身.退避ファイル):
+            for 番号 in range(欄.count()):
+                項目 = 欄.item(番号)
+                項目.setIcon(ファイルアイコン(項目.data(データ役割).種別, ダーク))
+        for 欄 in 自身.Office欄一覧:
+            for 番号 in range(欄.一覧.count()):
+                項目 = 欄.一覧.item(番号)
+                項目.setIcon(ファイルアイコン(Office状態.get(項目.data(データ役割).状態, "M"), ダーク))
 
     @staticmethod
     def 一覧内の変更(欄):
@@ -1332,7 +1432,7 @@ class Git画面:
         自身.操作を更新()
         自身.履歴差分を開く(自身.履歴ファイル.currentItem())
 
-    def 差分をクリア(自身, 案内, 名前=""):
+    def 差分をクリア(自身, 案内, 名前="", *, Officeを保持=False):
         if 自身.プレビュー is not None:
             自身.プレビュー[0].cancel()
             自身.プレビュー = None
@@ -1343,8 +1443,13 @@ class Git画面:
         自身.競合操作欄.hide()
         自身.表示名.setText(名前)
         自身.表示名.setVisible(bool(名前))
-        自身.モジュール欄.clear()
-        自身.モジュール欄.hide()
+        自身.表示中の差分項目 = None
+        for 番号, 欄 in enumerate(自身.Office欄一覧):
+            if Officeを保持 and 番号 == 自身.タブ.currentIndex() and 欄.展開:
+                with QSignalBlocker(欄.一覧):
+                    欄.一覧.clear()
+            else:
+                欄.一覧を表示(())
         自身.差分.案内を表示(案内)
 
     def HTML出力対象を設定(自身, 範囲, 変更=None, 表示内容=None):
@@ -1375,12 +1480,16 @@ class Git画面:
         try:
             完了(待機.result())
         except (RuntimeError, OSError, ValueError) as 例外:
+            自身.Office欄一覧[自身.タブ.currentIndex()].一覧を表示(())
             自身.差分.案内を表示(str(例外))
+            自身.通知する(str(例外))
 
     def 差分を開く(自身, 変更, 分類, 追加案内="", *, 範囲=None, プレビュー=False):
         リポジトリ = 自身.リポジトリ
         名前 = f"{変更の表示名(変更)}   ·   {分類}"
-        自身.差分をクリア("差分を読み込んでいます…", 名前)
+        Office = Office変更か(変更)
+        欄 = 自身.Office欄一覧[自身.タブ.currentIndex()]
+        自身.差分をクリア("差分を読み込んでいます…", 名前, Officeを保持=Office)
 
         def 処理():
             try:
@@ -1393,14 +1502,17 @@ class Git画面:
             自身.HTML出力対象を設定(範囲, 変更, 応答)
             注意 = "\n".join(文 for 文 in (注意, 追加案内) if 文)
             if not 項目:
+                欄.一覧を表示(())
                 自身.差分.案内を表示(注意)
-                自身.アプリ.状態を表示("差分の確認が完了しました。")
+                if not プレビュー:
+                    自身.通知する(注意 or "差分の確認が完了しました。")
                 return
-            for 差分 in 項目:
-                自身.モジュール欄.addItem(差分.パス.as_posix(), 差分)
-            自身.モジュール欄.setVisible(len(項目) > 1 or 項目[0].パス != Path(変更.パス))
             自身.差分注意 = 注意
-            自身.モジュールを表示(0)
+            if Office:
+                ダーク = 自身.アプリ.設定.外観 == "dark"
+                欄.一覧を表示(tuple((差分, 差分.状態, ファイルアイコン(Office状態.get(差分.状態, "M"), ダーク))
+                                  for 差分 in 項目))
+            自身.モジュールを表示(項目[0])
 
         if プレビュー:
             自身.プレビューを実行(処理, 完了)
@@ -1431,7 +1543,7 @@ class Git画面:
         if パス is None:
             return
         リポジトリ, 選択, 表示 = 自身.リポジトリ, 自身.HTML選択, 自身.HTML表示内容
-        項目 = 自身.モジュール欄.currentData()
+        項目 = 自身.表示中の差分項目
         モジュール = 項目.パス if 項目 else None
         if 変更タブ and 選択 not in 範囲.ファイル:
             選択, 表示, モジュール = None, None, None
@@ -1445,10 +1557,11 @@ class Git画面:
                    lambda: Git比較をHTML保存(パス, リポジトリ, 範囲, ブランチ, 選択=選択, モジュール=モジュール, 表示内容=表示),
                    完了)
 
-    def モジュールを表示(自身, 番号):
-        項目 = 自身.モジュール欄.itemData(番号)
-        if 項目 is None:
-            return
+    def モジュールを選ぶ(自身, 行):
+        自身.モジュールを表示(行.data(データ役割))
+
+    def モジュールを表示(自身, 項目):
+        自身.表示中の差分項目 = 項目
         注意 = 自身.差分注意
         自身.差分.案内を表示("差分を整形しています…")
 
@@ -1459,7 +1572,8 @@ class Git画面:
                 自身.差分.表示(応答, {})
             if 注意:
                 自身.差分.集計に追記(注意)
-            自身.アプリ.状態を表示("差分の確認が完了しました。")
+            if 自身.タブ.currentIndex() not in (0, 1):
+                自身.アプリ.状態を表示("差分の確認が完了しました。")
 
         if 自身.タブ.currentIndex() in (0, 1):
             自身.プレビューを実行(lambda: 表示用の行(項目), 完了)
@@ -1467,8 +1581,4 @@ class Git画面:
             自身.処理する("差分を整形しています…", lambda: 表示用の行(項目), 完了)
 
     def 通知する(自身, メッセージ):
-        概要 = メッセージ.partition("\n")[0]
-        自身.通知欄.setText(概要[:260])
-        自身.通知欄.setToolTip(メッセージ)
-        自身.通知欄.setVisible(bool(概要))
-        自身.アプリ.状態を表示(概要)
+        自身.アプリ.状態を表示(メッセージ)

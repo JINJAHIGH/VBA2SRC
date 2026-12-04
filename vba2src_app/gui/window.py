@@ -324,7 +324,7 @@ class メイン画面(QMainWindow):
             自身.状態を表示(f"フォルダを表示できませんでした。{フォルダ}")
 
     def 状態を表示(自身, メッセージ):
-        自身.statusBar().showMessage(メッセージ)
+        自身.statusBar().showMessage(メッセージ.partition("\n")[0])
         自身.statusBar().setToolTip(メッセージ)
 
     def 処理を開始(自身, メッセージ, 処理, 完了処理):
@@ -438,5 +438,6 @@ class メイン画面(QMainWindow):
 
             自身.Git.差分.配色を反映(設定.外観 == "dark")
             自身.Git.同期概要を表示()
+            自身.Git.状態アイコンを更新(設定.外観 == "dark")
             自身.Git.絞り込み.setIcon(絞り込みアイコン(設定.外観 == "dark"))
         自身.状態を表示("設定を保存しました。")

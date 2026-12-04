@@ -1,78 +1,115 @@
-"""外部ファイルをGitの作業ツリー内に取り込む。"""
+"""外部ファイルとフォルダを変更分だけGitの作業ツリーに反映する。"""
 
 import os
 import shutil
 import stat
 from dataclasses import dataclass
+from ntpath import isreserved
 from pathlib import Path
-from tempfile import TemporaryDirectory, mkdtemp
+from tempfile import mkdtemp
 from time import sleep
 
-from .formats import 対応拡張子
 from .git_repository import Gitエラー
-from .output import 抽出結果を保存
-from .run import 抽出を実行
 
 
 @dataclass(frozen=True)
 class アップロード:
     ルート: Path
-    元ファイル: Path
+    元: Path
     保存先: Path
-    Office: bool
-    既存: bool
+    フォルダ: bool
+
+
+@dataclass(frozen=True)
+class 取り込み差分:
+    指定: アップロード
+    元の状態: dict
+    保存先の状態: dict
+    追加: tuple[Path, ...]
+    更新: tuple[Path, ...]
+    削除: tuple[Path, ...]
+    作成フォルダ: tuple[Path, ...]
+    削除フォルダ: tuple[Path, ...]
+
+    @property
+    def 差分あり(自身):
+        return bool(自身.追加 or 自身.更新 or 自身.削除 or 自身.作成フォルダ or 自身.削除フォルダ)
+
+    def 件数を表示(自身):
+        件数 = f"追加 {len(自身.追加)}、変更 {len(自身.更新)}、削除 {len(自身.削除)}"
+        if 自身.作成フォルダ or 自身.削除フォルダ:
+            件数 += f"（フォルダ追加 {len(自身.作成フォルダ)}、削除 {len(自身.削除フォルダ)}）"
+        return 件数
 
 
 def 通常のパスを確認(パス):
-    if パス.is_symlink() or パス.is_junction() or パス.name.casefold() == ".git":
-        raise Gitエラー("リンクやGitの管理領域には保存できません。")
+    if パス.is_symlink() or パス.is_junction() or パス.name.casefold() == ".git" or isreserved(パス.name):
+        raise Gitエラー(f"リンク、予約名、Gitの管理領域は取り込めません。{パス}")
 
 
-def 保存先を決める(ルート, 元ファイル, 親):
-    ルート, 親 = Path(ルート).resolve(strict=True), Path(親).resolve(strict=True)
-    if not 親.is_dir() or not 親.is_relative_to(ルート):
+def 保存できる親(ルート, 親):
+    通常のパスを確認(ルート)
+    if not 親.is_relative_to(ルート):
         raise Gitエラー("リポジトリ内のフォルダを指定してください。")
     for ディレクトリ in (親, *親.parents):
         if ディレクトリ == ルート:
             break
+        通常のパスを確認(ディレクトリ)
         管理 = ディレクトリ / ".git"
-        if ディレクトリ.name.casefold() == ".git" or 管理.exists() or 管理.is_symlink():
+        if 管理.exists() or 管理.is_symlink():
             raise Gitエラー("Gitの管理領域や別のリポジトリには保存できません。")
-    元ファイル = Path(元ファイル)
-    通常のパスを確認(元ファイル)
-    元ファイル = 元ファイル.resolve(strict=True)
-    名前 = 元ファイル.name
-    if not 元ファイル.is_file():
-        raise Gitエラー("アップロードするファイルを1件指定してください。")
-    Office = Path(名前).suffix.lower() in 対応拡張子
-    保存先 = 親 / 名前
+
+
+def 保存先を決める(ルート, 元, 親):
+    ルート, 親 = Path(ルート).resolve(strict=True), Path(親).resolve(strict=True)
+    保存できる親(ルート, 親)
+    if not 親.is_dir():
+        raise Gitエラー("リポジトリ内のフォルダを指定してください。")
+    元 = Path(元)
+    通常のパスを確認(元)
+    元 = 元.resolve(strict=True)
+    フォルダ = 元.is_dir()
+    if not フォルダ and not 元.is_file():
+        raise Gitエラー("アップロードするファイルまたはフォルダを指定してください。")
+    保存先 = 親 / 元.name
     通常のパスを確認(保存先)
-    if 元ファイル == 保存先 or (Office and 元ファイル.is_relative_to(保存先)):
+    if 元 == 保存先 or (フォルダ and (元.is_relative_to(保存先) or 保存先.is_relative_to(元))):
         raise Gitエラー("アップロード元と重ならない保存先を選んでください。")
-    if 保存先.exists() and (not 保存先.is_dir() if Office else not 保存先.is_file()):
+    if 保存先.exists() and (not 保存先.is_dir() if フォルダ else not 保存先.is_file()):
         raise Gitエラー("保存先に同じ名前の別の種類の項目があります。")
-    return アップロード(ルート, 元ファイル, 保存先, Office, 保存先.exists())
+    return アップロード(ルート, 元, 保存先, フォルダ)
 
 
 def ファイルの状態(パス):
-    情報 = パス.stat()
-    return 情報.st_ino, 情報.st_size, 情報.st_mtime_ns, 情報.st_mode
+    情報 = パス.lstat()
+    return 情報.st_dev, 情報.st_ino, 情報.st_size, 情報.st_mtime_ns, 情報.st_ctime_ns, 情報.st_mode
 
 
-def 保存状態(ルート, パス):
-    for 親 in パス.parents:
-        if 親 == ルート:
-            break
-        通常のパスを確認(親)
-        管理 = 親 / ".git"
-        if 管理.exists() or 管理.is_symlink() or (親.exists() and not 親.is_dir()):
-            raise Gitエラー(f"保存先のフォルダを確認できません。{親}")
-    通常のパスを確認(パス)
-    if not パス.exists():
-        return None
-    if not パス.is_file():
-        raise Gitエラー(f"同名のフォルダなどがあり、ファイルを保存できません。{パス}")
-    return ファイルの状態(パス)
+def 状態を採取(ルート):
+    """名前と状態を集める。読めないフォルダは空として扱わない。"""
+    def 走査エラー(例外):
+        raise 例外
+
+    通常のパスを確認(ルート)
+    try:
+        情報 = ルート.lstat()
+    except FileNotFoundError:
+        return {}
+    if stat.S_ISREG(情報.st_mode):
+        return {Path(): ファイルの状態(ルート)}
+    if not stat.S_ISDIR(情報.st_mode):
+        raise Gitエラー(f"通常のファイルまたはフォルダを指定してください。{ルート}")
+    一覧 = {Path(): None}
+    for 親, フォルダ, ファイル in os.walk(ルート, onerror=走査エラー):
+        for 名前 in フォルダ + ファイル:
+            パス = Path(親) / 名前
+            通常のパスを確認(パス)
+            状態 = ファイルの状態(パス)
+            モード = 状態[-1]
+            if not (stat.S_ISREG(モード) or stat.S_ISDIR(モード)):
+                raise Gitエラー(f"通常のファイルまたはフォルダを指定してください。{パス}")
+            一覧[パス.relative_to(ルート)] = None if stat.S_ISDIR(モード) else 状態
+    return 一覧
 
 
 def 内容が同じ(左, 右):
@@ -85,15 +122,34 @@ def 内容が同じ(左, 右):
         return not 保存済み.read(1)
 
 
-def 取り込む(指定, *, 書込みを確認=None):
-    """作業ツリーと内容を比較し、変更のあったファイルだけを保存する。"""
-    現在 = 保存先を決める(指定.ルート, 指定.元ファイル, 指定.保存先.parent)
-    if 現在.保存先 != 指定.保存先 or 現在.既存 != 指定.既存:
-        raise Gitエラー("保存先の状態が変わりました。選び直してください。")
-    if 指定.Office:
-        return Officeを取り込む(指定, 書込みを確認)
-    追加, 更新 = 差分を保存(指定, [(指定.元ファイル, 指定.保存先)], 書込みを確認)
-    return f"{指定.保存先.name} を保存しました。" if 追加 or 更新 else "差分がありませんでした。"
+def 差分を調べる(指定):
+    if 指定 != 保存先を決める(指定.ルート, 指定.元, 指定.保存先.parent):
+        raise Gitエラー("アップロードする場所の状態が変わりました。選び直してください。")
+    元 = 状態を採取(指定.元)
+    先 = 状態を採取(指定.保存先)
+    if not 元:
+        raise Gitエラー("アップロード元が見つかりません。")
+    元ファイル = {パス for パス, 状態 in 元.items() if 状態 is not None}
+    先ファイル = {パス for パス, 状態 in 先.items() if 状態 is not None}
+    更新 = tuple(
+        パス for パス in sorted(元ファイル & 先ファイル)
+        if not 内容が同じ(指定.元 / パス, 指定.保存先 / パス)
+    )
+    元フォルダ, 先フォルダ = 元.keys() - 元ファイル, 先.keys() - 先ファイル
+    計画 = 取り込み差分(
+        指定, 元, 先, tuple(sorted(元ファイル - 先ファイル)), 更新, tuple(sorted(先ファイル - 元ファイル)),
+        tuple(sorted(元フォルダ - 先フォルダ, key=lambda パス: (len(パス.parts), パス))),
+        tuple(sorted(先フォルダ - 元フォルダ, key=lambda パス: (-len(パス.parts), パス))),
+    )
+    比較結果を確認(計画)
+    return 計画
+
+
+def 比較結果を確認(計画):
+    指定 = 計画.指定
+    保存できる親(指定.ルート, 指定.保存先.parent)
+    if 状態を採取(指定.元) != 計画.元の状態 or 状態を採取(指定.保存先) != 計画.保存先の状態:
+        raise Gitエラー("比較後にファイルやフォルダが変更されました。アップロードし直してください。")
 
 
 def 読み取り専用を外して削除(削除, パス, 例外):
@@ -101,24 +157,6 @@ def 読み取り専用を外して削除(削除, パス, 例外):
         raise 例外
     os.chmod(パス, stat.S_IWRITE)
     削除(パス)
-
-
-def Officeを取り込む(指定, 書込みを確認):
-    元の状態 = ファイルの状態(指定.元ファイル)
-    実行 = 抽出を実行(指定.元ファイル, 保存=False)
-    if 実行.終了コード != 0 or 実行.結果 is None or 実行.メッセージ:
-        raise Gitエラー(実行.メッセージ or "Officeファイルを完全に抽出できませんでした。保存先は更新していません。")
-    if ファイルの状態(指定.元ファイル) != 元の状態:
-        raise Gitエラー("抽出中にOfficeファイルが変更されました。アップロードし直してください。")
-    with TemporaryDirectory(prefix="vba2src-extract-") as 一時:
-        抽出先 = Path(一時)
-        抽出結果を保存(抽出先, 実行.結果)
-        ファイル一覧 = [(パス, 指定.保存先 / パス.relative_to(抽出先))
-                   for パス in 抽出先.rglob("*") if パス.is_file()]
-        追加, 更新 = 差分を保存(指定, ファイル一覧, 書込みを確認)
-    if not (追加 or 更新):
-        return "差分がありませんでした。"
-    return f"{指定.保存先.name} の抽出結果を保存しました。追加 {追加}、更新 {更新}。"
 
 
 def ファイルを配置(準備, 保存先, 上書き):
@@ -138,73 +176,75 @@ def ファイルを配置(準備, 保存先, 上書き):
             sleep(0.05 * (試行 + 1))
 
 
-def 差分を保存(指定, ファイル一覧, 書込みを確認):
-    参照した状態, 変更 = {}, []
-    for 元, 先 in ファイル一覧:
-        元状態 = ファイルの状態(元)
-        旧状態 = 保存状態(指定.ルート, 先)
-        参照した状態[先] = 旧状態
-        if 旧状態 is None or not 内容が同じ(元, 先):
-            変更.append((元, 元状態, 先, 旧状態))
-        elif ファイルの状態(元) != 元状態 or 保存状態(指定.ルート, 先) != 旧状態:
-            raise Gitエラー("比較中にファイルが変更されました。アップロードし直してください。")
-    if not 変更:
-        return 0, 0
+def 取り込む(指定, *, 計画=None, 削除を許可=False, 書込みを確認=None):
+    計画 = 計画 or 差分を調べる(指定)
+    if 計画.指定 != 指定:
+        raise Gitエラー("アップロード先が変わりました。選び直してください。")
+    if (計画.削除 or 計画.削除フォルダ) and not 削除を許可:
+        raise Gitエラー("保存先から削除する項目を確認してください。")
+    if not 計画.差分あり:
+        return "差分がありませんでした。"
+    比較結果を確認(計画)
 
-    # 作業ツリーに置く中間ファイルは差分のみ。失敗時は適用済みのファイルから戻す。
     一時 = Path(mkdtemp(prefix=".vba2src-upload-", dir=指定.保存先.parent))
-    準備済み, 適用済み, 作成済み = [], [], []
+    復元手順 = []
     復旧先を残す = False
     try:
-        for 番号, (元, 元状態, 先, 旧状態) in enumerate(変更):
-            新 = 一時 / f"new-{番号}"
-            shutil.copy2(元, 新)
-            if ファイルの状態(元) != 元状態:
-                raise Gitエラー("アップロード元が変更されました。アップロードし直してください。")
-            退避 = 一時 / f"previous-{番号}" if 旧状態 is not None else None
-            if 退避 is not None:
-                shutil.copy2(先, 退避)
-            準備済み.append((新, 先, 退避))
-        for 先, 旧状態 in 参照した状態.items():
-            if 保存状態(指定.ルート, 先) != 旧状態:
-                raise Gitエラー("比較後に保存先が変更されました。内容を確認してやり直してください。")
-        if 書込みを確認:
-            書込みを確認()
-        for 新, 先, 退避 in 準備済み:
-            if 保存状態(指定.ルート, 先) != 参照した状態[先]:
-                raise Gitエラー("書き込み前に保存先が変更されました。内容を確認してやり直してください。")
-            親一覧 = []
-            for 親 in 先.parents:
-                if 親.exists():
-                    break
-                親一覧.append(親)
-            for 親 in reversed(親一覧):
-                親.mkdir()
-                作成済み.append(親)
-            ファイルを配置(新, 先, 退避 is not None)
-            適用済み.append((先, 退避))
+        反映する(計画, 一時, 復元手順, 書込みを確認)
     except (OSError, Gitエラー):
         復旧エラー = None
-        for 先, 退避 in reversed(適用済み):
+        for 復元 in reversed(復元手順):
             try:
-                if 退避 is not None:
-                    ファイルを配置(退避, 先, True)
-                else:
-                    先.unlink()
+                復元()
             except OSError as 例外:
                 復旧エラー = 例外
-        for 親 in reversed(作成済み):
-            try:
-                親.rmdir()
-            except OSError:
-                # 外部で追加された内容があればそのフォルダを残す。
-                pass
         if 復旧エラー is not None:
             復旧先を残す = True
-            raise Gitエラー(f"一部のファイルを復元できません。退避先：{一時}") from 復旧エラー
+            raise Gitエラー(f"一部の項目を復元できません。退避先：{一時}") from 復旧エラー
         raise
     finally:
         if not 復旧先を残す:
             shutil.rmtree(一時, onexc=読み取り専用を外して削除 if os.name == "nt" else None)
-    更新 = sum(退避 is not None for _, _, 退避 in 準備済み)
-    return len(準備済み) - 更新, 更新
+    return f"{指定.保存先.name} を保存しました。{計画.件数を表示()}。"
+
+
+def 反映する(計画, 一時, 復元手順, 書込みを確認):
+    指定 = 計画.指定
+    準備, 退避 = {}, {}
+    for 番号, パス in enumerate((*計画.追加, *計画.更新)):
+        準備[パス] = 一時 / f"new-{番号}"
+        shutil.copy2(指定.元 / パス, 準備[パス])
+    for 番号, パス in enumerate((*計画.更新, *計画.削除)):
+        退避[パス] = 一時 / f"previous-{番号}"
+        shutil.copy2(指定.保存先 / パス, 退避[パス])
+    比較結果を確認(計画)
+    if 書込みを確認:
+        書込みを確認()
+
+    def 確認済みの先(パス):
+        先 = 指定.保存先 / パス
+        保存できる親(指定.ルート, 先.parent)
+        通常のパスを確認(先)
+        return 先
+
+    for パス in 計画.削除:
+        先 = 確認済みの先(パス)
+        if ファイルの状態(先) != 計画.保存先の状態[パス]:
+            raise Gitエラー(f"削除前にファイルが変更されました。{先}")
+        先.unlink()
+        復元手順.append(lambda 先=先, 控え=退避[パス]: ファイルを配置(控え, 先, False))
+    for パス in 計画.削除フォルダ:
+        先 = 確認済みの先(パス)
+        先.rmdir()
+        復元手順.append(先.mkdir)
+    for パス in 計画.作成フォルダ:
+        先 = 確認済みの先(パス)
+        先.mkdir()
+        復元手順.append(先.rmdir)
+    for パス in (*計画.追加, *計画.更新):
+        先 = 確認済みの先(パス)
+        控え = 退避.get(パス)
+        if 控え is not None and ファイルの状態(先) != 計画.保存先の状態[パス]:
+            raise Gitエラー(f"上書き前にファイルが変更されました。{先}")
+        ファイルを配置(準備[パス], 先, 控え is not None)
+        復元手順.append(先.unlink if 控え is None else lambda 先=先, 控え=控え: ファイルを配置(控え, 先, True))
