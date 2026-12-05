@@ -511,7 +511,7 @@ Windows で Python 3.13 以上を用意し、リポジトリ直下から次を�
 
 固定バージョンは `requirements.txt` と `requirements-build.txt` を参照します。実行依存は oletools、olefile、msoffcrypto-tool、pyOpenVBA、PySide6-Essentials、shiboken6 です。ビルドは PyInstaller を使用します。ビルドスクリプトは依存のバージョン・読込と pip の整合性を確認し、第三者ライセンスを収集してからビルドと `--version` による起動確認を実施します。成果物は `dist/VBA2SRC.exe`、ライセンスは `dist/LICENSE` と `dist/THIRD_PARTY_NOTICES.txt`、ログは `build/logs/` です。ビルドスクリプトの終了コードは成功 `0`、失敗 `1`、中止 `130` です。
 
-Windows x64 版には Python と、Qt WidgetsおよびWindowsでの表示に必要なQtライブラリを同梱します。`vba2src_config.py` はビルド時にEXEへ取り込まれ、設定変更は再ビルドで反映します。`-フォルダ配布` で作成する `dist/VBA2SRC-fast.zip` にはMinGitが同梱されます。既定の `Git実行ファイル` は `git/cmd/git.exe` で、EXEのフォルダを基準に読み解きます。パッケージ構成は [PyInstaller 定義](../VBA2SRC.spec) にあります。
+Windows x64 版には Python と、Qt WidgetsおよびWindowsでの表示に必要なQtライブラリを同梱します。`vba2src_config.py` はビルド時にEXEへ取り込まれ、設定変更は再ビルドで反映します。`-フォルダ配布` で作成する `dist/VBA2SRC-fast.zip` にはMinGitが同梱されます。既定の `Git実行ファイル` は `同梱Gitの絶対パス()` から取得します。EXEを移動した場合も、移動先でMinGitの絶対パスを取得します。パッケージ構成は [PyInstaller 定義](../VBA2SRC.spec) にあります。
 
 ### 実装の参照先
 

@@ -3,7 +3,7 @@
 Officeを起動せず、Excel・Word・AccessファイルからVBAソースと保存情報を読み取り専用で抽出します。
 VBAの実行、元ファイルの保護変更、Officeへの書き戻しは行いません。
 
-バージョン1.15.0、JSONスキーマ2。ビルド済みのEXEはPythonやOfficeがないPCでも実行できます。
+バージョン1.15.1、JSONスキーマ2。ビルド済みのEXEはPythonやOfficeがないPCでも実行できます。
 
 [VBA2SRC 全機能ガイド（1.13.3版PDF）](docs/VBA2SRC-Complete-Guide-ja.pdf) では、抽出・比較・検索、Gitでの共同作業、設定、CLIとExcel連携までを、画面例と図で説明します。最新のGit操作は下の「Git（BETA）」を参照してください。
 
@@ -187,7 +187,7 @@ macOS、実SMB共有、Python未導入のクリーンWindows VMは未検証で�
 
 [Git利用ガイド（PDF）](docs/VBA2SRC-Git-Guide-ja.pdf) では、基本用語からコミット、共同作業、競合解消までを売上集計ツールの例で説明します。
 
-フォルダ配布版では、GitのインストールやPATHの設定は不要です。`vba2src_config.py` の `Git実行ファイル = "git/cmd/git.exe"` で同梱Gitを指定しています。相対パスはEXEと同じフォルダを基準に解決し、ソース起動時はリポジトリ直下を基準にします。絶対パスも指定できます。空欄や、既定の同梱パスに `git.exe` がない場合は、PATH上のGitを使います。単一EXE版でも、この仕組みでインストール済みのGitを利用できます。
+フォルダ配布版では、GitのインストールやPATHの設定は不要です。`vba2src_config.py` の `Git実行ファイル = 同梱Gitの絶対パス()` は、実行中のEXEの場所からドライブ名を含む `git.exe` の絶対パスを取得します。ソース起動時は `dist/VBA2SRC-fast` 内のMinGitを使います。固定の実行ファイルを使う場合は `r"C:\Git\cmd\git.exe"` のように絶対パスを指定します。空欄や既定の場所に同梱Gitがない場合は、PATH上のGitを使います。単一EXE版でも、この仕組みでインストール済みのGitを利用できます。
 
 サイドバーの **Git → 追加** から、既存の作業フォルダを開くか、社内GitのURLや共有リポジトリのフルパスを指定してクローンできます。リモート認証とフックにはGitの設定を使います。
 

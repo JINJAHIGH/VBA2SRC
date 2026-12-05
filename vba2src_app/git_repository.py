@@ -4,14 +4,13 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 from dataclasses import dataclass
 from itertools import batched
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Lock
 
-from .candidate_config import Git実行ファイルを読む, 候補設定エラー, 同梱Git相対パス
+from .candidate_config import Git実行ファイルを読む, 候補設定エラー, 同梱Gitの絶対パス
 from .git_identity import Git作成者の環境
 
 
@@ -79,12 +78,10 @@ def Gitの場所():
     except 候補設定エラー as 例外:
         raise Gitエラー(str(例外)) from 例外
     if 指定 is not None:
-        基準 = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parents[1]
-        実行パス = 基準 / 指定
-        if 実行パス.is_file():
-            return str(実行パス)
-        if 指定 != 同梱Git相対パス:
-            raise Gitエラー(f"設定されたGit実行ファイルが見つかりません。{実行パス}")
+        if 指定.is_file():
+            return str(指定)
+        if 指定 != 同梱Gitの絶対パス():
+            raise Gitエラー(f"設定されたGit実行ファイルが見つかりません。{指定}")
     名前 = "git.exe" if os.name == "nt" else "git"
     for 項目 in os.get_exec_path():
         フォルダ = Path(項目.strip('"'))
