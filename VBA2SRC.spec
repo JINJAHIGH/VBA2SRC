@@ -1,11 +1,29 @@
 # ── 1. Windows配布用の依存収集 ───────────────────────────
+import ast
 import sys
 from pathlib import Path
 
+from PyInstaller.config import CONF
 from PyInstaller.utils.hooks import collect_data_files, copy_metadata
 
 if sys.platform != "win32":
     raise SystemExit("Build the Windows executable on Windows.")
+
+# 設定をデータとしてPythonアーカイブに収録し、設定ファイル自体は実行しない。
+設定パス = Path(SPECPATH) / "vba2src_config.py"
+try:
+    設定本文 = 設定パス.read_text(encoding="utf-8-sig")
+    ast.parse(設定本文)
+except FileNotFoundError:
+    設定本文 = None
+except (OSError, UnicodeError, SyntaxError):
+    raise SystemExit("vba2src_config.py を読み取れません。UTF-8と構文を確認してください。") from None
+生成先 = Path(CONF["workpath"]) / "embedded-config"
+生成先.mkdir(parents=True, exist_ok=True)
+生成モジュール = 生成先 / "_vba2src_embedded_config.py"
+内容 = f"設定本文 = {設定本文!r}\n"
+if not 生成モジュール.is_file() or 生成モジュール.read_text(encoding="utf-8") != 内容:
+    生成モジュール.write_text(内容, encoding="utf-8")
 
 同梱バイナリ = []
 # Python本体とabi3t互換DLLを同梱し、開発PCのPATHに依存させない。
@@ -24,8 +42,8 @@ if ライセンス通知.is_file():
     同梱データ += [(str(ライセンス通知), ".")]
 # ── 2. ウィンドウ版の単一EXE ──────────────────────────────
 # コンソールは起動時の引数に応じてruntime.pyで接続する。
-解析定義 = Analysis(["vba2src.py"], pathex=[SPECPATH], binaries=同梱バイナリ, datas=同梱データ,
-                    hiddenimports=[],
+解析定義 = Analysis(["vba2src.py"], pathex=[str(生成先), SPECPATH], binaries=同梱バイナリ, datas=同梱データ,
+                    hiddenimports=["_vba2src_embedded_config"],
                     hookspath=[], runtime_hooks=[], excludes=["vba2src_config", "tkinter"], noarchive=False)
 Pythonアーカイブ = PYZ(解析定義.pure)
 # リダイレクトされた標準入出力でも、日本語のパスをUTF-8で扱う。

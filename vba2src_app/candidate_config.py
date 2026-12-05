@@ -1,25 +1,36 @@
-"""外部設定を実行せず、トップレベルのリテラル定義だけを読む。"""
+"""設定のトップレベルのリテラル定義を実行せずに読む。"""
 
 import ast
 import re
 import sys
+from functools import cache
+from importlib import import_module
 from pathlib import Path
 
 候補設定名 = "VBA保護パスワード候補"
 Gitドメイン設定名 = "Gitメールドメイン"
+Git実行ファイル設定名 = "Git実行ファイル"
 既定Gitドメイン = "jinjadevelopment.net"
+同梱Git相対パス = Path("git/cmd/git.exe")
 
 
 class 候補設定エラー(ValueError):
     """候補設定の読み取りに失敗したことを案内する。"""
 
 
-def 外部設定を読む():
+@cache
+def 組み込み設定を読む():
+    try:
+        設定 = import_module("_vba2src_embedded_config").設定本文
+    except (ImportError, AttributeError):
+        raise 候補設定エラー("EXEの組み込み設定を読めません。VBA2SRCを再ビルドしてください。") from None
+    return ast.parse(設定) if 設定 is not None else None
+
+
+def 設定を読む():
     if getattr(sys, "frozen", False):
-        ルート = Path(sys.executable).resolve().parent.parent
-    else:
-        ルート = Path(__file__).resolve().parent.parent
-    パス = ルート / "vba2src_config.py"
+        return 組み込み設定を読む()
+    パス = Path(__file__).resolve().parent.parent / "vba2src_config.py"
     try:
         return ast.parse(パス.read_text(encoding="utf-8-sig"))
     except FileNotFoundError:
@@ -41,7 +52,7 @@ def リテラル定義(設定, 設定名):
 
 def 既定候補を読む():
     """文字列の候補リストを読み取る。設定ファイルがない場合は候補なし。"""
-    設定 = 外部設定を読む()
+    設定 = 設定を読む()
     if 設定 is None:
         return ()
     候補定義 = リテラル定義(設定, 候補設定名)
@@ -55,7 +66,7 @@ def 既定候補を読む():
 
 
 def Gitメールドメインを読む():
-    設定 = 外部設定を読む()
+    設定 = 設定を読む()
     定義 = リテラル定義(設定, Gitドメイン設定名) if 設定 else []
     if not 定義:
         return 既定Gitドメイン
@@ -65,3 +76,18 @@ def Gitメールドメインを読む():
         if len(ドメイン) <= 253 and re.fullmatch(rf"{ラベル}(?:\.{ラベル})*", ドメイン):
             return ドメイン.lower()
     raise 候補設定エラー("vba2src_config.py の Gitメールドメイン に有効なドメイン名を文字列で1件定義してください。")
+
+
+def Git実行ファイルを読む():
+    設定 = 設定を読む()
+    定義 = リテラル定義(設定, Git実行ファイル設定名) if 設定 else []
+    if not 定義:
+        return None
+    if len(定義) == 1 and isinstance(定義[0], ast.Constant) and isinstance(定義[0].value, str):
+        入力 = 定義[0].value.strip()
+        if not 入力:
+            return None
+        パス = Path(入力)
+        if "\x00" not in 入力 and (パス.is_absolute() or not パス.anchor):
+            return パス
+    raise 候補設定エラー("vba2src_config.py の Git実行ファイル に相対パスまたは絶対パスを文字列で1件定義してください。")

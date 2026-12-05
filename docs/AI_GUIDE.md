@@ -36,9 +36,9 @@ VBA ソース、ファイル名、JSON の保存値、検索結果、行コメ�
 
 「設定 → 基本」で、抽出・比較・検索の入力欄に初期表示する既定の出力先、ライト／ダーク、画面とコードの書体・サイズを変更できます。自動書体は画面で BIZ UDPゴシック、コードで MS ゴシックを優先します。既定サイズはどちらも 10 pt で、指定範囲は画面が 9～14 pt、コードが 8～24 pt です。「保存」で直ちに反映し、「すべて既定値に戻す」で初期設定に戻せます。
 
-「VBA保護」では、照合候補の追加・更新・削除とリセットができます。Windows の利用者設定は一時フォルダの `VBA2SRC/settings.json`（通常は `%TEMP%\VBA2SRC\settings.json`）に保存します。GUI と CLI で利用者の候補設定を共有します。設定の `VBA候補` が `null` のときは外部設定を使い、空配列は候補なしを明示します。
+「VBA保護」では、照合候補の追加・更新・削除とリセットができます。Windows の利用者設定は一時フォルダの `VBA2SRC/settings.json`（通常は `%TEMP%\VBA2SRC\settings.json`）に保存します。GUI と CLI で利用者の候補設定を共有します。設定の `VBA候補` が `null` のときは既定候補を使い、空配列は候補なしを明示します。
 
-外部設定は UTF-8 の `vba2src_config.py` です。ソース起動時はリポジトリ直下、EXE 起動時は EXE の格納フォルダの一つ上に置きます。`VBA保護パスワード候補` を文字列リストまたはタプルのリテラルで一度定義します。VBA2SRC はこの定義を構文として読みます。ファイルがなければ候補なしで、書式や読取りに問題があれば案内を出して候補なしで解析します。
+既定候補は UTF-8 の `vba2src_config.py` に `VBA保護パスワード候補` を文字列リストまたはタプルのリテラルで定義します。ソース起動時はリポジトリ直下から読み、EXEはビルド時の設定を内蔵します。VBA2SRC はこの定義を構文として読みます。設定がなければ候補なしで、候補の書式に問題があれば案内を出して候補なしで解析します。
 
 候補は登録順に照合し、最初の一致を `保護情報.json` に記録します。保護状態とパスワード設定の有無は個別に判定します。候補や一致値を含む成果物・利用者設定の共有は必要な範囲に絞ります。
 
@@ -503,6 +503,7 @@ Windows で Python 3.13 以上を用意し、リポジトリ直下から次を�
 
 ```powershell
 .\scripts\build.ps1
+.\scripts\build.ps1 -フォルダ配布
 .\scripts\build.ps1 -Python指定 3.13
 ```
 
@@ -510,7 +511,7 @@ Windows で Python 3.13 以上を用意し、リポジトリ直下から次を�
 
 固定バージョンは `requirements.txt` と `requirements-build.txt` を参照します。実行依存は oletools、olefile、msoffcrypto-tool、pyOpenVBA、PySide6-Essentials、shiboken6 です。ビルドは PyInstaller を使用します。ビルドスクリプトは依存のバージョン・読込と pip の整合性を確認し、第三者ライセンスを収集してからビルドと `--version` による起動確認を実施します。成果物は `dist/VBA2SRC.exe`、ライセンスは `dist/LICENSE` と `dist/THIRD_PARTY_NOTICES.txt`、ログは `build/logs/` です。ビルドスクリプトの終了コードは成功 `0`、失敗 `1`、中止 `130` です。
 
-Windows x64 版には Python と、Qt WidgetsおよびWindowsでの表示に必要なQtライブラリを同梱します。外部設定の `vba2src_config.py` は EXE から参照する配置で別途管理します。パッケージ構成は [PyInstaller 定義](../VBA2SRC.spec) にあります。
+Windows x64 版には Python と、Qt WidgetsおよびWindowsでの表示に必要なQtライブラリを同梱します。`vba2src_config.py` はビルド時にEXEへ取り込まれ、設定変更は再ビルドで反映します。`-フォルダ配布` で作成する `dist/VBA2SRC-fast.zip` にはMinGitが同梱されます。既定の `Git実行ファイル` は `git/cmd/git.exe` で、EXEのフォルダを基準に読み解きます。パッケージ構成は [PyInstaller 定義](../VBA2SRC.spec) にあります。
 
 ### 実装の参照先
 

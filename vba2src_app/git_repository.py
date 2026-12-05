@@ -4,12 +4,14 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass
 from itertools import batched
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Lock
 
+from .candidate_config import Git実行ファイルを読む, 候補設定エラー, 同梱Git相対パス
 from .git_identity import Git作成者の環境
 
 
@@ -72,13 +74,24 @@ def Gitを実行(実行ファイル, フォルダ, *引数, 入力=None, ネッ�
 
 
 def Gitの場所():
+    try:
+        指定 = Git実行ファイルを読む()
+    except 候補設定エラー as 例外:
+        raise Gitエラー(str(例外)) from 例外
+    if 指定 is not None:
+        基準 = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parents[1]
+        実行パス = 基準 / 指定
+        if 実行パス.is_file():
+            return str(実行パス)
+        if 指定 != 同梱Git相対パス:
+            raise Gitエラー(f"設定されたGit実行ファイルが見つかりません。{実行パス}")
     名前 = "git.exe" if os.name == "nt" else "git"
     for 項目 in os.get_exec_path():
         フォルダ = Path(項目.strip('"'))
         # 作業フォルダに置かれた同名ファイルを実行しない。
         if フォルダ.is_absolute() and (実行ファイル := shutil.which(str(フォルダ / 名前))):
             return 実行ファイル
-    raise Gitエラー("Gitが見つかりません。Git for Windowsをインストールし、PATHを設定してください。")
+    raise Gitエラー("Gitが見つかりません。MinGit同梱のフォルダ配布版を使うか、Git for WindowsをPATHに設定してください。")
 
 
 def 作業場所を読む(実行ファイル, フォルダ, *, 親探索=True):

@@ -230,12 +230,16 @@ try {
     if ($フォルダ配布) { $配布先 = Join-Path $配布先 'VBA2SRC-fast' }
     $実行ファイル = Join-Path $配布先 'VBA2SRC.exe'
     外部コマンドを実行 $実行ファイル @('--version') 'EXE起動確認' 88 96
-    進捗を表示 97 'ライセンスを配置'
+    if ($フォルダ配布) {
+        外部コマンドを実行 $Pythonコマンド ($Python引数 + @('scripts/bundle_mingit.py', $配布先)) 'MinGitを同梱' 96 97
+        外部コマンドを実行 (Join-Path $配布先 'git/cmd/git.exe') @('--version') '同梱Gitの起動確認' 97 98
+    }
+    進捗を表示 98 'ライセンスを配置'
     Copy-Item -LiteralPath (Join-Path $script:ルート 'build/THIRD_PARTY_NOTICES.txt') -Destination $配布先
     Copy-Item -LiteralPath (Join-Path $script:ルート 'LICENSE') -Destination $配布先
     if ($フォルダ配布) {
         $ZIP = Join-Path $script:ルート 'dist/VBA2SRC-fast.zip'
-        外部コマンドを実行 $Pythonコマンド ($Python引数 + @('-m', 'zipfile', '-c', $ZIP, $配布先)) 'フォルダ配布ZIPを作成' 97 99
+        外部コマンドを実行 $Pythonコマンド ($Python引数 + @('-m', 'zipfile', '-c', $ZIP, $配布先)) 'フォルダ配布ZIPを作成' 98 99
     }
     進捗を表示 100 '完了'
     Write-Progress -Id 1 -Activity 'VBA2SRC EXEビルド' -Completed
