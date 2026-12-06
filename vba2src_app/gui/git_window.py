@@ -15,7 +15,6 @@ from PySide6.QtCore import (
     QProcess,
     QProcessEnvironment,
     QPropertyAnimation,
-    QSettings,
     QSignalBlocker,
     QSize,
     QStandardPaths,
@@ -71,6 +70,7 @@ from .git_controls import (
     差分ファイル一覧,
     絞り込みアイコン,
 )
+from .git_history import Git履歴
 from .style import 差分数を着色
 from .widgets import 比較HTML保存先を選ぶ, パスを開く, パネル, ボタン, ラベル, 全形式, 横並び
 
@@ -133,10 +133,8 @@ class Git画面:
         自身.全履歴 = ()
         自身.履歴比較名 = ""
         自身.履歴比較ID = None
-        自身.最近 = QSettings("VBA2SRC", "Git")
+        自身.履歴設定 = Git履歴()
         自身.一覧の場所 = None
-        自身.最後の取得 = 自身.最近.value("lastFetch") or {}
-        自身.以前の接続先 = 自身.最近.value("cloneSources") or {}
         自身.同期中 = ""
         自身.回転角 = 0
         自身.プレビュー実行器 = ThreadPoolExecutor(max_workers=1, thread_name_prefix="git-preview")
@@ -437,18 +435,8 @@ class Git画面:
         自身.Office欄一覧.append(欄)
         配置.addWidget(欄, 1)
 
-    def 最近を表示(自身, 追加=None, 置換=None):
-        一覧 = 自身.最近.value("repositories", [], type=list)
-        if 追加:
-            一覧 = [str(追加), *(パス for パス in 一覧 if パス not in (str(追加), str(置換)))][:10]
-        elif 置換:
-            一覧 = [パス for パス in 一覧 if パス != str(置換)]
-        if 追加 or 置換:
-            自身.最近.setValue("repositories", 一覧)
-            自身.以前の接続先 = {パス: URL for パス, URL in 自身.以前の接続先.items() if パス in 一覧}
-            自身.最近.setValue("cloneSources", 自身.以前の接続先)
-            自身.最後の取得 = {キー: 値 for キー, 値 in 自身.最後の取得.items() if キー.partition("\n")[0] in 一覧}
-            自身.最近.setValue("lastFetch", 自身.最後の取得)
+    def 最近を表示(自身):
+        一覧 = 自身.履歴設定.一覧()
         with QSignalBlocker(自身.リポジトリ欄):
             自身.リポジトリ欄.clear()
             if 自身.リポジトリ is None:
@@ -510,7 +498,8 @@ class Git画面:
             自身.同期状態.setToolTip("")
             自身.差分をクリア("リポジトリを開くと変更と履歴を確認できます。")
             自身.操作を更新()
-        自身.最近を表示(置換=パス)
+        自身.履歴設定.削除(パス)
+        自身.最近を表示()
         自身.通知する("最近のリポジトリから設定を削除しました。")
 
     def リポジトリを選ぶ(自身, *, 置換=None):
@@ -520,12 +509,12 @@ class Git画面:
 
     def クローン(自身, *, 置換=None):
         既定 = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation) or Path.home())
-        親 = Path(自身.最近.value("cloneParent", str(既定), type=str))
+        親 = Path(自身.履歴設定.クローン先(既定))
         if 置換 and 置換.parent.is_dir():
             親 = 置換.parent
         if not 親.is_dir():
             親 = 既定 if 既定.is_dir() else Path.home()
-        画面 = クローン画面(自身.画面, 親, 自身.以前の接続先.get(str(置換), ""))
+        画面 = クローン画面(自身.画面, 親, 自身.履歴設定.接続先(置換) if 置換 else "")
         if not 画面.exec():
             return
         接続先, 保存先 = 画面.接続先.text().strip(), Path(画面.保存先.text().strip())
@@ -538,11 +527,10 @@ class Git画面:
 
         def 完了(応答):
             自身.リポジトリ, 状態, 履歴, 取得先, エラー, 接続先 = 応答
-            自身.最近を表示(自身.リポジトリ.パス, 置換)
-            自身.取得を記録(取得先)
-            自身.接続先を記録(接続先)
-            if クローン先:
-                自身.最近.setValue("cloneParent", str(クローン先))
+            自身.履歴設定.開いた場所を記録(
+                自身.リポジトリ.パス, 旧パス=置換, クローン先=クローン先, 接続先=接続先, 取得先=取得先,
+            )
+            自身.最近を表示()
             自身.件名.clear()
             自身.本文.clear()
             自身.退避名.clear()
@@ -578,16 +566,6 @@ class Git画面:
         elif 取得する:
             接続先 = ""
         return 状態, リポジトリ.履歴(状態.HEAD), 取得先, エラー, 接続先
-
-    def 接続先を記録(自身, 接続先):
-        if 接続先 is None:
-            return
-        パス = str(自身.リポジトリ.パス)
-        if 接続先:
-            自身.以前の接続先[パス] = 接続先
-        else:
-            自身.以前の接続先.pop(パス, None)
-        自身.最近.setValue("cloneSources", 自身.以前の接続先)
 
     def 処理する(自身, メッセージ, 処理, 完了, *, 同期見出し="", 失敗案内=""):
         def 実行():
@@ -629,8 +607,7 @@ class Git画面:
 
         def 完了(応答):
             状態, 履歴, 取得先, 取得エラー, 接続先, エラー, 結果案内 = 応答
-            自身.取得を記録(取得先)
-            自身.接続先を記録(接続先)
+            自身.履歴設定.同期を記録(自身.リポジトリ.パス, 接続先=接続先, 取得先=取得先)
             if not エラー and 成功時:
                 成功時()
             if 変更タブへ:
@@ -946,19 +923,11 @@ class Git画面:
             自身.同期ボタン.setIcon(QIcon())
         自身.同期時刻を表示()
 
-    def 取得キー(自身, リモート):
-        return str(自身.リポジトリ.パス) + "\n" + リモート
-
-    def 取得を記録(自身, リモート):
-        if リモート:
-            自身.最後の取得[自身.取得キー(リモート)] = time()
-            自身.最近.setValue("lastFetch", 自身.最後の取得)
-
     def 同期時刻を表示(自身):
         リモート = 同期先(自身.状態)
         表示 = "リモート未設定" if 自身.状態 else "リポジトリ未選択"
         if リモート:
-            時刻 = 自身.最後の取得.get(自身.取得キー(リモート))
+            時刻 = 自身.履歴設定.最終取得(自身.リポジトリ.パス, リモート)
             表示 = "最終取得：" + 取得時刻の表示(time() - 時刻 if 時刻 else None)
         if 自身.同期中:
             表示 = "処理中…"
@@ -974,7 +943,7 @@ class Git画面:
             if 状態.送信待ち:
                 自身.通知する("ローカルとリモートの履歴が分岐しています。「ブランチ比較」で取り込むか、操作メニューからRebaseしてください。")
                 return
-            自身.リポジトリを操作("Pullしています…", lambda r: r.Pull(状態), lambda: 自身.取得を記録(リモート),
+            自身.リポジトリを操作("Pullしています…", lambda r: r.Pull(状態), lambda: 自身.履歴設定.同期を記録(自身.リポジトリ.パス, 取得先=リモート),
                            同期見出し=f"Pull {リモート}…", 成功案内="Pullが完了しました。", 失敗案内="Pullに失敗しました。")
         elif 名前 == "Fetch":
             自身.リポジトリを操作("Fetchしています…", 取得する=True, 同期見出し=f"Fetch {リモート}…")

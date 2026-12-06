@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMainWindow,
     QMenu,
+    QMessageBox,
     QProgressBar,
     QSizePolicy,
     QStackedWidget,
@@ -24,7 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import __version__
+from .. import __version__, preferences
 from ..paths import 既定の結果フォルダ名, 結果フォルダ名
 from ..preferences import 設定を保存, 設定を読む
 from .icon_button import 丸アイコンボタン
@@ -49,7 +50,7 @@ from .widgets import (
 class メイン画面(QMainWindow):
     def __init__(自身):
         super().__init__()
-        自身.設定 = 設定を読む()
+        自身.設定, 自身.設定の問題 = preferences.設定を診断()
         外観を適用(自身.設定)
         自身.setWindowTitle(f"VBA2SRC  |  {__version__}")
         # 高DPIのモニターでは、OSが返す論理座標で作業領域に収まる初期サイズを選ぶ。
@@ -436,7 +437,41 @@ class メイン画面(QMainWindow):
     def 設定を開く(自身):
         from .settings_dialog import 設定画面
 
+        _, 問題 = preferences.設定を診断()
+        if (自身.設定の問題 or 問題) and not 自身.設定の復旧を案内():
+            return
         設定画面(自身, 自身.設定, 自身.設定を反映).exec()
+
+    def 設定の復旧を案内(自身):
+        _, 問題 = preferences.設定を診断()
+        if not 問題:
+            自身.設定の問題 = ""
+            自身.設定を反映(設定を読む())
+            return True
+        確認 = QMessageBox(
+            QMessageBox.Icon.Warning, "利用者設定の復旧",
+            f"{問題}\n{preferences.設定パス}\n\n元のファイルを退避して設定を復旧できます。",
+            QMessageBox.StandardButton.Cancel, 自身,
+        )
+        確認.setTextFormat(Qt.TextFormat.PlainText)
+        確認.button(QMessageBox.StandardButton.Cancel).setText("後で")
+        確認.setDefaultButton(QMessageBox.StandardButton.Cancel)
+        退避 = 確認.addButton("元のファイルを退避", QMessageBox.ButtonRole.ActionRole)
+        再作成 = 確認.addButton("退避して既定値で再作成", QMessageBox.ButtonRole.ActionRole)
+        確認.exec()
+        選択 = 確認.clickedButton()
+        if 選択 not in (退避, 再作成):
+            return False
+        try:
+            保存先 = preferences.設定を復旧(再作成=選択 == 再作成)
+        except OSError as 例外:
+            自身.設定の問題 = preferences.設定を診断()[1]
+            自身.状態を表示(f"設定を復旧できませんでした。{例外}")
+            return False
+        自身.設定の問題 = ""
+        自身.設定を反映(設定を読む())
+        自身.状態を表示(f"元の設定を退避しました。{保存先}")
+        return True
 
     def 設定を反映(自身, 設定):
         for 欄 in (自身.保存先, *(画面.出力先 for 画面 in 自身.一括 if 画面 is not None)):

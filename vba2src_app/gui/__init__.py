@@ -2,16 +2,15 @@
 
 
 def GUIを起動(ページ="extract", パス一覧=(), 比較フォルダ=None, モード="自動", 実行=False):
-    from collections import deque
     from pathlib import Path
 
-    from PySide6.QtCore import QStandardPaths, QTimer
+    from PySide6.QtCore import QStandardPaths, Qt
     from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication, QMessageBox
 
+    from .. import __version__
     from .instance import 起動受付, 起動要求
     from .style import 基本スタイル
-    from .window import メイン画面
 
     アプリ = QApplication([])
     アプリ.setApplicationName("VBA2SRC")
@@ -20,13 +19,45 @@ def GUIを起動(ページ="extract", パス一覧=(), 比較フォルダ=None, 
     アプリ.setWindowIcon(アイコン)
     要求 = 起動要求(ページ, tuple(str(Path(パス).absolute()) for パス in パス一覧),
                str(Path(比較フォルダ).absolute()) if 比較フォルダ else None, モード, 実行)
+    保存先 = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation)
+    段階 = "起動受付用フォルダの準備"
+    対象 = 保存先
     try:
-        受付 = 起動受付(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation), アプリ)
+        受付 = 起動受付(保存先, アプリ)
+        段階 = "起動ロックの取得と起動受付"
+        対象 = 受付.ロックパス
         if not 受付.起動する(要求):
             return 0
     except (OSError, RuntimeError) as 例外:
-        QMessageBox.critical(None, "VBA2SRCの起動", str(例外))
+        番号 = getattr(例外, "winerror", None) or getattr(例外, "errno", None)
+        詳細 = (
+            f"VBA2SRC {__version__}\n処理: {段階}\n"
+            f"対象: {getattr(例外, 'filename', None) or 対象}\n"
+            f"エラー番号: {番号 if 番号 is not None else '取得できませんでした'}\n"
+            f"詳細: {例外}"
+        )
+        案内 = QMessageBox(QMessageBox.Icon.Critical, "VBA2SRCの起動", 詳細, QMessageBox.StandardButton.Close)
+        案内.setTextFormat(Qt.TextFormat.PlainText)
+        コピー = 案内.addButton("詳細をコピー", QMessageBox.ButtonRole.ActionRole)
+        while True:
+            案内.exec()
+            if 案内.clickedButton() != コピー:
+                break
+            アプリ.clipboard().setText(詳細)
         return 1
+
+    try:
+        return _主画面を実行(アプリ, 受付, アイコン, 要求)
+    finally:
+        受付.閉じる()
+
+
+def _主画面を実行(アプリ, 受付, アイコン, 要求):
+    from collections import deque
+
+    from PySide6.QtCore import QTimer
+
+    from .window import メイン画面
 
     画面 = メイン画面()
     画面.常駐を開始(アイコン)
@@ -51,11 +82,10 @@ def GUIを起動(ページ="extract", パス一覧=(), 比較フォルダ=None, 
     待機.timeout.connect(次を開く)
     受付.要求受信.connect(受信)
     画面.show()
-    try:
-        起動内容を反映(画面, 要求)
-        return アプリ.exec()
-    finally:
-        受付.閉じる()
+    起動内容を反映(画面, 要求)
+    if 画面.設定の問題:
+        QTimer.singleShot(0, 画面.設定の復旧を案内)
+    return アプリ.exec()
 
 
 def 起動内容を反映(画面, 要求):

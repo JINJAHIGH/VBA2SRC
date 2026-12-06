@@ -58,7 +58,8 @@ class 起動受付(QObject):
         セッション = ログオンセッション()
         キー = sha256(f"{os.path.normcase(保存先)}\n{セッション}".encode("utf-8")).hexdigest()[:24]
         自身.名前 = f"VBA2SRC-{キー}"
-        自身.ロック = QLockFile(str(保存先 / f"{自身.名前}.lock"))
+        自身.ロックパス = 保存先 / f"{自身.名前}.lock"
+        自身.ロック = QLockFile(str(自身.ロックパス))
         自身.ロック.setStaleLockTime(0)
         自身.受信口 = QLocalServer(自身)
         自身.受信口.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
@@ -78,7 +79,7 @@ class 起動受付(QObject):
                     raise RuntimeError(f"起動受付を開始できませんでした。{自身.受信口.errorString()}")
                 return True
             if 自身.ロック.error() != QLockFile.LockError.LockFailedError:
-                raise RuntimeError("起動状態を保存できませんでした。")
+                raise RuntimeError(f"起動状態を保存できませんでした（{自身.ロック.error().name}）。")
             接続 = QLocalSocket()
             接続.connectToServer(自身.名前)
             if 接続.waitForConnected(200):
