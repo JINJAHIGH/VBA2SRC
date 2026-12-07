@@ -1,10 +1,18 @@
 """Font Awesome Free 6.7.2の輪郭を、Qtの描画パスで表示する。"""
 
 from functools import cache
+from html import escape
 
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPalette, QTransform
 from PySide6.QtWidgets import QPushButton
+
+
+def アイコンのヒント(ボタン, 名前, 説明=""):
+    ボタン.setAccessibleName(名前)
+    ボタン.setAccessibleDescription(説明)
+    補足 = "<p>" + escape(説明).replace("\n", "<br>") + "</p>" if 説明 else ""
+    ボタン.setToolTip(f"<b>{escape(名前)}</b>{補足}")
 
 # Fonticons, Inc. / CC BY 4.0。16×16に正規化した輪郭。出典はassets/fontawesome/README.md。
 輪郭 = {
@@ -156,6 +164,15 @@ from PySide6.QtWidgets import QPushButton
 
 @cache
 def 描画パス(名前):
+    if 名前 in {"window", "split-window"}:
+        パス = QPainterPath()
+        パス.addRoundedRect(QRectF(1, 2, 14, 12), 1.5, 1.5)
+        パス.addRect(QRectF(2.5, 5.5, 11, 7))
+        if 名前 == "split-window":
+            パス.addRect(QRectF(7.25, 5.5, 1.5, 7))
+        return パス
+    if 名前 == "arrow-down":
+        return QTransform().translate(16, 16).rotate(180).map(描画パス("arrow-up"))
     パス = QPainterPath()
     操作 = {"M": パス.moveTo, "L": パス.lineTo, "C": パス.cubicTo, "Z": パス.closeSubpath}
     for 種類, *座標 in 輪郭[名前]:
@@ -164,25 +181,26 @@ def 描画パス(名前):
 
 
 class 丸アイコンボタン(QPushButton):
-    def __init__(自身, アイコン, 名前, 処理, *, 白背景=False, アイコンサイズ=16, ボタンサイズ=32):
+    def __init__(自身, アイコン, 名前, 処理, *, 白背景=False, アイコンサイズ=16, ボタンサイズ=32, 説明=""):
         super().__init__()
         自身.白背景 = 白背景
         自身.アイコンサイズ = アイコンサイズ
-        自身.表示を設定(アイコン, 名前)
+        自身.表示を設定(アイコン, 名前, 説明=説明)
         自身.setFixedSize(ボタンサイズ, ボタンサイズ)
         自身.clicked.connect(処理)
 
-    def 表示を設定(自身, アイコン, 名前, *, 傾き=0):
+    def 表示を設定(自身, アイコン, 名前, *, 傾き=0, 説明=""):
         パス = 描画パス(アイコン)
         自身.パス = QTransform().translate(8, 8).rotate(傾き).translate(-8, -8).map(パス) if 傾き else パス
-        自身.setAccessibleName(名前)
-        自身.setToolTip(名前)
+        アイコンのヒント(自身, 名前, 説明)
         自身.update()
 
     def paintEvent(自身, イベント):
         配色 = 自身.palette()
         背景 = QColor("#ffffff") if 自身.白背景 else 配色.color(QPalette.ColorRole.AlternateBase)
         色 = QColor("#202128") if 自身.白背景 else 配色.color(QPalette.ColorRole.ButtonText)
+        if not 自身.isEnabled():
+            色.setAlpha(100)
         if 自身.isEnabled():
             if 自身.白背景:
                 if 自身.isDown():

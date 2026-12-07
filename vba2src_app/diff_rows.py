@@ -1,11 +1,99 @@
 """画面とHTMLで共通の順序と行番号で差分を表示する。"""
 
 from dataclasses import dataclass
-from itertools import groupby
+from difflib import SequenceMatcher
+from itertools import groupby, zip_longest
 from pathlib import Path
 
 from .batch import 差分行, 情報の種類, 比較に使う内容, 比較対象一覧
-from .file_content import 表示内容を取得
+from .file_content import 表示内容を取得, 通常ファイル情報
+
+タブ桁数 = 4
+変更の種類 = {"追加", "削除"}
+空き行 = ("空き", "", "", "")
+
+
+def 変更ブロック(行一覧):
+    return [
+        番号 for 番号, 行 in enumerate(行一覧)
+        if 行[0] in 変更の種類 and (番号 == 0 or 行一覧[番号 - 1][0] not in 変更の種類)
+    ]
+
+
+def 変更文字の範囲(旧, 新):
+    開始 = 0
+    while 開始 < min(len(旧), len(新)) and 旧[開始] == 新[開始]:
+        開始 += 1
+    終端 = 0
+    while 終端 < min(len(旧), len(新)) - 開始 and 旧[-1 - 終端] == 新[-1 - 終端]:
+        終端 += 1
+    旧終了, 新終了 = len(旧) - 終端, len(新) - 終端
+    旧中間, 新中間 = 旧[開始:旧終了], 新[開始:新終了]
+    # 巨大な1行でも比較画面を長時間止めない。共通する先頭と末尾は強調から除く。
+    if len(旧中間) * len(新中間) > 4_000_000:
+        yield 開始, 旧終了, 開始, 新終了
+        return
+    for 種類, 旧開始, 旧終了, 新開始, 新終了 in SequenceMatcher(
+        None, 旧中間, 新中間, autojunk=False,
+    ).get_opcodes():
+        if 種類 != "equal":
+            yield 旧開始 + 開始, 旧終了 + 開始, 新開始 + 開始, 新終了 + 開始
+
+
+@dataclass(frozen=True)
+class 差分表示行:
+    # 左右の各セルは全文表示の行番号（0起点）を持つ。空きセルは None。
+    全行: list
+    統合番号: list[int | None]
+    左右: list[tuple[int | None, int | None]]
+    文字差分: dict[int, list[tuple[int, int]]]
+
+    def 元の行(自身, 列):
+        return [自身.統合番号[組[列]] if 組[列] is not None else None for 組 in 自身.左右]
+
+    def 側の行(自身, 列):
+        for 組 in 自身.左右:
+            番号 = 組[列]
+            if 番号 is None:
+                yield 空き行
+                continue
+            種類, 旧, 新, 本文 = 自身.全行[番号]
+            yield (種類, 旧, "", 本文) if 列 == 0 else (種類, "", 新, 本文)
+
+
+def 差分を整列(行一覧, 項目=None):
+    全行, 統合番号 = 項目.全文の行(行一覧) if 項目 else (行一覧, list(range(len(行一覧))))
+    左右 = []
+    文字差分 = {}
+    for 変更, グループ in groupby(enumerate(全行), key=lambda 項目: 項目[1][0] in 変更の種類):
+        if not 変更:
+            for 番号, 行 in グループ:
+                次の種類 = 全行[番号 + 1][0] if 番号 + 1 < len(全行) else ""
+                左, 右 = 番号, 番号
+                if 行[0] == "項目" and 次の種類 in 変更の種類:
+                    # 項目全体の追加・削除では、見出しも存在する側だけに置く。
+                    終了 = 番号 + 1
+                    while 終了 < len(全行) and 全行[終了][0] == 次の種類:
+                        終了 += 1
+                    if 終了 == len(全行) or 全行[終了][0] == "項目":
+                        左, 右 = (番号, None) if 次の種類 == "削除" else (None, 番号)
+                左右.append((左, 右))
+            continue
+        削除, 追加 = [], []
+        for 番号, 行 in グループ:
+            (削除 if 行[0] == "削除" else 追加).append(番号)
+        for 左, 右 in zip_longest(削除, 追加):
+            左右.append((左, 右))
+            if 左 is None or 右 is None:
+                continue
+            旧, 新 = 全行[左][3], 全行[右][3]
+            左, 右 = 統合番号[左], 統合番号[右]
+            for 旧開始, 旧終了, 新開始, 新終了 in 変更文字の範囲(旧, 新):
+                if 旧開始 < 旧終了:
+                    文字差分.setdefault(左, []).append((旧開始, 旧終了))
+                if 新開始 < 新終了:
+                    文字差分.setdefault(右, []).append((新開始, 新終了))
+    return 差分表示行(全行, 統合番号, 左右, 文字差分)
 
 
 @dataclass(frozen=True)
@@ -24,6 +112,31 @@ class 差分項目:
         else:
             左, 右 = 表示内容を取得(自身.左, 自身.右)
             yield from 表示行(左, 右, 自身.状態)
+
+    def 全文の行(自身, 行一覧):
+        左, 右 = 表示内容を取得(自身.左, 自身.右)
+        統合番号 = list(range(len(行一覧)))
+        if 自身.状態 == "同一" or not (isinstance(左, dict) or isinstance(右, dict)):
+            return 行一覧, 統合番号
+        # 統合表示では変更された項目のみ。左右の表示では同じ値の項目も含める。
+        項目番号 = {行[3]: 番号 for 番号, 行 in enumerate(行一覧) if 行[0] == "項目"}
+        全行 = list(明細行を整形(差分行(左, 右, 同一の項目を含む=True), 項目表示=True))
+        対応 = []
+        元 = None
+        for 行 in 全行:
+            if 行[0] == "項目":
+                元 = 項目番号.get(行[3])
+            対応.append(元)
+            if 元 is not None:
+                元 += 1
+        # 改行コードやBOMだけが異なるテキストでは、ハッシュに加えて本文も左右に表示する。
+        if all(isinstance(版, 通常ファイル情報) and 版.本文 is not None for 版 in (自身.左, 自身.右)):
+            全行.append(("項目", "", "", "ファイル内容"))
+            対応.append(None)
+            for 番号, 本文 in enumerate(自身.左.本文.splitlines(), 1):
+                全行.append(("同一", 番号, 番号, 本文))
+                対応.append(None)
+        return 全行, 対応
 
 
 def 差分一覧を取得(記録, 基準, 対象):

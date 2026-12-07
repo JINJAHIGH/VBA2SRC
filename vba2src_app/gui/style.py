@@ -150,6 +150,8 @@ def 外観を適用(設定):
         QHeaderView::section {{ background: {背景}; color: {補助}; border: none;
                                 border-bottom: 1px solid {枠}; padding: 6px; }}
         QSplitter::handle {{ background: {背景}; }}
+        QFrame#detachedDiff {{ background: {背景}; border: 1px solid {枠}; border-radius: 8px; }}
+        QToolTip {{ background: {面}; color: {文字}; border: 1px solid {枠}; padding: 6px 9px; }}
         QPlainTextEdit#diffCode QScrollBar:vertical {{ background: {背景}; width: 10px; margin: 2px; }}
         QPlainTextEdit#diffCode QScrollBar::handle:vertical {{ background: {補助}; border-radius: 3px; min-height: 22px; }}
         QPlainTextEdit#diffCode QScrollBar::add-line:vertical,

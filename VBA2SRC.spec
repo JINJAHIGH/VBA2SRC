@@ -35,11 +35,7 @@ for ディレクトリ in (Path(sys.base_prefix), Path(sys.base_prefix) / "abi3t
 同梱データ = collect_data_files("oletools")
 for 名前 in ("oletools", "olefile", "msoffcrypto-tool", "cryptography", "pyOpenVBA"):
     同梱データ += copy_metadata(名前)
-同梱データ += [("LICENSE", ".")]
 同梱データ += [("vba2src_app/assets/fontawesome/app.ico", "vba2src_app/assets/fontawesome")]
-ライセンス通知 = Path(SPECPATH) / "build/THIRD_PARTY_NOTICES.txt"
-if ライセンス通知.is_file():
-    同梱データ += [(str(ライセンス通知), ".")]
 # ── 2. ウィンドウ版の単一EXE ──────────────────────────────
 # コンソールは起動時の引数に応じてruntime.pyで接続する。
 解析定義 = Analysis(["vba2src.py"], pathex=[str(生成先), SPECPATH], binaries=同梱バイナリ, datas=同梱データ,

@@ -1,15 +1,30 @@
 """コードとの差分行番号を揃え、コメントとミニマップを表示する。"""
 
+from bisect import bisect_right
 from collections import defaultdict
 from html import escape
 
-from PySide6.QtCore import QEvent, QRect, Qt
-from PySide6.QtGui import QColor, QKeySequence, QPainter, QShortcut, QTextCursor, QTextFormat
+from PySide6.QtCore import QEvent, QRect, Qt, Signal
+from PySide6.QtGui import (
+    QBrush,
+    QColor,
+    QFontMetricsF,
+    QKeySequence,
+    QPainter,
+    QShortcut,
+    QTextCursor,
+    QTextFormat,
+)
 from PySide6.QtWidgets import (
     QApplication,
+    QComboBox,
+    QDialog,
+    QFrame,
     QHBoxLayout,
     QMenu,
     QPlainTextEdit,
+    QSplitter,
+    QStackedWidget,
     QStyle,
     QTextEdit,
     QVBoxLayout,
@@ -17,7 +32,9 @@ from PySide6.QtWidgets import (
 )
 
 from ..comparison_store import コメント範囲を割り当て
+from ..diff_rows import タブ桁数, 変更ブロック, 差分を整列
 from .code_navigation import コード先頭ボタン
+from .icon_button import 丸アイコンボタン
 from .line_comment import コメントプレビュー
 from .minimap import ミニマップ
 from .style import コード書体, 差分数を着色
@@ -43,26 +60,35 @@ class 行番号欄(QWidget):
         筆.setFont(コード.font())
         for 行, 上, 高さ in コード.表示行():
             種類, 旧, 新, _ = コード.差分行[行]
+            if 種類 == "空き":
+                コード.空き行を描画(筆, QRect(0, 上, 自身.width(), 高さ))
+                if 行 == コード.強調行:
+                    筆.fillRect(0, 上, 3, 高さ, コード.palette().highlight())
+                continue
             if 種類 in コード.色:
                 筆.fillRect(0, 上, 自身.width(), 高さ, コード.色[種類])
+            if 行 == コード.強調行:
+                筆.fillRect(0, 上, 3, 高さ, コード.palette().highlight())
             筆.setPen(コード.palette().text().color())
             幅 = コード.番号幅
             右寄せ = Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight
-            筆.drawText(QRect(0, 上, 幅 - 6, 高さ), 右寄せ, str(旧))
-            筆.drawText(QRect(幅, 上, 幅 - 6, 高さ), 右寄せ, str(新))
+            番号一覧 = (旧, 新) if コード.側 == "diff" else (旧 or 新,)
+            for 列, 番号 in enumerate(番号一覧):
+                筆.drawText(QRect(幅 * 列, 上, 幅 - 6, 高さ), 右寄せ, str(番号))
+            番号右端 = 幅 * コード.番号列数
             記号 = {"追加": "+", "削除": "−"}.get(種類, "")
-            筆.drawText(QRect(幅 * 2, 上, 16, 高さ), Qt.AlignmentFlag.AlignCenter, 記号)
+            筆.drawText(QRect(番号右端, 上, 16, 高さ), Qt.AlignmentFlag.AlignCenter, 記号)
             if コード.行のコメント.get(行) and not コード.印を隠す:
                 筆.setPen(QColor("#8c6000"))
                 筆.setBrush(QColor("#ffdc36"))
-                筆.drawEllipse(幅 * 2 + 22, 上 + (高さ - 8) // 2, 8, 8)
+                筆.drawEllipse(番号右端 + 22, 上 + (高さ - 8) // 2, 8, 8)
 
     def 位置(自身, イベント):
         y = イベント.position().y()
         return next((行 for 行, 上, 高さ in 自身.コード.表示行() if 上 <= y < 上 + 高さ), None)
 
     def 印の位置(自身, x):
-        return x >= 自身.コード.番号幅 * 2 + 16 and not 自身.コード.印を隠す
+        return x >= 自身.コード.番号幅 * 自身.コード.番号列数 + 16 and not 自身.コード.印を隠す
 
     def mouseMoveEvent(自身, イベント):
         行 = 自身.位置(イベント)
@@ -95,24 +121,32 @@ class 行番号欄(QWidget):
                     抜粋 = " ".join(コメント.text.split())[:60]
                     メニュー.addAction(コメント印(), f"{位置.行表示()}  {抜粋}", lambda 位置=位置: 操作(位置))
                 メニュー.exec(画面位置)
-        elif コード.コメントを開く and 左クリック and x < コード.番号幅 * 2:
+        elif コード.コメントを開く and 左クリック and x < コード.番号幅 * コード.番号列数:
             _, 旧, 新, 本文 = コード.差分行[行]
-            番号 = 旧 if x < コード.番号幅 else 新
+            番号 = 旧 if コード.側 == "old" or コード.側 == "diff" and x < コード.番号幅 else 新
             if 番号:
-                コード.コメントを開く("diff", 行 + 1, 0, 行 + 1, len(本文))
+                コード.コメントを開く(*コード.行全体の範囲(行))
 
 
 class 差分コード(QPlainTextEdit):
-    def __init__(自身, 設定, コメントを開く):
+    コメント固定変更 = Signal()
+
+    def __init__(自身, 設定, コメントを開く, 側="diff"):
         super().__init__()
         自身.setObjectName("diffCode")
         自身.setReadOnly(True)
         自身.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         自身.setProperty("code", True)
+        自身.側 = 側
+        自身.番号列数 = 2 if 側 == "diff" else 1
         自身.setFont(コード書体(設定))
-        自身.setAccessibleName("差分コード")
+        自身.タブ幅を設定()
+        自身.setAccessibleName({"diff": "差分コード", "old": "変更前のコード", "new": "変更後のコード"}[側])
         自身.コメントを開く = コメントを開く
         自身.差分行 = ()
+        自身.統合行 = ()
+        自身.文字差分 = {}
+        自身.強調行 = None
         自身.コメント = {}
         自身.範囲 = {}
         自身.行のコメント = {}
@@ -123,7 +157,7 @@ class 差分コード(QPlainTextEdit):
         自身.ホバー位置 = None
         自身.一時表示 = None
         自身.検索範囲 = {}
-        自身.ミニマップ = ミニマップ()
+        自身.ミニマップ = ミニマップ(側=None if 側 == "diff" else 側)
         自身.ミニマップ.移動.connect(自身.全体から移動)
         自身.番号欄 = 行番号欄(自身)
         自身.番号幅 = 24
@@ -140,11 +174,18 @@ class 差分コード(QPlainTextEdit):
         自身.ミニマップ.配色を反映(ダーク)
         自身.色 = dict(zip(("追加", "削除", "項目"), map(QColor,
             ("#244637", "#532c37", "#283955") if ダーク else ("#e4f5ec", "#fce7eb", "#e9f0fc")), strict=True))
+        自身.文字色 = {
+            "追加": QColor("#306e50" if ダーク else "#a5dec1"),
+            "削除": QColor("#854456" if ダーク else "#f2aebc"),
+        }
         自身.表示位置を更新()
+
+    def タブ幅を設定(自身):
+        自身.setTabStopDistance(QFontMetricsF(自身.font()).horizontalAdvance(" ") * タブ桁数)
 
     def 番号欄を配置(自身):
         自身.番号幅 = max(28, 自身.fontMetrics().horizontalAdvance("0" * 自身.桁数) + 10)
-        幅 = 自身.番号幅 * 2 + 36
+        幅 = 自身.番号幅 * 自身.番号列数 + (36 if 自身.コメントを開く else 20)
         自身.setViewportMargins(幅, 0, 0, 0)
         枠 = 自身.viewport().geometry()
         自身.番号欄.setGeometry(枠.x() - 幅, 枠.y(), 幅, 枠.height())
@@ -158,6 +199,7 @@ class 差分コード(QPlainTextEdit):
     def changeEvent(自身, イベント):
         super().changeEvent(イベント)
         if イベント.type() == QEvent.Type.FontChange and hasattr(自身, "番号欄"):
+            自身.タブ幅を設定()
             自身.番号欄を配置()
             自身.表示位置を更新()
 
@@ -179,6 +221,19 @@ class 差分コード(QPlainTextEdit):
         else:
             自身.番号欄.update()
 
+    def 空き行を描画(自身, 筆, 枠):
+        筆.fillRect(枠, QColor("#2d3037" if 自身.ダーク else "#eceef1"))
+        線 = QColor("#3b3f49" if 自身.ダーク else "#cdd2da")
+        筆.fillRect(枠, QBrush(線, Qt.BrushStyle.BDiagPattern))
+
+    def paintEvent(自身, イベント):
+        super().paintEvent(イベント)
+        if 自身.側 != "diff":
+            筆 = QPainter(自身.viewport())
+            for 行, 上, 高さ in 自身.表示行():
+                if 自身.差分行[行][0] == "空き":
+                    自身.空き行を描画(筆, QRect(0, 上, 自身.viewport().width(), 高さ))
+
     def 表示位置を更新(自身, *_):
         表示 = list(自身.表示行())
         開始, 終了 = (表示[0][0], 表示[-1][0] + 1) if 表示 else (0, 0)
@@ -194,6 +249,16 @@ class 差分コード(QPlainTextEdit):
                 装飾.cursor = QTextCursor(文書.findBlockByNumber(行))
                 装飾.format.setBackground(色)
                 装飾.format.setProperty(QTextFormat.Property.FullWidthSelection, True)
+                選択.append(装飾)
+        for 行, _, _ in 表示:
+            種類, _, _, 本文 = 自身.差分行[行]
+            for 左, 右 in 自身.文字差分.get(行, ()):
+                装飾 = QTextEdit.ExtraSelection()
+                装飾.cursor = QTextCursor(文書.findBlockByNumber(行))
+                始点 = 装飾.cursor.position()
+                装飾.cursor.setPosition(始点 + UTF16長(本文[:左]))
+                装飾.cursor.setPosition(始点 + UTF16長(本文[:右]), QTextCursor.MoveMode.KeepAnchor)
+                装飾.format.setBackground(自身.文字色[種類])
                 選択.append(装飾)
         強調 = {位置 for 位置 in 自身.範囲 if 自身.固定されている(位置)}
         if 自身.ホバー位置 is not None:
@@ -236,13 +301,16 @@ class 差分コード(QPlainTextEdit):
         表示数 = max(1, 自身.ミニマップ.終了 - 自身.ミニマップ.開始)
         自身.verticalScrollBar().setValue(行 - 表示数 // 2)
 
-    def 内容を設定(自身, 行一覧):
+    def 内容を設定(自身, 行一覧, 文字差分=None, 統合行=()):
         自身.プレビューを片付ける()
         自身.コメント, 自身.範囲, 自身.行のコメント = {}, {}, {}
         自身.ホバー位置 = None
         自身.一時表示 = None
         自身.検索範囲 = {}
         自身.差分行 = 行一覧
+        自身.統合行 = 統合行
+        自身.文字差分 = 文字差分 or {}
+        自身.強調行 = None
         最大番号 = max((番号 or 0 for 行 in 行一覧 for 番号 in 行[1:3]), default=0)
         自身.桁数 = len(str(最大番号))
         # QtはUnicodeの行区切りを改行扱いする。1差分行を必ず1ブロックに保つ。
@@ -250,22 +318,25 @@ class 差分コード(QPlainTextEdit):
         自身.setPlainText(本文)
         自身.番号欄を配置()
         自身.ミニマップ.行を設定(行一覧)
-        最初 = next((行 for 行, 内容 in enumerate(行一覧) if 内容[0] != "同一"), 0)
+        最初 = next((行 for 行, 内容 in enumerate(行一覧) if 内容[0] not in {"同一", "空き"}), 0)
         自身.verticalScrollBar().setValue(max(0, 最初 - 2))
         自身.表示位置を更新()
 
-    def コメントを表示(自身, コメント):
+    def コメントを表示(自身, コメント, 対応行=None):
         自身.プレビューを片付ける()
         自身.固定.difference_update(set(自身.コメント) - set(コメント))
         自身.コメント = コメント
         自身.ホバー位置 = 自身.一時表示 = None
         自身.範囲 = defaultdict(list)
         自身.行のコメント = defaultdict(list)
-        for 位置, 行, 開始, 終了 in コメント範囲を割り当て(自身.差分行, コメント):
-            本文 = 自身.差分行[行 - 1][3]
+        if 対応行 is None:
+            対応行 = ((位置, 行 - 1, 開始, 終了)
+                      for 位置, 行, 開始, 終了 in コメント範囲を割り当て(自身.差分行, コメント))
+        for 位置, 行, 開始, 終了 in 対応行:
+            本文 = 自身.差分行[行][3]
             if 位置 not in 自身.範囲:
-                自身.行のコメント[行 - 1].append(位置)
-            自身.範囲[位置].append((行 - 1, UTF16長(本文[:開始]), UTF16長(本文[:終了])))
+                自身.行のコメント[行].append(位置)
+            自身.範囲[位置].append((行, UTF16長(本文[:開始]), UTF16長(本文[:終了])))
         自身.ミニマップ.コメント行を設定(自身.行のコメント)
         自身.表示位置を更新()
 
@@ -295,6 +366,7 @@ class 差分コード(QPlainTextEdit):
     def 固定を切り替える(自身, 位置):
         自身.固定.symmetric_difference_update({位置})
         自身.表示位置を更新()
+        自身.コメント固定変更.emit()
 
     def 固定されている(自身, 位置):
         return 自身.全固定 != (位置 in 自身.固定)
@@ -334,13 +406,23 @@ class 差分コード(QPlainTextEdit):
         自身.ホバー(None)
         自身.コメントを開く(位置.side, 位置.line, 位置.start_column, 位置.end_line, 位置.end_column)
 
-    def 選択範囲(自身, 側="diff"):
+    def 行全体の範囲(自身, 行):
+        種類, 旧, 新, 本文 = 自身.差分行[行]
+        if 種類 == "空き":
+            return None
+        if 自身.側 != "diff" and (番号 := 旧 or 新):
+            return 自身.側, 番号, 0, 番号, len(本文)
+        番号 = 行 if 自身.側 == "diff" else 自身.統合行[行]
+        return ("diff", 番号 + 1, 0, 番号 + 1, len(本文)) if 番号 is not None else None
+
+    def 選択範囲(自身, 側=None):
         選択 = 自身.textCursor()
         if not 自身.差分行 or not 選択.hasSelection():
             return None
         始点, 終点 = 選択.selectionStart(), 選択.selectionEnd()
         最初 = 自身.document().findBlock(始点)
         最後 = 自身.document().findBlock(終点)
+        側 = 側 or 自身.側
         if 側 == "diff":
             開始行, 終了行 = 最初.blockNumber() + 1, 最後.blockNumber() + 1
         else:
@@ -373,7 +455,7 @@ class 差分コード(QPlainTextEdit):
         if not 範囲:
             行 = 自身.cursorForPosition(イベント.pos()).blockNumber()
             if 0 <= 行 < len(自身.差分行):
-                範囲 = "diff", 行 + 1, 0, 行 + 1, len(自身.差分行[行][3])
+                範囲 = 自身.行全体の範囲(行)
         if 範囲 and 自身.コメントを開く:
             メニュー.addAction(コメント印(), "コメントを追加", lambda: 自身.コメントを開く(*範囲))
         メニュー.exec(イベント.globalPos())
@@ -399,14 +481,51 @@ class 差分ビュー(QWidget):
         自身.集計内容 = ("", None, "")
         自身.集計注意 = ""
         配置.addWidget(自身.集計)
+        自身.本体配置 = 配置
+        自身.別窓 = QDialog(自身, Qt.WindowType.Window | Qt.WindowType.WindowMinMaxButtonsHint
+                           | Qt.WindowType.WindowCloseButtonHint)
+        自身.別窓.resize(1050, 680)
+        自身.別窓.finished.connect(自身.本体に戻す)
+        自身.別窓配置 = QVBoxLayout(自身.別窓)
+        自身.別窓案内 = QFrame()
+        自身.別窓案内.setObjectName("detachedDiff")
+        案内配置 = QVBoxLayout(自身.別窓案内)
+        案内配置.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        案内配置.addWidget(ラベル("別ウィンドウで表示中", "muted"), 0, Qt.AlignmentFlag.AlignHCenter)
+        案内配置.addWidget(丸アイコンボタン("window", "本体ウィンドウに戻す", 自身.別窓.close),
+                          0, Qt.AlignmentFlag.AlignHCenter)
+        配置.addWidget(自身.別窓案内, 1)
+        自身.別窓案内.hide()
+
+        自身.操作領域 = QWidget()
+        操作領域配置 = QVBoxLayout(自身.操作領域)
+        操作領域配置.setContentsMargins(0, 0, 0, 0)
+        操作 = QHBoxLayout()
+        操作.addWidget(ラベル("表示", "muted"))
+        自身.表示モード = QComboBox()
+        自身.表示モード.setAccessibleName("差分の表示モード")
+        自身.表示モード.addItems(("統合", "左右"))
+        操作.addWidget(自身.表示モード)
+        操作.addStretch()
+        自身.次ボタン = 丸アイコンボタン(
+            "arrow-down", "次の差分へ", 自身.次の差分へ,
+            説明="次の変更ブロックに移動します。最後から先頭に戻ります。",
+        )
+        自身.別窓ボタン = 丸アイコンボタン(
+            "split-window", "別ウィンドウで表示", 自身.窓を切り替える,
+            説明="コードとミニマップを別のウィンドウに移します。閉じると本体に戻ります。",
+        )
+        操作.addWidget(自身.次ボタン)
+        操作.addWidget(自身.別窓ボタン)
+        操作領域配置.addLayout(操作)
+        自身.コード領域 = QStackedWidget()
+        操作領域配置.addWidget(自身.コード領域, 1)
+        配置.addWidget(自身.操作領域, 1)
+
         自身.コード = 差分コード(設定, コメントを開く)
         自身.先頭ボタン = コード先頭ボタン(自身.コード)
         if ミニマップ分割 is None:
-            行 = QHBoxLayout()
-            行.setSpacing(4)
-            配置.addLayout(行, 1)
-            行.addWidget(自身.コード, 1)
-            行.addWidget(自身.コード.ミニマップ)
+            統合 = 自身.コードとマップ(自身.コード)
         else:
             自身.コード.ミニマップ.setMinimumWidth(40)
             自身.コード.ミニマップ.setMaximumWidth(250)
@@ -414,21 +533,161 @@ class 差分ビュー(QWidget):
             ミニマップ分割.addWidget(自身.コード.ミニマップ)
             ミニマップ分割.setSizes([500, 98])
             ミニマップ分割.setStretchFactor(0, 1)
-            配置.addWidget(ミニマップ分割, 1)
+            統合 = ミニマップ分割
+        自身.コード領域.addWidget(統合)
+        左右 = QSplitter(Qt.Orientation.Horizontal)
+        左右.setChildrenCollapsible(False)
+        自身.左右コード = tuple(差分コード(設定, コメントを開く, 側) for 側 in ("old", "new"))
+        for 元 in (自身.コード, *自身.左右コード):
+            元.固定 = 自身.コード.固定
+            for 先 in (自身.コード, *自身.左右コード):
+                if 先 is not 元:
+                    元.コメント固定変更.connect(先.表示位置を更新)
+        for コード, 見出し in zip(自身.左右コード, ("変更前", "変更後"), strict=True):
+            コード.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+            コード.ミニマップ.setFixedWidth(58)
+            ペイン = QWidget()
+            ペイン.setMinimumWidth(104)
+            ペイン配置 = QVBoxLayout(ペイン)
+            ペイン配置.setContentsMargins(0, 0, 0, 0)
+            ペイン配置.addWidget(ラベル(見出し, "muted"))
+            ペイン配置.addWidget(自身.コードとマップ(コード))
+            左右.addWidget(ペイン)
+        左右.setSizes([1, 1])
+        左バー, 右バー = (コード.verticalScrollBar() for コード in 自身.左右コード)
+        左バー.valueChanged.connect(右バー.setValue)
+        右バー.valueChanged.connect(左バー.setValue)
+        自身.コード領域.addWidget(左右)
+        自身.表示モード.currentIndexChanged.connect(自身.表示を切り替える)
+        自身.行対応 = ({}, {})
+        自身.変更位置 = []
+        自身.移動先 = -1
+        自身.次ボタン.setEnabled(False)
+        自身.表示モード.setEnabled(False)
+        自身.別窓ボタン.setEnabled(False)
+
+    @staticmethod
+    def コードとマップ(コード):
+        本文 = QWidget()
+        行 = QHBoxLayout(本文)
+        行.setContentsMargins(0, 0, 0, 0)
+        行.setSpacing(4)
+        行.addWidget(コード, 1)
+        行.addWidget(コード.ミニマップ)
+        return 本文
+
+    def 表示を切り替える(自身, 番号):
+        元 = 自身.表示中のコード()[0]
+        行 = 元.verticalScrollBar().value()
+        if 自身.コード領域.currentIndex() == 1:
+            行 = next((対応[番号] for 番号 in range(行, len(元.統合行))
+                      for 対応 in (自身.左右コード[0].統合行, 自身.左右コード[1].統合行)
+                      if 対応[番号] is not None), 0)
+        自身.コード領域.setCurrentIndex(番号)
+        表示 = 自身.表示中のコード()[0]
+        if 番号 == 1:
+            行 = 自身.行対応[0].get(行, 自身.行対応[1].get(行, 0))
+        表示.verticalScrollBar().setValue(行)
+
+    def 表示中のコード(自身):
+        return 自身.左右コード if 自身.コード領域.currentIndex() == 1 else (自身.コード,)
+
+    def 窓を切り替える(自身):
+        if 自身.別窓.isVisible():
+            自身.別窓.close()
+            return
+        自身.別窓案内.show()
+        自身.別窓配置.addWidget(自身.操作領域)
+        自身.別窓.setWindowTitle(f"{自身.名前.text()} — VBA2SRC 差分")
+        自身.別窓ボタン.表示を設定("window", "本体ウィンドウに戻す")
+        自身.別窓.show()
+        自身.操作領域.show()
+
+    def 本体に戻す(自身, *_):
+        自身.本体配置.addWidget(自身.操作領域, 1)
+        自身.操作領域.show()
+        自身.別窓案内.hide()
+        自身.別窓ボタン.setEnabled(bool(自身.コード.差分行))
+        自身.別窓ボタン.表示を設定(
+            "split-window", "別ウィンドウで表示",
+            説明="コードとミニマップを別のウィンドウに移します。閉じると本体に戻ります。",
+        )
+
+    def hideEvent(自身, イベント):
+        自身.別窓.close()
+        super().hideEvent(イベント)
+
+    def 次の差分へ(自身):
+        if not 自身.変更位置:
+            return
+        先頭 = 自身.表示中のコード()[0].verticalScrollBar().value()
+        候補 = 自身.変更位置
+        if 自身.コード領域.currentIndex() == 1:
+            候補 = [自身.行対応[0].get(行, 自身.行対応[1].get(行)) for 行 in 候補]
+        手前 = 候補[自身.移動先] if 自身.移動先 >= 0 else 先頭 - 1
+        自身.移動先 = bisect_right(候補, max(手前, 先頭 - 1)) % len(候補)
+        自身.コード.強調行 = 自身.変更位置[自身.移動先]
+        自身.コード.番号欄.update()
+        左, 右 = 自身.行対応
+        左右の行 = 左.get(自身.コード.強調行, 右.get(自身.コード.強調行))
+        for コード in 自身.左右コード:
+            コード.強調行 = 左右の行
+            コード.番号欄.update()
+        for コード in 自身.表示中のコード():
+            コード.検索位置へ移動(候補[自身.移動先], 0)
 
     def 案内を表示(自身, 案内):
         自身.名前.setText("差分")
         自身.集計内容 = (案内, None, "")
         自身.集計注意 = ""
         自身.集計を描画()
-        自身.コード.内容を設定(())
+        自身.行を表示((), {})
 
     def 表示(自身, 項目, コメント):
         行一覧 = list(項目.行を列挙())
         自身.名前.setText(項目.パス.as_posix())
+        自身.別窓.setWindowTitle(f"{自身.名前.text()} — VBA2SRC 差分")
         自身.集計を設定(項目, 行一覧, コメント)
-        自身.コード.内容を設定(行一覧)
+        自身.行を表示(行一覧, コメント, 項目)
+
+    def 行を表示(自身, 行一覧, コメント, 項目=None):
+        整列 = 差分を整列(行一覧, 項目)
+        自身.変更位置 = 変更ブロック(行一覧)
+        自身.移動先 = -1
+        自身.次ボタン.setEnabled(bool(自身.変更位置))
+        自身.表示モード.setEnabled(bool(行一覧))
+        自身.別窓ボタン.setEnabled(bool(行一覧) or 自身.別窓.isVisible())
+        自身.コード.内容を設定(行一覧, 整列.文字差分)
+        対応 = []
+        for 列, コード in enumerate(自身.左右コード):
+            統合行 = 整列.元の行(列)
+            対応.append({元: 行 for 行, 元 in enumerate(統合行) if 元 is not None})
+            文字差分 = {行: 整列.文字差分[元] for 行, 元 in enumerate(統合行) if 元 in 整列.文字差分}
+            コード.内容を設定(list(整列.側の行(列)), 文字差分, 統合行)
+        自身.行対応 = tuple(対応)
+        自身.コメントを表示(コメント)
+
+    def コメントを表示(自身, コメント):
         自身.コード.コメントを表示(コメント)
+        対応 = list(コメント範囲を割り当て(自身.コード.差分行, コメント))
+        for コード, 行対応 in zip(自身.左右コード, 自身.行対応, strict=True):
+            コード.コメントを表示(コメント, (
+                (位置, 行対応[行 - 1], 左, 右)
+                for 位置, 行, 左, 右 in 対応 if 位置.side in ("diff", コード.側) and 行 - 1 in 行対応
+            ))
+
+    def 検索結果を表示(自身, 範囲):
+        自身.コード.検索結果を表示(範囲)
+        for コード, 行対応 in zip(自身.左右コード, 自身.行対応, strict=True):
+            コード.検索結果を表示({行対応[行]: 一致 for 行, 一致 in 範囲.items() if 行 in 行対応})
+
+    def 検索位置へ移動(自身, 行, 列):
+        if 自身.コード領域.currentIndex() == 0:
+            自身.コード.検索位置へ移動(行, 列)
+        else:
+            for コード, 行対応 in zip(自身.左右コード, 自身.行対応, strict=True):
+                if 行 in 行対応:
+                    コード.検索位置へ移動(行対応[行], 列)
 
     def 集計を設定(自身, 項目, 行一覧, コメント):
         状態 = "差分なし" if 項目.状態 == "同一" else 項目.状態
@@ -466,6 +725,7 @@ class 差分ビュー(QWidget):
         自身.集計.setText(本文)
 
     def 配色を反映(自身, ダーク):
-        自身.コード.配色を反映(ダーク)
+        for コード in (自身.コード, *自身.左右コード):
+            コード.配色を反映(ダーク)
         自身.ダーク = ダーク
         自身.集計を描画()

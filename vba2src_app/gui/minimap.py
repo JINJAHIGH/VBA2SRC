@@ -4,18 +4,22 @@ from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtWidgets import QWidget
 
+from ..diff_rows import タブ桁数
+
 
 class ミニマップ(QWidget):
     移動 = Signal(float)
 
-    def __init__(自身, *, 差分=True):
+    def __init__(自身, *, 差分=True, 側=None):
         super().__init__()
         自身.setFixedWidth(98)
         自身.setCursor(Qt.CursorShape.PointingHandCursor)
         自身.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         自身.setAccessibleName("差分のミニマップ" if 差分 else "コードのミニマップ")
         操作 = "クリック、ドラッグ、またはキーで移動"
-        自身.setToolTip(f"左の赤は削除、右の緑は追加、黄色はコメント。{操作}" if 差分 else 操作)
+        案内 = {"old": "赤は削除。", "new": "緑は追加。"}.get(側, "左の赤は削除、右の緑は追加。")
+        自身.setToolTip(f"{案内}黄色はコメント。{操作}" if 差分 else 操作)
+        自身.側 = 側
         自身.ダーク = 自身.palette().window().color().lightness() < 128
         自身.行一覧 = ()
         自身.コメント行 = frozenset()
@@ -38,8 +42,8 @@ class ミニマップ(QWidget):
     def 行を設定(自身, 行一覧):
         自身.コメント行 = frozenset()
         自身.行一覧 = [
-            (種類, len(内容) - len(内容.lstrip()), len(内容.rstrip()))
-            for 種類, _, _, 内容 in 行一覧
+            (種類, len(展開) - len(展開.lstrip()), len(展開.rstrip()))
+            for 種類, _, _, 内容 in 行一覧 for 展開 in (内容.expandtabs(タブ桁数),)
         ]
         自身.画像 = None
         自身.update()
@@ -70,8 +74,8 @@ class ミニマップ(QWidget):
         幅 = 自身.width()
         半分 = 幅 / 2
         コード色 = QColor("#8992a5" if 自身.ダーク else "#a1a9b7")
-        追加色 = QColor("#358464" if 自身.ダーク else "#aee5ca")
-        削除色 = QColor("#a34e60" if 自身.ダーク else "#f5b6c0")
+        追加色 = QColor("#58edac" if 自身.ダーク else "#aee5ca")
+        削除色 = QColor("#ff778d" if 自身.ダーク else "#f5b6c0")
         項目色 = QColor("#79adf6" if 自身.ダーク else "#4077ba")
         if 行数:
             行高 = max(1 / 倍率, 高さ / 行数 - 0.5)
@@ -82,14 +86,22 @@ class ミニマップ(QWidget):
                 if 長さ:
                     筆.fillRect(QRectF(左, y, 長さ, 行高), コード色)
             # 色を別のパスで重ねると、複数の行が1画素に縮んでも色を維持できる。
+            色付き = []
             for 番号, (種類, _, _) in enumerate(自身.行一覧):
                 y = 番号 * 高さ / 行数
-                if 種類 == "削除":
-                    筆.fillRect(QRectF(0, y, 半分, 行高), 削除色)
-                elif 種類 == "追加":
-                    筆.fillRect(QRectF(半分, y, 幅 - 半分, 行高), 追加色)
+                if 種類 in {"削除", "追加"}:
+                    左 = 半分 if 種類 == "追加" and 自身.側 is None else 0
+                    長さ = 幅 if 自身.側 else 半分
+                    色付き.append((QRectF(左, y, 長さ, 行高), 削除色 if 種類 == "削除" else 追加色,
+                                 "#ed5875" if 種類 == "削除" else "#31b977"))
                 elif 種類 == "項目":
-                    筆.fillRect(QRectF(半分 - 1, y, 2, 行高), 項目色)
+                    色付き.append((QRectF(半分 - 1, y, 2, 行高), 項目色, "#6799dc"))
+            for 枠, 色, 光の色 in 色付き:
+                光 = QColor(色 if 自身.ダーク else 光の色)
+                光.setAlpha(55)
+                筆.fillRect(枠.adjusted(0, -2, 0, 2), 光)
+            for 枠, 色, _ in 色付き:
+                筆.fillRect(枠, 色)
         筆.end()
         自身.画像 = 画像
 

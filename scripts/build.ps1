@@ -221,11 +221,10 @@ try {
     }
     外部コマンドを実行 $Pythonコマンド ($Python引数 + @('scripts/check_dependencies.py')) '依存ライブラリの読込み確認' 13 15
     外部コマンドを実行 $Pythonコマンド ($Python引数 + @('-m', 'pip', 'check')) '依存関係の整合性確認' 15 20
-    外部コマンドを実行 $Pythonコマンド ($Python引数 + @('scripts/build_notices.py')) 'ライセンス収集' 20 50
     $ビルド引数 = $Python引数 + @('-m', 'PyInstaller', '--clean', '--noconfirm', '--log-level', 'INFO')
     if ($フォルダ配布) { $ビルド引数 += @('--workpath', 'build/folder', 'VBA2SRC.spec', '--', '--folder') }
     else { $ビルド引数 += 'VBA2SRC.spec' }
-    外部コマンドを実行 $Pythonコマンド $ビルド引数 'PyInstaller EXE作成' 50 88 -PyInstaller工程
+    外部コマンドを実行 $Pythonコマンド $ビルド引数 'PyInstaller EXE作成' 20 88 -PyInstaller工程
     $配布先 = Join-Path $script:ルート 'dist'
     if ($フォルダ配布) { $配布先 = Join-Path $配布先 'VBA2SRC-fast' }
     $実行ファイル = Join-Path $配布先 'VBA2SRC.exe'
@@ -234,9 +233,6 @@ try {
         外部コマンドを実行 $Pythonコマンド ($Python引数 + @('scripts/bundle_mingit.py', $配布先)) 'MinGitを同梱' 96 97
         外部コマンドを実行 (Join-Path $配布先 'git/cmd/git.exe') @('--version') '同梱Gitの起動確認' 97 98
     }
-    進捗を表示 98 'ライセンスを配置'
-    Copy-Item -LiteralPath (Join-Path $script:ルート 'build/THIRD_PARTY_NOTICES.txt') -Destination $配布先
-    Copy-Item -LiteralPath (Join-Path $script:ルート 'LICENSE') -Destination $配布先
     if ($フォルダ配布) {
         $ZIP = Join-Path $script:ルート 'dist/VBA2SRC-fast.zip'
         外部コマンドを実行 $Pythonコマンド ($Python引数 + @('-m', 'zipfile', '-c', $ZIP, $配布先)) 'フォルダ配布ZIPを作成' 98 99

@@ -7,10 +7,10 @@ from datetime import datetime
 from html import escape
 
 from .comparison_store import コメント範囲を割り当て, ファイルを書き出す, 日本日時を表示, 比較日時を取得
-from .diff_rows import 差分一覧を取得
+from .diff_rows import タブ桁数, 変更ブロック, 差分を整列, 差分一覧を取得
 from .paths import 日本時間
 
-状態名 = {"変更": "changed", "追加": "added", "削除": "removed", "同一": "equal", "項目": "field"}
+状態名 = {"変更": "changed", "追加": "added", "削除": "removed", "同一": "equal", "項目": "field", "空き": "gap"}
 # Font Awesome Free 6.7.2: arrow-up by Fonticons, Inc., CC BY 4.0.
 上矢印 = ('<svg viewBox="0 0 384 512" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">'
     '<!-- Font Awesome Free 6.7.2 by Fonticons, Inc. (CC BY 4.0) https://fontawesome.com/license/free -->'
@@ -23,22 +23,24 @@ from .paths import 日本時間
 :root {
   color-scheme: light dark;
   --page: #f2f5f8; --panel: #fff; --ink: #1c2d40; --muted: #52667c; --line: #d7e1ec;
-  --map-bg: #ffffff; --map-ink: #a1a9b7; --map-add: #aee5ca; --map-remove: #f5b6c0;
+  --map-bg: #ffffff; --map-ink: #a1a9b7; --map-add: #31b977; --map-remove: #ed5875;
   --map-fill: rgb(47 110 173 / 11%); --map-line: rgb(47 110 173 / 49%);
   --accent: #0b5da1; --select: #dcecfb; --field: #eef3fa;
   --comment: #fff5d9; --comment-ink: #493713; --comment-line: #99701b;
   --comment-glass: rgb(255 249 233 / 83%); --comment-icon: #ffdc36;
   --added: #e5f5ed; --removed: #fdecef; --good: #136045; --bad: #a5243e;
+  --add-mark: #a5dec1; --remove-mark: #f2aebc; --gap: #edf0f4; --hatch: #cdd4dd;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --page: #131b25; --panel: #1d2937; --ink: #eaf1fa; --muted: #b3c4d7; --line: #3b4f66;
-    --map-bg: #262932; --map-ink: #8992a5; --map-add: #358464; --map-remove: #a34e60;
+    --map-bg: #262932; --map-ink: #8992a5; --map-add: #58edac; --map-remove: #ff778d;
     --map-fill: rgb(255 255 255 / 19%); --map-line: rgb(255 255 255 / 52%);
     --accent: #9bcbff; --select: #314b65; --field: #233449;
     --comment: #3c301d; --comment-ink: #fff0cd; --comment-line: #c99635;
     --comment-glass: rgb(55 49 33 / 85%); --comment-icon: #ffdc36;
     --added: #174838; --removed: #562d3c; --good: #a9e5bc; --bad: #ffb6c3;
+    --add-mark: #306e50; --remove-mark: #854456; --gap: #2d3037; --hatch: #3c4350;
   }
 }
 * { box-sizing: border-box; }
@@ -70,6 +72,15 @@ button:hover { background: var(--select); }
 .sidebar-header { display: flex; align-items: center; gap: 9px; padding: 10px; border-bottom: 1px solid var(--line); }
 .icon-button { display: grid; place-items: center; width: 23px; height: 23px; padding: 0; color: var(--muted); }
 .icon-button { font-size: 16px; line-height: 1; }
+.icon-button svg { width: 13px; height: 15px; }
+[data-hint] { overflow: visible; }
+[data-hint]:is(:hover, :focus-visible)::after {
+  content: attr(data-hint); position: absolute; z-index: 8; top: calc(100% + 5px); right: 0;
+  width: max-content; max-width: min(230px, 72vw); white-space: pre-line; color: var(--ink);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px;
+  box-shadow: 0 4px 12px #0002; font: .79rem/1.45 system-ui, sans-serif; text-align: left; pointer-events: none;
+}
+.back-to-top[data-hint]:is(:hover, :focus-visible)::after { top: auto; bottom: calc(100% + 5px); }
 .sidebar-list { overflow: auto; padding: 4px 12px; }
 .sidebar-list li { padding: 8px 0; border-bottom: 1px solid var(--line); }
 .sidebar-list a, .sidebar-list small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -89,12 +100,13 @@ button:hover { background: var(--select); }
 .comment-marker::before, .file-comment::before { content: ""; display: block; margin: auto; width: 9px;
     height: 9px; border-radius: 50%; background: currentColor; border: 1px solid #8c6000; }
 .file-comment { flex: none; align-self: start; margin-top: .12em; }
-tr:has(.comment-anchor) td { padding-top: 18px; }
+tr:has(.comment-anchor) td, .split-view tr.has-marker td { padding-top: 18px; }
 .comment-range.is-lit {
   background: linear-gradient(#f3cb58, #f3cb58) center / 100% calc(100% - 4px) no-repeat;
   color: #252015;
 }
 .comment-range.empty.is-lit::before { content: " "; }
+.comment-range.is-lit .changed-text { background: transparent; }
 .line-comment.is-pinned { pointer-events: auto; overflow: auto; }
 .line-comment.is-outside { visibility: hidden; }
 .comment-close { display: none; width: 18px; height: 18px; margin-inline-start: 8px; }
@@ -118,6 +130,15 @@ article { overflow: clip; scroll-margin-top: var(--report-top, 0px); margin-bott
                background: var(--field); border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .counts { display: flex; gap: 8px; color: var(--muted); white-space: nowrap; }
 .table-wrap { overflow: auto; }
+.diff-controls { display: flex; align-items: center; gap: 8px; }
+.diff-controls select { font: inherit; padding: 2px 4px; }
+.next-diff, .sidebar-header .icon-button { position: relative; }
+.split-view { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 0 5px; }
+.split-pane { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr) auto; column-gap: 4px; }
+.split-pane h3 { grid-column: 1 / -1; margin: 0; padding: 5px 8px; color: var(--muted); font-size: .82rem; }
+.split-pane .diff-minimap { width: 52px; max-width: 9vw; top: var(--code-top, 0px); }
+.split-mode .diff-workspace { grid-template-columns: minmax(0, 1fr); }
+.split-mode .inline-view { display: none; }
 .diff-workspace { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
 .diff-files { min-width: 0; }
 .diff-minimap { position: sticky; top: calc(var(--report-top, 0px) + 12px); align-self: start; display: block; width: 96px;
@@ -130,10 +151,16 @@ td.num { width: 3.5em; min-width: 3.5em; padding: 2px 8px; text-align: right; co
          border-right: 1px solid var(--line); font-variant-numeric: tabular-nums; white-space: nowrap; }
 td.sign { width: 2em; padding: 2px 5px; text-align: center; user-select: none; }
 td.code { padding: 2px 9px; }
-code { white-space: pre; font: .93rem/1.45 ui-monospace, Consolas, monospace; tab-size: 4; }
+code { display: block; min-height: 1.45em; white-space: pre; font: .93rem/1.45 Consolas, ui-monospace, monospace;
+       tab-size: var(--tab-size); font-variant-ligatures: none; }
 tr[data-kind="added"] { background: var(--added); }
 tr[data-kind="removed"] { background: var(--removed); }
 tr[data-kind="field"] { background: var(--field); color: var(--accent); }
+tr[data-kind="gap"] { background: repeating-linear-gradient(135deg, var(--hatch) 0 1px, var(--gap) 1px 6px); }
+tr[data-kind="added"] .changed-text { background: var(--add-mark); }
+tr[data-kind="removed"] .changed-text { background: var(--remove-mark); }
+tr.is-current-change td:first-child { box-shadow: inset 3px 0 var(--accent); }
+.split-view td.num { width: 2.8em; min-width: 2.8em; }
 .count-comment { color: var(--comment-ink); background: var(--comment); border-radius: 4px; padding: 0 4px; }
 .line-comment { position: fixed; z-index: 2; width: max-content; max-width: min(360px, calc(100vw - 16px));
                 max-height: calc(100vh - 16px); overflow: hidden; padding: 8px 10px;
@@ -177,19 +204,23 @@ function initComparison(report) {
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
   let activeArticle;
   let reportTop = 0;
+  let mode = 'inline';
+  let lastChange = -1;
   // ヘッダーの実寸から、固定するファイル名と各サイドパネルの位置を決める。
   function layout() {
     if (report.hidden) return;
     reportTop = header.offsetHeight + (target?.closest('label').offsetHeight || 0);
     report.style.setProperty('--report-top', reportTop + 'px');
+    report.style.setProperty('--code-top', codeTop() + 'px');
     toTop.style.left = Math.max(8, files.getBoundingClientRect().right - 52) + 'px';
-    minimap.refresh();
+    maps.forEach(map => map.refresh());
     placePinned();
   }
   function codeTop() {
     return reportTop + (activeArticle?.querySelector('.file-header').offsetHeight || 0);
   }
-  const minimap = initMinimap(get('minimap'), () => reportTop, codeTop);
+  const maps = ['minimap', 'minimap-old', 'minimap-new'].map((id, index) =>
+    initMinimap(get(id), () => index ? codeTop() : reportTop, codeTop, Boolean(index)));
   const layoutObserver = new ResizeObserver(layout);
   layoutObserver.observe(header);
   layoutObserver.observe(files);
@@ -224,6 +255,14 @@ function initComparison(report) {
   const pinned = new Set();
   let hovered = null;
   let preview = null;
+  const inlineMarker = id => document.getElementById(id + '-marker');
+  const markerFor = id => {
+    const canonical = inlineMarker(id);
+    if (mode === 'split' && canonical.closest('article') === activeArticle) {
+      return document.getElementById(id + '-old-marker') || document.getElementById(id + '-new-marker') || canonical;
+    }
+    return canonical;
+  };
   function refreshComment(id) {
     if (!id) return;
     const card = document.getElementById(id);
@@ -233,7 +272,11 @@ function initComparison(report) {
     for (const span of ranges.get(id) || []) {
       span.classList.toggle('is-lit', span.dataset.comments.split(' ').some(key => pinned.has(key) || hovered === key || preview === key));
     }
-    document.getElementById(id + '-marker').setAttribute('aria-pressed', isPinned);
+    inlineMarker(id).setAttribute('aria-pressed', isPinned);
+    const marker = markerFor(id);
+    marker.setAttribute('aria-pressed', isPinned);
+    const cell = marker.closest('td');
+    if (card.parentElement !== cell) cell.append(card);
     if (!card.hidden) placeCard(card);
   }
   function hideComment() {
@@ -265,7 +308,7 @@ function initComparison(report) {
   });
   function placeCard(card) {
     // 座標は本文中の吹き出しから取り、固定中もページとコード欄のスクロールに追従させる。
-    const marker = document.getElementById(card.id + '-marker');
+    const marker = markerFor(card.id);
     const anchor = marker.getBoundingClientRect();
     const rowAnchor = marker.parentElement.getBoundingClientRect();
     const table = card.closest('.table-wrap').getBoundingClientRect();
@@ -419,7 +462,7 @@ function initComparison(report) {
     dismissPreview();
     preview = card.id;
     refreshComment(card.id);
-    const marker = document.getElementById(card.id + '-marker');
+    const marker = markerFor(card.id);
     marker.parentElement.scrollIntoView({block: 'center', inline: 'center'});
     if (marker.getClientRects().length) marker.focus({preventScroll: true});
   }));
@@ -442,6 +485,63 @@ function initComparison(report) {
   report.addEventListener('comparison-layout', layout);
   window.addEventListener('resize', layout);
   window.addEventListener('blur', hideComment);
+  function visibleRows() {
+    return [...activeArticle?.querySelectorAll(mode === 'split'
+      ? '.split-pane[data-side="old"] tbody tr' : '.inline-view tbody tr') || []];
+  }
+  function splitRow(number) {
+    return activeArticle.querySelector('[data-source-row="' + number + '"]');
+  }
+  function moveToRow(row) {
+    if (!row) return;
+    const box = row.getBoundingClientRect();
+    window.scrollBy(0, box.top + (box.height - innerHeight - codeTop()) / 2);
+  }
+  function updateMode() {
+    report.classList.toggle('split-mode', mode === 'split');
+    const panes = activeArticle?.querySelectorAll('.split-pane');
+    const split = activeArticle?.querySelector('.split-view');
+    if (split) split.hidden = mode !== 'split';
+    maps[0].select(mode === 'inline' ? activeArticle?.querySelector('.inline-view') : null);
+    panes?.forEach((pane, index) => {
+      if (mode === 'split') pane.append(get('minimap-' + pane.dataset.side));
+      maps[index + 1].select(mode === 'split' ? pane : null);
+    });
+    for (const id of pinned) refreshComment(id);
+    layout();
+  }
+  for (const article of articles) {
+    article.querySelector('.diff-mode')?.addEventListener('change', event => {
+      const first = visibleRows().find(row => row.getBoundingClientRect().bottom > codeTop());
+      const paired = first && first.dataset.alignedRow !== undefined
+        ? article.querySelector('.split-pane[data-side="new"] [data-aligned-row="' + first.dataset.alignedRow + '"]')
+        : null;
+      const source = first?.dataset.diffRow || first?.dataset.sourceRow || paired?.dataset.sourceRow;
+      const previousTop = first?.getBoundingClientRect().top;
+      hideComment();
+      dismissPreview();
+      lastChange = -1;
+      mode = event.target.value;
+      updateMode();
+      const row = source && (mode === 'split'
+        ? splitRow(source) : document.getElementById(article.id + '-row-' + source));
+      if (row) window.scrollBy(0, row.getBoundingClientRect().top - previousTop);
+    });
+    article.querySelector('.next-diff')?.addEventListener('click', () => {
+      const changes = visibleRows().filter(row => row.hasAttribute('data-change-start'));
+      if (!changes.length) return;
+      const fromView = changes.findIndex(row => row.getBoundingClientRect().bottom > codeTop());
+      lastChange = Math.max(lastChange + 1, fromView) % changes.length;
+      article.querySelectorAll('.is-current-change').forEach(row => row.classList.remove('is-current-change'));
+      const row = changes[lastChange];
+      row.classList.add('is-current-change');
+      if (mode === 'split') {
+        article.querySelector('.split-pane[data-side="new"] [data-aligned-row="' + row.dataset.alignedRow + '"]')
+          .classList.add('is-current-change');
+      }
+      moveToRow(row);
+    });
+  }
   function selectFile(id, force = false) {
     hideComment();
     dismissPreview();
@@ -451,13 +551,18 @@ function initComparison(report) {
     fileLinks.forEach((link, index) => {
       link.closest('li').hidden = !isVisible(link);
       articles[index].hidden = link !== active;
+      const split = articles[index].querySelector('.split-view');
+      if (split) split.hidden = true;
       if (link === active) link.setAttribute('aria-current', 'true');
       else link.removeAttribute('aria-current');
     });
     empty.hidden = Boolean(active);
     activeArticle = active ? document.getElementById(active.hash.slice(1)) : null;
+    lastChange = -1;
+    const selector = activeArticle?.querySelector('.diff-mode');
+    if (selector) selector.value = mode;
     toTop.hidden = !activeArticle;
-    minimap.select(activeArticle);
+    updateMode();
     placePinned();
   }
   showAll.disabled = false;
@@ -480,9 +585,10 @@ function initComparison(report) {
     if (node.matches('.line-comment')) {
       preview = node.id;
       refreshComment(preview);
-      document.getElementById(preview + '-marker').parentElement.scrollIntoView({block: 'center'});
+      markerFor(preview).parentElement.scrollIntoView({block: 'center'});
     } else {
-      node.scrollIntoView({block: node === article ? 'start' : 'center'});
+      const row = mode === 'split' && node.dataset.diffRow ? splitRow(node.dataset.diffRow) : node;
+      row?.scrollIntoView({block: node === article ? 'start' : 'center'});
     }
   }
   window.addEventListener('hashchange', followHash);
@@ -490,7 +596,7 @@ function initComparison(report) {
   if (!report.hidden) followHash();
 }
 
-function initMinimap(canvas, reportTop, codeTop) {
+function initMinimap(canvas, reportTop, codeTop, split) {
   const ctx = canvas.getContext('2d');
   const background = document.createElement('canvas');
   const ink = background.getContext('2d');
@@ -544,21 +650,28 @@ function initMinimap(canvas, reportTop, codeTop) {
     const rowY = index => 4 + index * drawHeight / rows.length;
     const half = width / 2;
     ink.fillStyle = codeColor;
+    const tabSize = Number(theme.getPropertyValue('--tab-size'));
     rows.forEach((row, index) => {
-      const code = row.querySelector('code')?.textContent || '';
+      const text = row.querySelector('code')?.textContent || '';
+      let code = '';
+      for (const character of text) code += character === '\t' ? ' '.repeat(tabSize - code.length % tabSize) : character;
       const indent = code.length - code.trimStart().length;
       const length = code.trim().length;
       const start = 4 + Math.min(24, indent) * width / 140;
       ink.fillRect(start, rowY(index), Math.min(Math.max(0, width - start - 5), length * .82), lineHeight);
     });
     // コードの形の上から色を描き、複数の行が1画素に縮んでも左右の色を維持する。
-    rows.forEach((row, index) => {
-      const kind = row.dataset.kind;
-      if (!Object.hasOwn(colors, kind)) return;
-      ink.fillStyle = colors[kind];
-      const left = {removed: 0, added: half, field: half - 1}[kind];
-      ink.fillRect(left, rowY(index), kind === 'field' ? 2 : half, lineHeight);
-    });
+    for (const glow of [true, false]) {
+      ink.globalAlpha = glow ? .20 : 1;
+      rows.forEach((row, index) => {
+        const kind = row.dataset.kind;
+        if (!Object.hasOwn(colors, kind)) return;
+        ink.fillStyle = colors[kind];
+        const left = kind === 'field' ? half - 1 : !split && kind === 'added' ? half : 0;
+        ink.fillRect(left, rowY(index) - (glow ? 2 : 0), kind === 'field' ? 2 : split ? width : half,
+                     lineHeight + (glow ? 4 : 0));
+      });
+    }
 
   }
 
@@ -702,13 +815,16 @@ def コメントのHTML(識別子, 位置, コメント):
     )
 
 
-def コードのHTML(本文, コメント範囲, 開始位置):
-    境界 = sorted({0, len(本文), *開始位置, *(点 for 開始, 終了, _ in コメント範囲 for 点 in (開始, 終了))})
+def コードのHTML(本文, コメント範囲, 開始位置, 文字差分, 側):
+    境界 = sorted({
+        0, len(本文), *開始位置, *(点 for 開始, 終了, *_ in (*コメント範囲, *文字差分) for 点 in (開始, 終了))
+    })
     for 番号, 開始 in enumerate(境界):
         for 位置, 識別子 in enumerate(開始位置.get(開始, ())):
+            クラス = "comment-marker split-marker" if 側 else "comment-marker"
             yield (
-                f'<span class="comment-anchor"><button type="button" class="comment-marker" '
-                f'id="{識別子}-marker" data-comment="{識別子}" aria-label="コメントを固定または解除" '
+                f'<span class="comment-anchor"><button type="button" class="{クラス}" '
+                f'id="{識別子}{側}-marker" data-comment="{識別子}" aria-label="コメントを固定または解除" '
                 f'aria-controls="{識別子}" aria-pressed="false" style="--slot:{位置}">'
                 f'</button></span>'
             )
@@ -717,11 +833,55 @@ def コードのHTML(本文, コメント範囲, 開始位置):
             識別子 for 左, 右, 識別子 in コメント範囲 if 左 <= 開始 < 右 or 左 == 右 == 開始 and not 本文
         )
         文字列 = escape(本文[開始:終了])
+        強調 = any(左 <= 開始 < 右 for 左, 右 in 文字差分)
+        if 強調:
+            文字列 = f'<span class="changed-text">{文字列}</span>'
         if 対象:
             空 = " empty" if not 文字列 else ""
             yield f'<span class="comment-range{空}" data-comments="{対象}">{文字列}</span>'
         elif 文字列:
             yield 文字列
+
+
+def 差分表のHTML(識別子, 行一覧, 元の行, 範囲別, 開始別, 文字差分, コメント一覧, コメントID, 移動先, 側=""):
+    統合 = not 側
+    種類名 = {"": "差分", "-old": "変更前", "-new": "変更後"}[側]
+    区分 = ' inline-view' if 統合 else ''
+    yield f'<div class="table-wrap{区分}"><table aria-label="{種類名}">'
+    番号欄 = '<th scope="col">旧</th><th scope="col">新</th>' if 統合 else '<th scope="col">行</th>'
+    yield f'<thead><tr>{番号欄}<th scope="col" aria-label="差分">±</th><th scope="col">内容</th></tr></thead><tbody>\n'
+    for 番号, ((種類, 旧番号, 新番号, 内容), 元) in enumerate(zip(行一覧, 元の行, strict=True)):
+        行属性 = (
+            f'id="{識別子}-row-{元 + 1}" data-diff-row="{元 + 1}" '
+            if 統合 else f'data-source-row="{元 + 1}" ' if 元 is not None else ""
+        )
+        if 番号 in 移動先:
+            行属性 += 'data-change-start '
+        if not 統合:
+            行属性 += f'data-aligned-row="{番号}" '
+            if 番号 in 開始別:
+                行属性 += 'class="has-marker" '
+        座標 = f' data-before-line="{旧番号}" data-after-line="{新番号}"' if 統合 else ""
+        yield f'<tr {行属性}data-kind="{状態名[種類]}"{座標}>'
+        for 行番号 in ((旧番号, 新番号) if 統合 else (旧番号 or 新番号,)):
+            yield f'<td class="num">{行番号}</td>'
+        yield f'<td class="sign">{記号.get(種類, "")}</td><td class="code"><code>'
+        開始位置 = defaultdict(list)
+        for 開始, 位置 in 開始別.get(番号, ()):
+            if 位置 is not None:
+                開始位置[開始].append(コメントID[位置])
+        範囲 = 範囲別.get(番号, ())
+        強調 = 文字差分.get(元, ())
+        if 範囲 or 開始位置 or 強調:
+            yield from コードのHTML(内容, 範囲, 開始位置, 強調, 側)
+        else:
+            yield escape(内容)
+        yield "</code>"
+        if 統合:
+            for _, 位置 in 開始別.get(番号, ()):
+                yield コメントのHTML(コメントID[位置], 位置, コメント一覧[位置])
+        yield "</td></tr>\n"
+    yield "</tbody></table></div>"
 
 
 def 差分のHTML(識別子, 項目, コメント一覧, コメントID):
@@ -734,11 +894,24 @@ def 差分のHTML(識別子, 項目, コメント一覧, コメントID):
     コメント数 = (
         f'<b class="count-comment" title="コメント数">{len(コメント一覧)}</b>' if コメント一覧 else ""
     )
+    変更位置 = 変更ブロック(行一覧)
+    操作 = ""
+    if 行一覧:
+        無効 = "" if 変更位置 else " disabled"
+        操作 = (
+            '<div class="diff-controls"><label>表示 <select class="diff-mode" aria-label="差分の表示モード">'
+            '<option value="inline">統合</option><option value="split">左右</option></select></label>'
+            f'<button type="button" class="icon-button next-diff" aria-label="次の差分へ"{無効} '
+            'data-hint="次の差分へ&#10;最後の差分から先頭に戻ります。">'
+            '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v11m-5-5 5 5 5-5" '
+            'fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" '
+            'stroke-linejoin="round"/></svg></button></div>'
+        )
     yield (
         f'<article id="{識別子}" data-path="{パス}" data-status="{状態}" data-type="{escape(項目.種類)}">\n'
         f'<header class="file-header"><h2>{パス}</h2><span class="counts">'
         f"{escape(項目.種類)} ・ {状態表示}"
-        f' <b class="count-add" title="コード追加">+{追加}</b> <b class="count-del" title="コード削除">−{削除}</b>{コメント数}</span></header>\n'
+        f' <b class="count-add" title="コード追加">+{追加}</b> <b class="count-del" title="コード削除">−{削除}</b>{コメント数}</span>{操作}</header>\n'
     )
     if 項目.注記:
         yield f'<p class="notice file-note">{escape(項目.注記)}</p>\n'
@@ -747,39 +920,42 @@ def 差分のHTML(識別子, 項目, コメント一覧, コメントID):
             yield '<p class="notice">表示する内容はありません。</p>'
         yield '</article>\n'
         return
-    yield (
-        '<div class="table-wrap"><table aria-label="差分">'
-        '<thead><tr><th scope="col">旧</th><th scope="col">新</th>'
-        '<th scope="col" aria-label="差分">±</th><th scope="col">内容</th></tr></thead><tbody>\n'
-    )
     範囲別, 開始別 = defaultdict(list), defaultdict(list)
     設置済み = set()
+    コメント位置 = {コメントID[位置]: 位置 for 位置 in コメント一覧}
     for 位置, 行, 開始, 終了 in コメント範囲を割り当て(行一覧, コメント一覧):
         側の行 = 行 if 位置.side == "diff" else 行一覧[行 - 1][1 if 位置.side == "old" else 2]
         if 開始 != 終了 or 側の行 != 位置.end_line or 側の行 == 位置.line:
-            範囲別[行].append((開始, 終了, コメントID[位置]))
+            範囲別[行 - 1].append((開始, 終了, コメントID[位置]))
         if 位置 not in 設置済み:
-            開始別[行].append((開始, 位置))
+            開始別[行 - 1].append((開始, 位置))
             設置済み.add(位置)
-    for 行, (種類, 旧番号, 新番号, 内容) in enumerate(行一覧, 1):
-        yield (
-            f'<tr id="{識別子}-row-{行}" data-diff-row="{行}" data-kind="{状態名[種類]}" '
-            f'data-before-line="{旧番号}" data-after-line="{新番号}">'
-        )
-        yield f'<td class="num">{旧番号}</td><td class="num">{新番号}</td>'
-        yield f'<td class="sign">{記号.get(種類, "")}</td><td class="code"><code>'
-        開始位置 = defaultdict(list)
-        for 開始, 位置 in 開始別[行]:
-            開始位置[開始].append(コメントID[位置])
-        if 範囲別[行] or 開始位置:
-            yield from コードのHTML(内容, 範囲別[行], 開始位置)
-        else:
-            yield escape(内容)
-        yield "</code>"
-        for _, 位置 in 開始別[行]:
-            yield コメントのHTML(コメントID[位置], 位置, コメント一覧[位置])
-        yield "</td></tr>\n"
-    yield "</tbody></table></div></article>\n"
+    整列 = 差分を整列(行一覧, 項目)
+    変更位置 = set(変更位置)
+    yield from 差分表のHTML(識別子, 行一覧, range(len(行一覧)), 範囲別, 開始別, 整列.文字差分,
+                     コメント一覧, コメントID, 変更位置)
+    yield '<div class="split-view" hidden>'
+    元の行 = [整列.元の行(列) for 列 in range(2)]
+    行の組 = list(zip(*元の行, strict=True))
+    移動先 = {番号 for 番号, 組 in enumerate(行の組) if any(元 in 変更位置 for 元 in 組)}
+    for 列, (側, 見出し) in enumerate((("old", "変更前"), ("new", "変更後"))):
+        yield f'<section class="split-pane" data-side="{側}"><h3>{見出し}</h3>'
+        側の範囲, 側の開始 = defaultdict(list), defaultdict(list)
+        for 番号, 組 in enumerate(行の組):
+            元 = 組[列]
+            側の範囲[番号] = [
+                範囲 for 範囲 in 範囲別.get(元, ()) if コメント位置[範囲[2]].side in ("diff", 側)
+            ]
+            for 開始, 位置 in 開始別.get(元, ()):
+                優先側 = "new" if 組[1] == 元 else "old"
+                if 位置.side == 側 or 位置.side == "diff" and 優先側 == 側:
+                    側の開始[番号].append((開始, 位置))
+            if any(開始別.get(行) for 行 in 組) and not 側の開始[番号]:
+                側の開始[番号].append((0, None))
+        yield from 差分表のHTML(識別子, 整列.側の行(列), 元の行[列],
+                         側の範囲, 側の開始, 整列.文字差分, コメント一覧, コメントID, 移動先, "-" + 側)
+        yield '</section>'
+    yield '</div></article>\n'
 
 
 @dataclass(frozen=True)
@@ -873,13 +1049,18 @@ def 比較本文を出力(出力, 記録, 基準, 対象, 全件, 選択, 接頭
         出力.writelines(差分のHTML(識別子[項目.パス], 項目, コメント一覧, コメントID))
     出力.write(
         f'<button type="button" id="{接頭辞}back-to-top" class="back-to-top" '
-        f'aria-label="ページの先頭へ戻る" title="ページの先頭へ戻る" hidden>{上矢印}</button>'
+        f'aria-label="ページの先頭へ戻る" data-hint="ページの先頭へ戻る" hidden>{上矢印}</button>'
         f'</div><canvas id="{接頭辞}minimap" class="diff-minimap" tabindex="0" role="group" '
         f'aria-label="差分のミニマップ。クリックまたは矢印キーで移動" title="左の赤は削除、右の緑は追加、黄色はコメント" hidden></canvas>'
+        f'<canvas id="{接頭辞}minimap-old" class="diff-minimap" tabindex="0" role="group" '
+        'aria-label="変更前のミニマップ。クリックまたは矢印キーで移動" hidden></canvas>'
+        f'<canvas id="{接頭辞}minimap-new" class="diff-minimap" tabindex="0" role="group" '
+        'aria-label="変更後のミニマップ。クリックまたは矢印キーで移動" hidden></canvas>'
         f'</section><aside id="{接頭辞}comment-sidebar" class="comment-sidebar" aria-label="コメント一覧" hidden>'
         f'<div id="{接頭辞}comment-resize" class="sidebar-resize" role="separator" aria-orientation="vertical" '
         'aria-label="コメント一覧の幅" tabindex="0"></div><header class="sidebar-header">'
-        f'<button id="{接頭辞}close-comments" class="icon-button" aria-label="コメント一覧を閉じる">'
+        f'<button id="{接頭辞}close-comments" class="icon-button" aria-label="コメント一覧を閉じる" '
+        'data-hint="コメント一覧を閉じる">'
         f'×</button><h2>コメント一覧</h2>'
         f'<b class="count-comment" title="コメント数">{len(全コメント)}</b></header>'
         '<ol class="sidebar-list">'
@@ -932,7 +1113,7 @@ def 現在の比較をHTML保存(パス, 記録, 基準, 対象, *, 全件=False
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
             f"<title>VBA2SRC {escape(タイトル)}</title>"
             f'<script id="comparison-metadata" type="application/json">\n{JSON}\n</script>'
-            f"<style>{スタイル}</style></head>\n<body>"
+            f"<style>:root{{--tab-size:{タブ桁数}}}{スタイル}</style></head>\n<body>"
         )
         if 他の対象:
             出力.write('<label class="report-target">比較対象を切り替え<select id="comparison-target">')

@@ -109,20 +109,18 @@ TSVはUTF-8（BOMなし）、LF区切りでヘッダーを付けます。セル�
 
 ## Excelから呼び出す
 
-1. [VBA2SRCサンプル.xlsm](../examples/VBA2SRCサンプル.xlsm) をWindows版Excelで開きます。
-2. 「設定」の `B2` に、この版の `VBA2SRC.exe` のフルパスを入力します。同じフォルダにEXEを置いた場合は空欄で使えます。
-3. 用途別シートで入力して、青い実行ボタンを押します。
+Windows版ExcelのVBAからは、`WScript.Shell` を使ってEXEを呼び出せます。EXE、対象ファイル、出力先を実際のパスに置き換えてください。
 
-| シート | 入力するセル | 出力 |
-| --- | --- | --- |
-| 単体抽出 | `A2` ファイル、`A3` 出力先フォルダ | VBA抽出結果 |
-| 一括抽出 | `A2` から下にファイル、`B2` 出力先フォルダ | 複数ファイルの抽出結果 |
-| 抽出情報 | `A2` ファイル | `A8:B` に項目キーと値。VBAの `LastInspection` にも保持 |
-| 比較HTML | `A2` から下にファイル、`B2` 出力先フォルダ、`B4` モード | 日時付きHTML |
-| 比較画面 | `A2` から下にファイル、`B2` モード | 比較結果を表示したVBA2SRC |
-| 検索 | `A2` から下に対象、`B2` 出力先フォルダ、`B4` 検索語 | `B8:E` に一致箇所 |
-| 保存比較をHTML化 | `A2` 比較結果フォルダ、`B2` HTMLの保存パス、`A4` / `B4` 基準と対象の番号 | 指定ペアのHTML |
+```vb
+Sub ExportVbaSource()
+    Dim shell As Object
+    Dim exitCode As Long
+    Set shell = CreateObject("WScript.Shell")
+    exitCode = shell.Run( _
+        """C:\Tools\VBA2SRC.exe"" extract ""C:\Work\Book.xlsm"" --output ""C:\Work\out""", _
+        1, True)
+    MsgBox "終了コード " & exitCode
+End Sub
+```
 
-[VBAソース](../examples/VBA2SRC_Sample.bas) はブック内の標準モジュール `VBA2SRC_Sample` と同じ内容です。TSVから辞書を作る場合は `ReadInspectionFields(tsvPath)` を使います。「抽出情報」の実行後は `LastInspection.Exists("SHA256.txt / SHA-256")` でキーの存在を確認し、`LastInspection("SHA256.txt / SHA-256")` で値を取得できます。辞書はブックを閉じると破棄されます。
-
-サンプルはWindows版ExcelのVBA7で、`Scripting.Dictionary` と `ADODB.Stream` を遅延バインディングで使います。比較画面の起動は非同期です。この操作で使う入力一覧は、EXEが起動後に読み込めるようWindowsの一時フォルダに残ります。それ以外の実行はEXEの完了を待ち、その場で結果と終了状態を表示します。
+`inspect --tsv` の出力はUTF-8として読み込み、上記のTSVエスケープを復元してからセルや辞書に格納します。比較レポートの自動保存には `compare --html`、保存済み比較の出力には `html` を使います。
