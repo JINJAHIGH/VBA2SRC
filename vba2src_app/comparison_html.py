@@ -131,12 +131,15 @@ article { overflow: clip; scroll-margin-top: var(--report-top, 0px); margin-bott
 .counts { display: flex; gap: 8px; color: var(--muted); white-space: nowrap; }
 .table-wrap { overflow: auto; }
 .diff-controls { display: flex; align-items: center; gap: 8px; }
-.diff-controls select { font: inherit; padding: 2px 4px; }
-.next-diff, .sidebar-header .icon-button { position: relative; }
-.split-view { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 0 5px; }
+.diff-mode, .next-diff, .sidebar-header .icon-button { position: relative; }
+.split-mode .diff-mode .split-divider { display: none; }
+.split-view { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; padding: 0 5px; }
 .split-pane { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr) auto; column-gap: 4px; }
+.split-pane[data-side="old"] { grid-template-columns: auto minmax(0, 1fr); }
 .split-pane h3 { grid-column: 1 / -1; margin: 0; padding: 5px 8px; color: var(--muted); font-size: .82rem; }
 .split-pane .diff-minimap { width: 52px; max-width: 9vw; top: var(--code-top, 0px); }
+.split-pane[data-side="old"] .diff-minimap { grid-column: 1; grid-row: 2; }
+.split-pane[data-side="old"] .table-wrap { grid-column: 2; grid-row: 2; }
 .split-mode .diff-workspace { grid-template-columns: minmax(0, 1fr); }
 .split-mode .inline-view { display: none; }
 .diff-workspace { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
@@ -161,6 +164,11 @@ tr[data-kind="added"] .changed-text { background: var(--add-mark); }
 tr[data-kind="removed"] .changed-text { background: var(--remove-mark); }
 tr.is-current-change td:first-child { box-shadow: inset 3px 0 var(--accent); }
 .split-view td.num { width: 2.8em; min-width: 2.8em; }
+.split-view tr[data-kind="equal"] { background-color: var(--panel); }
+.split-view :is(td.num, th.num) { position: sticky; background: inherit; z-index: 1; }
+.split-view th.num { background: var(--panel); text-align: right; }
+.split-pane[data-side="old"] .num { right: 0; border-left: 1px solid var(--line); border-right: 0; }
+.split-pane[data-side="new"] .num { left: 0; }
 .count-comment { color: var(--comment-ink); background: var(--comment); border-radius: 4px; padding: 0 4px; }
 .line-comment { position: fixed; z-index: 2; width: max-content; max-width: min(360px, calc(100vw - 16px));
                 max-height: calc(100vh - 16px); overflow: hidden; padding: 8px 10px;
@@ -499,6 +507,10 @@ function initComparison(report) {
   }
   function updateMode() {
     report.classList.toggle('split-mode', mode === 'split');
+    const control = activeArticle?.querySelector('.diff-mode');
+    const hint = mode === 'split' ? '統合表示に切り替える' : '分割表示に切り替える';
+    control?.setAttribute('aria-label', hint);
+    control?.setAttribute('data-hint', hint);
     const panes = activeArticle?.querySelectorAll('.split-pane');
     const split = activeArticle?.querySelector('.split-view');
     if (split) split.hidden = mode !== 'split';
@@ -511,7 +523,7 @@ function initComparison(report) {
     layout();
   }
   for (const article of articles) {
-    article.querySelector('.diff-mode')?.addEventListener('change', event => {
+    article.querySelector('.diff-mode')?.addEventListener('click', () => {
       const first = visibleRows().find(row => row.getBoundingClientRect().bottom > codeTop());
       const paired = first && first.dataset.alignedRow !== undefined
         ? article.querySelector('.split-pane[data-side="new"] [data-aligned-row="' + first.dataset.alignedRow + '"]')
@@ -521,7 +533,7 @@ function initComparison(report) {
       hideComment();
       dismissPreview();
       lastChange = -1;
-      mode = event.target.value;
+      mode = mode === 'split' ? 'inline' : 'split';
       updateMode();
       const row = source && (mode === 'split'
         ? splitRow(source) : document.getElementById(article.id + '-row-' + source));
@@ -559,8 +571,6 @@ function initComparison(report) {
     empty.hidden = Boolean(active);
     activeArticle = active ? document.getElementById(active.hash.slice(1)) : null;
     lastChange = -1;
-    const selector = activeArticle?.querySelector('.diff-mode');
-    if (selector) selector.value = mode;
     toTop.hidden = !activeArticle;
     updateMode();
     placePinned();
@@ -848,8 +858,11 @@ def 差分表のHTML(識別子, 行一覧, 元の行, 範囲別, 開始別, 文�
     種類名 = {"": "差分", "-old": "変更前", "-new": "変更後"}[側]
     区分 = ' inline-view' if 統合 else ''
     yield f'<div class="table-wrap{区分}"><table aria-label="{種類名}">'
-    番号欄 = '<th scope="col">旧</th><th scope="col">新</th>' if 統合 else '<th scope="col">行</th>'
-    yield f'<thead><tr>{番号欄}<th scope="col" aria-label="差分">±</th><th scope="col">内容</th></tr></thead><tbody>\n'
+    番号欄 = '<th scope="col">旧</th><th scope="col">新</th>' if 統合 else '<th scope="col" class="num">行</th>'
+    コード欄 = '<th scope="col" aria-label="差分">±</th><th scope="col">内容</th>'
+    変更前 = 側 == "-old"
+    見出し = コード欄 + 番号欄 if 変更前 else 番号欄 + コード欄
+    yield f'<thead><tr>{見出し}</tr></thead><tbody>\n'
     for 番号, ((種類, 旧番号, 新番号, 内容), 元) in enumerate(zip(行一覧, 元の行, strict=True)):
         行属性 = (
             f'id="{識別子}-row-{元 + 1}" data-diff-row="{元 + 1}" '
@@ -863,8 +876,10 @@ def 差分表のHTML(識別子, 行一覧, 元の行, 範囲別, 開始別, 文�
                 行属性 += 'class="has-marker" '
         座標 = f' data-before-line="{旧番号}" data-after-line="{新番号}"' if 統合 else ""
         yield f'<tr {行属性}data-kind="{状態名[種類]}"{座標}>'
-        for 行番号 in ((旧番号, 新番号) if 統合 else (旧番号 or 新番号,)):
-            yield f'<td class="num">{行番号}</td>'
+        行番号欄 = "".join(f'<td class="num">{行番号}</td>'
+                        for 行番号 in ((旧番号, 新番号) if 統合 else (旧番号 or 新番号,)))
+        if not 変更前:
+            yield 行番号欄
         yield f'<td class="sign">{記号.get(種類, "")}</td><td class="code"><code>'
         開始位置 = defaultdict(list)
         for 開始, 位置 in 開始別.get(番号, ()):
@@ -880,7 +895,10 @@ def 差分表のHTML(識別子, 行一覧, 元の行, 範囲別, 開始別, 文�
         if 統合:
             for _, 位置 in 開始別.get(番号, ()):
                 yield コメントのHTML(コメントID[位置], 位置, コメント一覧[位置])
-        yield "</td></tr>\n"
+        yield "</td>"
+        if 変更前:
+            yield 行番号欄
+        yield "</tr>\n"
     yield "</tbody></table></div>"
 
 
@@ -899,8 +917,11 @@ def 差分のHTML(識別子, 項目, コメント一覧, コメントID):
     if 行一覧:
         無効 = "" if 変更位置 else " disabled"
         操作 = (
-            '<div class="diff-controls"><label>表示 <select class="diff-mode" aria-label="差分の表示モード">'
-            '<option value="inline">統合</option><option value="split">左右</option></select></label>'
+            '<div class="diff-controls"><button type="button" class="icon-button diff-mode" '
+            'aria-label="分割表示に切り替える" data-hint="分割表示に切り替える">'
+            '<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4">'
+            '<rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M2 6h12"/>'
+            '<path class="split-divider" d="M8 6v7"/></svg></button>'
             f'<button type="button" class="icon-button next-diff" aria-label="次の差分へ"{無効} '
             'data-hint="次の差分へ&#10;最後の差分から先頭に戻ります。">'
             '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v11m-5-5 5 5 5-5" '

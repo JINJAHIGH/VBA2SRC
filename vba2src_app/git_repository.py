@@ -7,7 +7,7 @@ import subprocess
 from dataclasses import dataclass
 from itertools import batched
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, gettempdir
 from threading import Lock
 
 from .candidate_config import Git実行ファイルを読む, 候補設定エラー, 同梱Gitの絶対パス
@@ -27,13 +27,24 @@ class Git所有者エラー(Gitエラー):
 所有者設定のロック = Lock()
 
 
+def Git設定フォルダ():
+    return Path(gettempdir()) / "VBA2SRC"
+
+
 def Gitを実行(実行ファイル, フォルダ, *引数, 入力=None, ネットワーク=False, 許容=(0,), 親探索=True, 作成者=False,
            リテラルパス=False, エディターなし=False, 一時インデックス=None, 英語診断=False):
     環境 = os.environ.copy()
     for 名前 in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_PREFIX",
                "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_QUARANTINE_PATH",
-               "GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS"):
+               "GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS",
+               "GIT_CONFIG"):
         環境.pop(名前, None)
+    設定先 = Git設定フォルダ() / "gitconfig"
+    try:
+        設定先.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as 例外:
+        raise Gitエラー(f"VBA2SRCのGit設定フォルダを準備できませんでした。\n{設定先.parent}\n{例外}") from 例外
+    環境["GIT_CONFIG_GLOBAL"] = str(設定先)
     if not 親探索:
         環境["GIT_CEILING_DIRECTORIES"] = str(フォルダ.parent)
     if 一時インデックス is not None:

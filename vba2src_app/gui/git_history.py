@@ -1,13 +1,17 @@
-"""最近開いた Git リポジトリの設定を従来の QSettings 形式で管理する。"""
+"""最近開いたGitリポジトリをVBA2SRCの一時設定フォルダに保存する。"""
 
 from time import time
 
 from PySide6.QtCore import QSettings
 
+from ..git_repository import Git設定フォルダ
+
 
 class Git履歴:
     def __init__(自身, 設定=None):
-        自身._設定 = 設定 if 設定 is not None else QSettings("VBA2SRC", "Git")
+        自身._設定 = 設定 if 設定 is not None else QSettings(
+            str(Git設定フォルダ() / "git-history.ini"), QSettings.Format.IniFormat,
+        )
 
     def 一覧(自身):
         return 自身._設定.value("repositories", [], type=list)
