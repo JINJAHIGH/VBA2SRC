@@ -1,6 +1,6 @@
 """Qtの標準部品に、ライト・ダーク共通の余白と形状を適用する。"""
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QLibraryInfo, Qt, QTranslator
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QPalette
 from PySide6.QtWidgets import QApplication, QPlainTextEdit, QStyleFactory
 
@@ -15,6 +15,11 @@ def 標準画面書体():
 def 基本スタイル(アプリ):
     # WindowsではQtのWindows 11スタイルでメニュー、チェックボックスなどを描画する。
     アプリ.setStyle("windows11" if "windows11" in QStyleFactory.keys() else "Fusion")
+    if not hasattr(アプリ, "Qt日本語訳"):
+        翻訳 = QTranslator(アプリ)
+        if 翻訳.load("qtbase_ja", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
+            アプリ.installTranslator(翻訳)
+            アプリ.Qt日本語訳 = 翻訳
 
 
 def 差分数を着色(件数, 符号, ダーク, *, 追加):

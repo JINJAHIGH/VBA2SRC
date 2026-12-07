@@ -164,12 +164,14 @@ def アイコンのヒント(ボタン, 名前, 説明=""):
 
 @cache
 def 描画パス(名前):
-    if 名前 in {"window", "split-window"}:
+    if 名前 in {"window", "split-window", "picture-in-picture"}:
         パス = QPainterPath()
         パス.addRoundedRect(QRectF(1, 2, 14, 12), 1.5, 1.5)
         パス.addRect(QRectF(2.5, 5.5, 11, 7))
         if 名前 == "split-window":
             パス.addRect(QRectF(7.25, 5.5, 1.5, 7))
+        elif 名前 == "picture-in-picture":
+            パス.addRect(QRectF(7.25, 7, 5.25, 4.5))
         return パス
     if 名前 == "arrow-down":
         return QTransform().translate(16, 16).rotate(180).map(描画パス("arrow-up"))

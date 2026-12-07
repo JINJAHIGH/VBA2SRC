@@ -4,7 +4,7 @@ from bisect import bisect_right
 from collections import defaultdict
 from html import escape
 
-from PySide6.QtCore import QEvent, QRect, Qt, Signal
+from PySide6.QtCore import QEvent, QRect, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QBrush,
     QColor,
@@ -17,7 +17,6 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QApplication,
-    QComboBox,
     QDialog,
     QFrame,
     QHBoxLayout,
@@ -51,7 +50,11 @@ class 行番号欄(QWidget):
         super().__init__(コード)
         自身.コード = コード
         自身.setMouseTracking(True)
-        自身.setAccessibleName("変更前と変更後の行番号")
+        自身.setAccessibleName({"diff": "変更前と変更後の行番号", "old": "変更前の行番号",
+                                "new": "変更後の行番号"}[コード.側])
+
+    def 番号の左端(自身):
+        return 自身.width() - 自身.コード.番号幅 if 自身.コード.側 == "old" else 0
 
     def paintEvent(自身, イベント):
         コード = 自身.コード
@@ -74,21 +77,25 @@ class 行番号欄(QWidget):
             右寄せ = Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight
             番号一覧 = (旧, 新) if コード.側 == "diff" else (旧 or 新,)
             for 列, 番号 in enumerate(番号一覧):
-                筆.drawText(QRect(幅 * 列, 上, 幅 - 6, 高さ), 右寄せ, str(番号))
+                筆.drawText(QRect(自身.番号の左端() + 幅 * 列, 上, 幅 - 6, 高さ), 右寄せ, str(番号))
             番号右端 = 幅 * コード.番号列数
             記号 = {"追加": "+", "削除": "−"}.get(種類, "")
-            筆.drawText(QRect(番号右端, 上, 16, 高さ), Qt.AlignmentFlag.AlignCenter, 記号)
+            記号位置 = 自身.番号の左端() - 16 if コード.側 == "old" else 番号右端
+            筆.drawText(QRect(記号位置, 上, 16, 高さ), Qt.AlignmentFlag.AlignCenter, 記号)
             if コード.行のコメント.get(行) and not コード.印を隠す:
                 筆.setPen(QColor("#8c6000"))
                 筆.setBrush(QColor("#ffdc36"))
-                筆.drawEllipse(番号右端 + 22, 上 + (高さ - 8) // 2, 8, 8)
+                印位置 = 記号位置 - 14 if コード.側 == "old" else 番号右端 + 22
+                筆.drawEllipse(印位置, 上 + (高さ - 8) // 2, 8, 8)
 
     def 位置(自身, イベント):
         y = イベント.position().y()
         return next((行 for 行, 上, 高さ in 自身.コード.表示行() if 上 <= y < 上 + 高さ), None)
 
     def 印の位置(自身, x):
-        return x >= 自身.コード.番号幅 * 自身.コード.番号列数 + 16 and not 自身.コード.印を隠す
+        境界 = 自身.コード.番号幅 * 自身.コード.番号列数
+        印 = x < 自身.番号の左端() - 16 if 自身.コード.側 == "old" else x >= 境界 + 16
+        return 印 and not 自身.コード.印を隠す
 
     def mouseMoveEvent(自身, イベント):
         行 = 自身.位置(イベント)
@@ -121,7 +128,8 @@ class 行番号欄(QWidget):
                     抜粋 = " ".join(コメント.text.split())[:60]
                     メニュー.addAction(コメント印(), f"{位置.行表示()}  {抜粋}", lambda 位置=位置: 操作(位置))
                 メニュー.exec(画面位置)
-        elif コード.コメントを開く and 左クリック and x < コード.番号幅 * コード.番号列数:
+        elif (コード.コメントを開く and 左クリック
+              and 自身.番号の左端() <= x < 自身.番号の左端() + コード.番号幅 * コード.番号列数):
             _, 旧, 新, 本文 = コード.差分行[行]
             番号 = 旧 if コード.側 == "old" or コード.側 == "diff" and x < コード.番号幅 else 新
             if 番号:
@@ -186,9 +194,10 @@ class 差分コード(QPlainTextEdit):
     def 番号欄を配置(自身):
         自身.番号幅 = max(28, 自身.fontMetrics().horizontalAdvance("0" * 自身.桁数) + 10)
         幅 = 自身.番号幅 * 自身.番号列数 + (36 if 自身.コメントを開く else 20)
-        自身.setViewportMargins(幅, 0, 0, 0)
+        左側 = 自身.側 != "old"
+        自身.setViewportMargins(幅 if 左側 else 0, 0, 0 if 左側 else 幅, 0)
         枠 = 自身.viewport().geometry()
-        自身.番号欄.setGeometry(枠.x() - 幅, 枠.y(), 幅, 枠.height())
+        自身.番号欄.setGeometry(枠.x() - 幅 if 左側 else 枠.right() + 1, 枠.y(), 幅, 枠.height())
 
     def resizeEvent(自身, イベント):
         super().resizeEvent(イベント)
@@ -501,18 +510,21 @@ class 差分ビュー(QWidget):
         操作領域配置 = QVBoxLayout(自身.操作領域)
         操作領域配置.setContentsMargins(0, 0, 0, 0)
         操作 = QHBoxLayout()
-        操作.addWidget(ラベル("表示", "muted"))
-        自身.表示モード = QComboBox()
-        自身.表示モード.setAccessibleName("差分の表示モード")
-        自身.表示モード.addItems(("統合", "左右"))
-        操作.addWidget(自身.表示モード)
+        自身.表示モードボタン = 丸アイコンボタン(
+            "split-window", "左右表示に切り替える", 自身.表示を切り替える,
+            説明="変更前と変更後を並べて表示します。",
+        )
+        操作.addWidget(自身.表示モードボタン)
         操作.addStretch()
+        自身.巡回案内 = ラベル("差分は以上です", "muted")
+        自身.巡回案内.hide()
+        操作.addWidget(自身.巡回案内)
         自身.次ボタン = 丸アイコンボタン(
             "arrow-down", "次の差分へ", 自身.次の差分へ,
-            説明="次の変更ブロックに移動します。最後から先頭に戻ります。",
+            説明="次の変更ブロックに移動します。ファイル一覧を一周するとお知らせします。",
         )
         自身.別窓ボタン = 丸アイコンボタン(
-            "split-window", "別ウィンドウで表示", 自身.窓を切り替える,
+            "picture-in-picture", "別ウィンドウで表示", 自身.窓を切り替える,
             説明="コードとミニマップを別のウィンドウに移します。閉じると本体に戻ります。",
         )
         操作.addWidget(自身.次ボタン)
@@ -545,6 +557,8 @@ class 差分ビュー(QWidget):
                     元.コメント固定変更.connect(先.表示位置を更新)
         for コード, 見出し in zip(自身.左右コード, ("変更前", "変更後"), strict=True):
             コード.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+            if コード.側 == "old":
+                コード.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
             コード.ミニマップ.setFixedWidth(58)
             ペイン = QWidget()
             ペイン.setMinimumWidth(104)
@@ -558,12 +572,19 @@ class 差分ビュー(QWidget):
         左バー.valueChanged.connect(右バー.setValue)
         右バー.valueChanged.connect(左バー.setValue)
         自身.コード領域.addWidget(左右)
-        自身.表示モード.currentIndexChanged.connect(自身.表示を切り替える)
         自身.行対応 = ({}, {})
         自身.変更位置 = []
         自身.移動先 = -1
+        自身.読み込み中 = False
+        自身.巡回開始 = None
+        自身.巡回経由 = None
+        自身.巡回による選択 = False
+        自身.巡回対象 = lambda: None
+        自身.巡回選択 = lambda: False
+        自身.巡回タイマー = QTimer(自身, singleShot=True)
+        自身.巡回タイマー.timeout.connect(自身.巡回を続ける)
         自身.次ボタン.setEnabled(False)
-        自身.表示モード.setEnabled(False)
+        自身.表示モードボタン.setEnabled(False)
         自身.別窓ボタン.setEnabled(False)
 
     @staticmethod
@@ -572,11 +593,16 @@ class 差分ビュー(QWidget):
         行 = QHBoxLayout(本文)
         行.setContentsMargins(0, 0, 0, 0)
         行.setSpacing(4)
-        行.addWidget(コード, 1)
-        行.addWidget(コード.ミニマップ)
+        if コード.側 == "old":
+            行.addWidget(コード.ミニマップ)
+            行.addWidget(コード, 1)
+        else:
+            行.addWidget(コード, 1)
+            行.addWidget(コード.ミニマップ)
         return 本文
 
-    def 表示を切り替える(自身, 番号):
+    def 表示を切り替える(自身):
+        番号 = 1 - 自身.コード領域.currentIndex()
         元 = 自身.表示中のコード()[0]
         行 = 元.verticalScrollBar().value()
         if 自身.コード領域.currentIndex() == 1:
@@ -584,6 +610,11 @@ class 差分ビュー(QWidget):
                       for 対応 in (自身.左右コード[0].統合行, 自身.左右コード[1].統合行)
                       if 対応[番号] is not None), 0)
         自身.コード領域.setCurrentIndex(番号)
+        アイコン, 名前, 説明 = (
+            ("window", "統合表示に切り替える", "変更前と変更後を1つのコード欄に表示します。")
+            if 番号 == 1 else ("split-window", "左右表示に切り替える", "変更前と変更後を並べて表示します。")
+        )
+        自身.表示モードボタン.表示を設定(アイコン, 名前, 説明=説明)
         表示 = 自身.表示中のコード()[0]
         if 番号 == 1:
             行 = 自身.行対応[0].get(行, 自身.行対応[1].get(行, 0))
@@ -609,39 +640,104 @@ class 差分ビュー(QWidget):
         自身.別窓案内.hide()
         自身.別窓ボタン.setEnabled(bool(自身.コード.差分行))
         自身.別窓ボタン.表示を設定(
-            "split-window", "別ウィンドウで表示",
+            "picture-in-picture", "別ウィンドウで表示",
             説明="コードとミニマップを別のウィンドウに移します。閉じると本体に戻ります。",
         )
 
     def hideEvent(自身, イベント):
+        自身.巡回をリセット()
         自身.別窓.close()
         super().hideEvent(イベント)
 
-    def 次の差分へ(自身):
-        if not 自身.変更位置:
+    def 巡回を設定(自身, 現在, 次を選ぶ):
+        自身.巡回対象 = 現在
+        自身.巡回選択 = 次を選ぶ
+
+    def 巡回をリセット(自身):
+        if 自身.巡回による選択:
             return
-        先頭 = 自身.表示中のコード()[0].verticalScrollBar().value()
-        候補 = 自身.変更位置
-        if 自身.コード領域.currentIndex() == 1:
-            候補 = [自身.行対応[0].get(行, 自身.行対応[1].get(行)) for 行 in 候補]
-        手前 = 候補[自身.移動先] if 自身.移動先 >= 0 else 先頭 - 1
-        自身.移動先 = bisect_right(候補, max(手前, 先頭 - 1)) % len(候補)
-        自身.コード.強調行 = 自身.変更位置[自身.移動先]
+        自身.巡回タイマー.stop()
+        自身.巡回開始 = 自身.巡回経由 = None
+        自身.移動先 = -1
+        自身.巡回案内.hide()
+        自身.次ボタンを更新()
+
+    def 次ボタンを更新(自身):
+        自身.次ボタン.setEnabled(
+            自身.巡回経由 is None and not 自身.読み込み中 and 自身.巡回対象() is not None
+        )
+
+    def 次の差分へ(自身):
+        if not 自身.次ボタン.isEnabled():
+            return
+        自身.巡回案内.hide()
+        自身.巡回経由 = set()
+        自身.次ボタンを更新()
+        if 自身.移動先 >= 0:
+            次 = 自身.移動先 + 1
+        else:
+            先頭 = 自身.表示中のコード()[0].verticalScrollBar().value()
+            候補 = 自身.変更位置
+            if 自身.コード領域.currentIndex() == 1:
+                左, 右 = 自身.行対応
+                候補 = [左.get(行, 右.get(行)) for 行 in 候補]
+            次 = bisect_right(候補, 先頭 - 1)
+        自身.巡回を続ける(次)
+
+    def 巡回を続ける(自身, 番号=0):
+        if 自身.巡回経由 is None:
+            return
+        現在 = 自身.巡回対象()
+        if 現在 is not None:
+            if 番号 < len(自身.変更位置):
+                自身.巡回位置へ移動(現在, 番号)
+                return
+            if 現在 not in 自身.巡回経由:
+                # 変更行のないファイルは読み込み完了を待ってから次のファイルへ進む。
+                自身.巡回経由.add(現在)
+                自身.巡回による選択 = True
+                try:
+                    選択 = 自身.巡回選択()
+                finally:
+                    自身.巡回による選択 = False
+                if 選択:
+                    return
+                if 自身.変更位置:
+                    自身.巡回位置へ移動(現在, 0)
+                    return
+        自身.巡回を終える()
+
+    def 巡回を終える(自身):
+        自身.巡回をリセット()
+        自身.巡回案内.show()
+
+    def 巡回位置へ移動(自身, 現在, 番号):
+        行 = 自身.変更位置[番号]
+        位置 = 現在, 行
+        if 位置 == 自身.巡回開始:
+            自身.巡回を終える()
+            return
+        if 自身.巡回開始 is None:
+            自身.巡回開始 = 位置
+        自身.巡回経由 = None
+        自身.次ボタンを更新()
+        自身.移動先 = 番号
+        自身.コード.強調行 = 行
         自身.コード.番号欄.update()
         左, 右 = 自身.行対応
-        左右の行 = 左.get(自身.コード.強調行, 右.get(自身.コード.強調行))
+        左右の行 = 左.get(行, 右.get(行))
         for コード in 自身.左右コード:
             コード.強調行 = 左右の行
             コード.番号欄.update()
         for コード in 自身.表示中のコード():
-            コード.検索位置へ移動(候補[自身.移動先], 0)
+            コード.検索位置へ移動(行 if コード.側 == "diff" else 左右の行, 0)
 
-    def 案内を表示(自身, 案内):
+    def 案内を表示(自身, 案内, *, 読み込み中=False):
         自身.名前.setText("差分")
         自身.集計内容 = (案内, None, "")
         自身.集計注意 = ""
         自身.集計を描画()
-        自身.行を表示((), {})
+        自身.行を表示((), {}, 読み込み中=読み込み中)
 
     def 表示(自身, 項目, コメント):
         行一覧 = list(項目.行を列挙())
@@ -650,12 +746,13 @@ class 差分ビュー(QWidget):
         自身.集計を設定(項目, 行一覧, コメント)
         自身.行を表示(行一覧, コメント, 項目)
 
-    def 行を表示(自身, 行一覧, コメント, 項目=None):
+    def 行を表示(自身, 行一覧, コメント, 項目=None, *, 読み込み中=False):
         整列 = 差分を整列(行一覧, 項目)
         自身.変更位置 = 変更ブロック(行一覧)
         自身.移動先 = -1
-        自身.次ボタン.setEnabled(bool(自身.変更位置))
-        自身.表示モード.setEnabled(bool(行一覧))
+        自身.読み込み中 = 読み込み中
+        自身.次ボタンを更新()
+        自身.表示モードボタン.setEnabled(bool(行一覧))
         自身.別窓ボタン.setEnabled(bool(行一覧) or 自身.別窓.isVisible())
         自身.コード.内容を設定(行一覧, 整列.文字差分)
         対応 = []
@@ -666,6 +763,8 @@ class 差分ビュー(QWidget):
             コード.内容を設定(list(整列.側の行(列)), 文字差分, 統合行)
         自身.行対応 = tuple(対応)
         自身.コメントを表示(コメント)
+        if not 読み込み中 and 自身.巡回経由 is not None:
+            自身.巡回タイマー.start(0)
 
     def コメントを表示(自身, コメント):
         自身.コード.コメントを表示(コメント)
