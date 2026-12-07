@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..console import 表示値
+from .code_language import UTF16長, コードの言語
 from .code_navigation import コード先頭ボタン
 from .diagnostics import VBA取得状況を取得, 診断の詳細を取得
 from .minimap import ミニマップ
@@ -56,10 +57,6 @@ def ファイル本文を読む(結果, 相対パス):
     return 内容 if len(内容) <= 上限 else 内容[:上限] + "\n\n… 表示上限に達しました。"
 
 
-def UTF16長(文字列):
-    return len(文字列.encode("utf-16-le", errors="surrogatepass")) // 2
-
-
 class 抽出コード欄(QPlainTextEdit):
     """コードのスクロール位置と右側の概要を同期する。"""
 
@@ -71,6 +68,7 @@ class 抽出コード欄(QPlainTextEdit):
         自身.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         自身.検索範囲 = {}
         自身.強調表示範囲 = None
+        自身.表示本文 = ""
         自身.ミニマップ = ミニマップ(差分=False)
         自身.ミニマップ.hide()
         自身.ミニマップ.移動.connect(自身.移動)
@@ -78,10 +76,13 @@ class 抽出コード欄(QPlainTextEdit):
         自身.updateRequest.connect(自身.表示位置を更新)
 
     def マップを更新(自身):
-        自身.検索範囲 = {}
-        自身.強調表示範囲 = None
         # Qtが正規化した本文を使い、ミニマップの行とエディターの行を揃える。
         本文 = 自身.toPlainText()
+        if 本文 == 自身.表示本文:
+            return
+        自身.表示本文 = 本文
+        自身.検索範囲 = {}
+        自身.強調表示範囲 = None
         行一覧 = 本文.split("\n") if 本文 else ()
         自身.ミニマップ.行を設定(("同一", "", "", 行) for 行 in 行一覧)
         自身.ミニマップ.setVisible(bool(本文))
@@ -146,6 +147,7 @@ class 一覧画面(QWidget):
         自身.詳細見出し.setTextFormat(Qt.TextFormat.PlainText)
         自身.詳細見出し.setWordWrap(True)
         自身.詳細名 = 詳細名
+        自身.言語 = None
         枠.addWidget(自身.詳細見出し)
         if 設定 is None:
             自身.詳細 = 読み取り欄()
@@ -158,18 +160,25 @@ class 一覧画面(QWidget):
             コード行.addWidget(自身.詳細, 1)
             コード行.addWidget(自身.詳細.ミニマップ)
             枠.addLayout(コード行, 1)
+            自身.言語 = コードの言語(自身.詳細)
+            枠.addWidget(自身.言語, 0, Qt.AlignmentFlag.AlignRight)
         分割.addWidget(詳細)
         分割.setStretchFactor(1, 2)
         自身.一覧.currentCellChanged.connect(自身.選択を表示)
         自身.詳細を取得 = None
         自身.詳細待ち = False
 
-    def 行を設定(自身, 行, 状態, 詳細を取得):
+    def 行を設定(自身, 行, 状態, 詳細を取得, *, パス一覧=(), 識別子=None, 既定言語=None):
         自身.詳細を取得 = 詳細を取得
+        自身.パス一覧 = パス一覧
+        自身.言語識別子 = 識別子
+        自身.既定言語 = 既定言語
         自身.状態.setText(状態)
         with QSignalBlocker(自身.一覧):
             表を更新(自身.一覧, 行)
         自身.詳細.clear()
+        if 自身.言語:
+            自身.言語.対象を設定(None)
         自身.詳細見出し.setText(自身.詳細名)
         自身.詳細待ち = bool(自身.一覧.rowCount())
         if 自身.詳細待ち:
@@ -198,6 +207,11 @@ class 一覧画面(QWidget):
             内容 = 自身.詳細を取得(番号)
         except (OSError, ValueError, KeyError) as 例外:
             内容 = f"ファイルを表示できませんでした。{例外}"
+        if 自身.言語:
+            パス = 自身.パス一覧[番号] if 番号 < len(自身.パス一覧) else None
+            自身.言語.対象を設定(パス, 内容[:16384], 識別子=自身.言語識別子,
+                           既定=自身.既定言語 if パス else None)
+            自身.詳細.検索を表示({})
         自身.詳細を表示(内容)
 
 
@@ -240,7 +254,7 @@ class 結果ビュー(QWidget):
             ("参照設定", ("表示名", "保存パス"), "参照の詳細", None),
             ("条件付きコンパイル", ("定数名", "設定値"), "条件付きコンパイルの設定", None),
             ("名前定義", ("名前", "適用範囲", "シート", "参照範囲"), "名前定義の詳細", None),
-            ("フォーム", ("ユーザーフォーム名", "取得状態"), "フォームの詳細", None),
+            ("フォーム", ("ユーザーフォーム名", "取得状態"), "フォームの詳細", 設定),
             ("保存ファイル", ("相対パス",), "ファイルの内容", 設定),
         ]
         自身.画面一覧 = {}
@@ -290,6 +304,7 @@ class 結果ビュー(QWidget):
             [(パス.as_posix(),) for パス in 結果.保存ファイル],
             "閲覧のみ" if 閲覧 else "結果フォルダ内の出力",
             lambda 番号: 自身.ファイルを読む(結果.保存ファイル[番号]),
+            パス一覧=結果.保存ファイル, 識別子=結果.フォルダ or 結果.入力.get("元ファイル名"),
         )
         自身.プロジェクトを表示(0)
         自身.ナビ.setCurrentRow(0)
@@ -399,6 +414,7 @@ class 結果ビュー(QWidget):
             [(行.get("名前"), 行.get("種類"), 行.get("ソース取得状態")) for 行 in モジュール],
             情報.get("モジュール取得状態", "情報なし"),
             lambda 番号: 自身.ファイルを読む(モジュール[番号].get("保存ファイル")),
+            パス一覧=自身.モジュールパス, 識別子=結果.フォルダ or 結果.入力.get("元ファイル名"), 既定言語="VBA",
         )
         自身.画面一覧["参照設定"].行を設定(
             [(行.get("表示名") or 行.get("名前"), 行.get("保存パス") or 行.get("外部プロジェクト相対パス"))
@@ -420,6 +436,8 @@ class 結果ビュー(QWidget):
             [(行.get("名前"), 行.get("取得状態")) for 行 in フォーム],
             "取得済みフォーム",
             lambda 番号: 自身.ファイルを読む(フォーム[番号].get("保存ファイル")),
+            パス一覧=[行.get("保存ファイル") for 行 in フォーム],
+            識別子=結果.フォルダ or 結果.入力.get("元ファイル名"),
         )
         自身.概要を表示(結果, プロジェクト, 情報, 保護, モジュール)
 

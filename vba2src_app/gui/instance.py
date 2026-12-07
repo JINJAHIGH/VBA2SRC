@@ -3,6 +3,7 @@
 import ctypes
 import json
 import os
+from ctypes import wintypes
 from dataclasses import asdict, dataclass
 from hashlib import sha256
 from pathlib import Path
@@ -12,6 +13,8 @@ from PySide6.QtCore import QLockFile, QObject, QTimer, Signal
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
 最大要求サイズ = 1024 * 1024
+FILE_ATTRIBUTE_DIRECTORY = 0x10
+INVALID_FILE_ATTRIBUTES = 0xFFFFFFFF
 
 
 @dataclass(frozen=True)
@@ -48,13 +51,39 @@ def ログオンセッション():
     return os.environ.get("XDG_SESSION_ID", "")
 
 
+def Windowsでフォルダを確認(パス):
+    属性を取得 = ctypes.WinDLL("kernel32", use_last_error=True).GetFileAttributesW
+    属性を取得.argtypes = [wintypes.LPCWSTR]
+    属性を取得.restype = wintypes.DWORD
+    属性 = 属性を取得(str(パス))
+    if 属性 != INVALID_FILE_ATTRIBUTES:
+        return bool(属性 & FILE_ATTRIBUTE_DIRECTORY)
+    # 一部のプロファイル環境では個別の属性取得に失敗しても親の列挙結果を取得できる。
+    try:
+        with os.scandir(パス.parent) as 項目一覧:
+            名前 = os.path.normcase(パス.name)
+            return any(項目.is_dir(follow_symlinks=False) for 項目 in 項目一覧
+                       if os.path.normcase(項目.name) == 名前)
+    except OSError:
+        return False
+
+
+def 起動フォルダを準備(パス):
+    try:
+        パス.mkdir(parents=True, exist_ok=True)
+    except FileExistsError:
+        # 既存フォルダの判定だけが失敗した場合は、Windowsの別の経路で確認する。
+        if os.name != "nt" or not Windowsでフォルダを確認(パス):
+            raise
+
+
 class 起動受付(QObject):
     要求受信 = Signal(object)
 
     def __init__(自身, 保存先, 親=None):
         super().__init__(親)
         保存先 = Path(保存先).resolve()
-        保存先.mkdir(parents=True, exist_ok=True)
+        起動フォルダを準備(保存先)
         セッション = ログオンセッション()
         キー = sha256(f"{os.path.normcase(保存先)}\n{セッション}".encode("utf-8")).hexdigest()[:24]
         自身.名前 = f"VBA2SRC-{キー}"

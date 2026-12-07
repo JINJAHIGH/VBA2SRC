@@ -105,6 +105,10 @@ def 外観を適用(設定):
         QToolButton#gitMenuButton:hover {{ background: {選択}; }}
         QToolButton#gitMenuButton:focus {{ border-color: {強調}; }}
         QToolButton#gitMenuButton:disabled {{ background: {背景}; color: {補助}; }}
+        QToolButton#codeLanguage {{ color: {補助}; background: transparent; border: 1px solid transparent;
+                                   border-radius: 4px; padding: 2px 8px; }}
+        QToolButton#codeLanguage:hover {{ color: {文字}; background: {選択}; }}
+        QToolButton#codeLanguage:focus {{ border-color: {強調}; }}
         QFrame#drop {{ background: {選択}; border: 1px dashed {強調}; }}
         QPushButton {{ background: {面}; border: 1px solid {枠}; border-radius: 8px;
                        padding: 6px 12px; min-height: 16px; }}
@@ -168,3 +172,5 @@ def 外観を適用(設定):
     for 部品 in アプリ.allWidgets():
         if isinstance(部品, QPlainTextEdit) and 部品.property("code"):
             部品.setFont(コード書体(設定))
+            if 強調 := getattr(部品, "構文強調", None):
+                強調.配色を反映(ダーク)

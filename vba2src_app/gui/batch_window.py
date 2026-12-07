@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 from ..console import 表示値
 from ..formats import 対応拡張子, 比較モード一覧
 from ..paths import 日本時間
+from .code_language import コードの言語
 from .comparison_list import 差分状態役割, 比較パスの描画
 from .icon_button import アイコンのヒント, 丸アイコンボタン
 from .widgets import (
@@ -267,11 +268,20 @@ class 一括画面(QWidget):
         if 自身.検索:
             自身.一致表 = 表(("ファイル", "種類", "場所", "抜粋"))
             自身.一致表.currentCellChanged.connect(自身.一致詳細を表示)
-            自身.詳細 = 読み取り欄()
+            自身.詳細 = 読み取り欄(自身.アプリ.設定)
+            自身.詳細言語 = コードの言語(自身.詳細)
+            自身.詳細見出し = ラベル("", "muted")
+            自身.詳細見出し.setTextFormat(Qt.TextFormat.PlainText)
+            自身.詳細見出し.setWordWrap(True)
+            自身.詳細見出し.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            詳細, 詳細配置 = パネル(余白=0)
+            詳細配置.addWidget(自身.詳細見出し)
+            詳細配置.addWidget(自身.詳細, 1)
+            詳細配置.addWidget(自身.詳細言語, 0, Qt.AlignmentFlag.AlignRight)
             分割 = QSplitter()
             分割.setOrientation(Qt.Orientation.Vertical)
             分割.addWidget(自身.一致表)
-            分割.addWidget(自身.詳細)
+            分割.addWidget(詳細)
             分割.setStretchFactor(0, 2)
             欄.addWidget(分割)
         else:
@@ -412,7 +422,16 @@ class 一括画面(QWidget):
         自身.アプリ.状態を表示(f"処理完了  {len(自身.結果)} 件  ・  確認が必要な対象 {失敗} 件")
 
     def 一致詳細を表示(自身, 行, *_):
-        自身.詳細.setPlainText("\n".join(map(str, 自身.一致[行])) if 行 >= 0 else "")
+        if 行 < 0:
+            自身.詳細見出し.clear()
+            自身.詳細言語.対象を設定(None)
+            自身.詳細.clear()
+            return
+        ファイル, 種類, 場所, 抜粋 = 自身.一致[行]
+        パス = 場所.partition(" / ")[0]
+        自身.詳細見出し.setText(f"{ファイル}\n{種類}  ·  {場所}")
+        自身.詳細言語.対象を設定(パス, 抜粋, 識別子=ファイル, 既定="VBA" if 種類 == "VBAコード" else None)
+        自身.詳細.setPlainText(抜粋)
 
     def 比較対象を入れ替える(自身):
         if not 自身.入替ボタン.isEnabled():
@@ -491,12 +510,20 @@ class 一括画面(QWidget):
         return 自身.記録.ファイルのコメント(*自身.比較組, パス)
 
     def 差分を表示(自身, 行, *_):
+        from ..file_compare import ファイル内容
+
         if 行 >= 0:
             パス = 自身.表示ファイル[行]
             if パス != 自身.表示パス:
                 自身.差分.巡回をリセット()
                 自身.表示パス = パス
-                自身.差分.表示(自身.比較ファイル[パス], 自身.ファイルのコメント(パス))
+                項目 = 自身.比較ファイル[パス]
+                言語パス = パス
+                if パス == ファイル内容:
+                    版 = 自身.比較組[1 if 項目.右 is not None else 0]
+                    言語パス = 自身.記録.結果[版].パス
+                自身.差分.表示(項目, 自身.ファイルのコメント(パス),
+                           識別子=(自身.記録.識別子, 自身.比較組), 言語パス=言語パス)
                 自身.差分.検索結果を表示(自身.検索強調.get(パス, {}))
 
     def 次のファイルを選ぶ(自身):

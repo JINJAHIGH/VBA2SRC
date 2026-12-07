@@ -32,17 +32,14 @@ from PySide6.QtWidgets import (
 
 from ..comparison_store import コメント範囲を割り当て
 from ..diff_rows import タブ桁数, 変更ブロック, 差分を整列
+from .code_language import UTF16長, コードの言語
 from .code_navigation import コード先頭ボタン
 from .icon_button import 丸アイコンボタン
 from .line_comment import コメントプレビュー
 from .minimap import ミニマップ
 from .style import コード書体, 差分数を着色
+from .syntax import プレーン
 from .widgets import コメント印, ラベル
-
-
-def UTF16長(文字列):
-    # QtのカーソルはUTF-16単位。保存済みのコメント列はPythonの文字数で管理する。
-    return len(文字列.encode("utf-16-le", errors="surrogatepass")) // 2
 
 
 class 行番号欄(QWidget):
@@ -572,6 +569,8 @@ class 差分ビュー(QWidget):
         左バー.valueChanged.connect(右バー.setValue)
         右バー.valueChanged.connect(左バー.setValue)
         自身.コード領域.addWidget(左右)
+        自身.言語 = コードの言語(自身.コード, *自身.左右コード)
+        操作領域配置.addWidget(自身.言語, 0, Qt.AlignmentFlag.AlignRight)
         自身.行対応 = ({}, {})
         自身.変更位置 = []
         自身.移動先 = -1
@@ -737,13 +736,17 @@ class 差分ビュー(QWidget):
         自身.集計内容 = (案内, None, "")
         自身.集計注意 = ""
         自身.集計を描画()
+        自身.言語.対象を設定(None)
         自身.行を表示((), {}, 読み込み中=読み込み中)
 
-    def 表示(自身, 項目, コメント):
+    def 表示(自身, 項目, コメント, *, 識別子=None, 言語パス=None):
         行一覧 = list(項目.行を列挙())
         自身.名前.setText(項目.パス.as_posix())
         自身.別窓.setWindowTitle(f"{自身.名前.text()} — VBA2SRC 差分")
         自身.集計を設定(項目, 行一覧, コメント)
+        本文 = "\n".join(行[3][:512] for 行 in 行一覧[:100])
+        自身.言語.対象を設定(言語パス or 項目.パス, 本文, 識別子=識別子,
+                       既定=プレーン if 項目.種類 == "バイナリファイル" else None)
         自身.行を表示(行一覧, コメント, 項目)
 
     def 行を表示(自身, 行一覧, コメント, 項目=None, *, 読み込み中=False):
