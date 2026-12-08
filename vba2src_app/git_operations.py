@@ -230,14 +230,14 @@ def リモートブランチを削除(リポジトリ, 表示状態, ブラン�
     リモート, 参照 = 削除先.リモート, 削除先.参照
     # 最後のFetch以降に共同作業者が更新したブランチは削除しない。
     try:
-        リポジトリ.実行("push", "--no-follow-tags", f"--force-with-lease={参照}:{ブランチ.ID}", "--", リモート,
-                     f":{参照}", ネットワーク=True, 英語診断=True)
+        リポジトリ.通信する("push", "--no-follow-tags", f"--force-with-lease={参照}:{ブランチ.ID}", "--", リモート,
+                     f":{参照}", リモート=リモート)
     except Gitエラー as 例外:
         if "(stale info)" not in str(例外):
             raise
         for URL in dict.fromkeys((削除先.取得URL, *削除先.送信URL)):
-            if リポジトリ.実行("ls-remote", "--exit-code", "--heads", "--", URL, 参照,
-                            ネットワーク=True, 許容=(0, 2)):
+            if リポジトリ.通信する("ls-remote", "--exit-code", "--heads", "--", URL, 参照,
+                            URL=URL, 許容=(0, 2)):
                 raise Gitエラー("共有側でブランチが更新されました。Fetchしてから選択し直してください。") from 例外
         リポジトリ.実行("update-ref", "--no-deref", "-d", ブランチ.参照, ブランチ.ID)
         return "共有側ですでに削除されていたため、追跡表示を更新しました。"
@@ -270,7 +270,7 @@ def タグを作成(リポジトリ, 名前, 指定, 注釈):
 def タグを送信(リポジトリ, タグ, リモート):
     if タグ not in タグ一覧(リポジトリ) or リモート not in リポジトリ.状態().リモート一覧:
         raise Gitエラー("対象のタグまたはリモートが変わりました。選択し直してください。")
-    リポジトリ.実行("push", "--no-follow-tags", "--", リモート, f"{タグ.ID}:refs/tags/{タグ.名前}", ネットワーク=True)
+    リポジトリ.通信する("push", "--no-follow-tags", "--", リモート, f"{タグ.ID}:refs/tags/{タグ.名前}", リモート=リモート)
 
 
 def 変更を破棄(リポジトリ, 表示状態, 選択, ステージも):

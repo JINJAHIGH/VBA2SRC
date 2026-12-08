@@ -50,7 +50,7 @@ from .. import git_upload
 from ..formats import 対応拡張子
 from ..git_preview import Git差分表示, Office変更か, 変更の差分, 変更の表示名, 状態名, 表示用の行
 from ..git_report import Git比較をHTML保存, Git比較範囲
-from ..git_repository import Gitエラー, Gitリポジトリ, Git共有先所有者エラー, Git変更, 競合情報
+from ..git_repository import Gitエラー, Gitリポジトリ, Git変更, 競合情報
 from ..paths import 日本時間
 from .diff_view import 差分ビュー
 from .git_actions import Git追加操作
@@ -596,7 +596,7 @@ class Git画面:
             自身.同期を描画()
 
     def リポジトリを操作(自身, メッセージ, 操作=None, 成功時=None, *, 変更タブへ=False, 成功案内="", 失敗案内="",
-                   取得する=False, 同期見出し="リポジトリを更新中…", 失敗時=None):
+                   取得する=False, 同期見出し="リポジトリを更新中…"):
         if not 自身.リポジトリの場所が有効():
             return
         リポジトリ = 自身.リポジトリ
@@ -625,8 +625,6 @@ class Git画面:
             if エラー and 失敗案内:
                 エラー = f"{失敗案内}\n{エラー}"
             自身.通知する(エラー or 取得エラー or 成功案内 or 結果案内 or "リポジトリの状態を更新しました。")
-            if 例外 is not None and 失敗時:
-                失敗時(例外)
 
         自身.処理する(メッセージ, 処理, 完了, 同期見出し=同期見出し, 失敗案内=失敗案内)
 
@@ -957,20 +955,8 @@ class Git画面:
         elif 名前 == "Fetch":
             自身.リポジトリを操作("Fetchしています…", 取得する=True, 同期見出し=f"Fetch {リモート}…")
         else:
-            自身.ブランチを送信(状態, リモート, 表示)
-
-    def ブランチを送信(自身, 状態, リモート, 表示, *, 確認済み=None):
-        def 共有先を確認(例外):
-            if isinstance(例外, Git共有先所有者エラー) and 自身.確認する(
-                "共有リポジトリへのPush",
-                f"Push先の所有者が現在のユーザーと異なります。\n{例外.リポジトリ}\n\n"
-                "信頼できる共有先であれば、この作業コピーを開いている間、共有先へのPushを許可しますか？",
-            ):
-                自身.ブランチを送信(状態, リモート, 表示, 確認済み=例外.リポジトリ)
-
-        自身.リポジトリを操作("Pushしています…", lambda r: r.Push(状態, リモート, 確認済み=確認済み),
-                       同期見出し=表示 + "…", 成功案内="Pushが完了しました。", 失敗案内="Pushに失敗しました。",
-                       失敗時=共有先を確認 if 確認済み is None else None)
+            自身.リポジトリを操作("Pushしています…", lambda r: r.Push(状態, リモート), 同期見出し=表示 + "…",
+                           成功案内="Pushが完了しました。", 失敗案内="Pushに失敗しました。")
 
     def 外部で開く(自身, コード):
         if not 自身.リポジトリの場所が有効():

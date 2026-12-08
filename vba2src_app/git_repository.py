@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 from dataclasses import dataclass, replace
+from functools import partial
 from itertools import batched
 from pathlib import Path
 from tempfile import TemporaryDirectory, gettempdir
@@ -25,10 +26,6 @@ class Git所有者エラー(Gitエラー):
     def __init__(自身, 診断, リポジトリ):
         super().__init__(診断)
         自身.リポジトリ = Path(リポジトリ)
-
-
-class Git共有先所有者エラー(Git所有者エラー):
-    pass
 
 
 所有者設定のロック = Lock()
@@ -82,7 +79,7 @@ def Gitを実行(実行ファイル, フォルダ, *引数, 入力=None, ネッ�
         診断 = (結果.stderr or 結果.stdout).decode("utf-8", errors="replace").strip()
         # 認証情報を含むURLをGitのエラーから画面に出さない。
         診断 = re.sub(r"(?i)([a-z][a-z0-9+.-]*://)[^/\s]+@", r"\1", 診断)
-        if 一致 := re.fullmatch(r"fatal: detected dubious ownership in repository at '(.*)'", 診断.partition("\n")[0].rstrip()):
+        if 一致 := re.search(r"^fatal: detected dubious ownership in repository at '([^\r\n]+)'\r?$", 診断, re.MULTILINE):
             raise Git所有者エラー(診断, 一致[1])
         raise Gitエラー(診断 or f"Gitが終了コード {結果.returncode} を返しました。")
     return 結果.stdout
@@ -260,10 +257,61 @@ def 作業状態を読む(データ):
     )
 
 
+def 共有パスを読む(フォルダ, URL):
+    if URL.lower().startswith("file://"):
+        構成 = urlsplit(URL)
+        if 構成.netloc not in ("", "localhost"):
+            URL = url2pathname(f"//{構成.netloc}{構成.path}")
+        else:
+            URL = url2pathname(構成.path)
+    パス = Path(URL)
+    if not パス.is_absolute() and ":" in URL:
+        return None
+    try:
+        実体 = (フォルダ / パス).resolve(strict=True)
+    except OSError:
+        return None
+    # safe.directory では末尾の /* が配下全体を信頼する指定になる。
+    return 実体 if 実体.is_dir() and 実体.name != "*" else None
+
+
+def 共有先と通信(実行, フォルダ, 引数, URLを読む, 信頼する共有先, **設定):
+    def 通信():
+        if not 信頼する共有先:
+            return 実行(*引数, ネットワーク=True, 英語診断=True, **設定)
+        # ローカルの通信相手は -c を引き継がない。ユーザー設定を含む一時ファイルを渡す。
+        ユーザー設定 = 実行("var", "GIT_CONFIG_GLOBAL").decode().splitlines()
+        設定行 = ["[include]"]
+        設定行.extend(f"\tpath = {json.dumps((フォルダ / パス).as_posix(), ensure_ascii=False)}"
+                   for パス in map(Path, ユーザー設定))
+        設定行.append("[safe]")
+        設定行.extend(f"\tdirectory = {json.dumps(パス.as_posix(), ensure_ascii=False)}" for パス in sorted(信頼する共有先))
+        with TemporaryDirectory(prefix="vba2src-git-") as 一時:
+            パス = Path(一時, "gitconfig")
+            パス.write_text("\n".join(設定行) + "\n", encoding="utf-8")
+            return 実行(*引数, ネットワーク=True, 英語診断=True, グローバル設定=パス, **設定)
+
+    try:
+        return 通信()
+    except Git所有者エラー as エラー:
+        try:
+            URL一覧 = URLを読む()
+            共有先 = 共有パスを読む(フォルダ, URL一覧[0]) if len(URL一覧) == 1 else None
+            報告パス = エラー.リポジトリ
+            if 共有先 is None or not 報告パス.is_absolute() or 報告パス.resolve(strict=True) != 共有先:
+                raise エラー
+        except (Gitエラー, OSError, ValueError):
+            raise エラー from None
+        if 共有先 in 信頼する共有先:
+            raise
+        信頼する共有先.add(共有先)
+        return 通信()
+
+
 class Gitリポジトリ:
     def __init__(自身, フォルダ):
         自身.実行ファイル = Gitの場所()
-        自身.確認済みの共有先 = None
+        自身.信頼する共有先 = set()
         フォルダ = Path(フォルダ)
         try:
             自身.パス = 作業場所を読む(自身.実行ファイル, フォルダ)
@@ -272,8 +320,16 @@ class Gitリポジトリ:
 
     @classmethod
     def クローン(cls, 接続先, 保存先):
-        Gitを実行(Gitの場所(), 保存先.parent, "clone", "--", 接続先, str(保存先), ネットワーク=True)
-        return cls(保存先)
+        実行 = partial(Gitを実行, Gitの場所(), 保存先.parent)
+
+        def URLを読む():
+            return 実行("ls-remote", "--get-url", "--", 接続先).decode().splitlines()
+
+        信頼する共有先 = set()
+        共有先と通信(実行, 保存先.parent, ("clone", "--", 接続先, str(保存先)), URLを読む, 信頼する共有先)
+        リポジトリ = cls(保存先)
+        リポジトリ.信頼する共有先 = 信頼する共有先
+        return リポジトリ
 
     def 実行(自身, *引数, **設定):
         try:
@@ -558,13 +614,13 @@ class Gitリポジトリ:
         自身.実行("switch", "-c", ブランチ)
 
     def Fetch(自身, リモート):
-        自身.実行("fetch", "--", リモート, ネットワーク=True)
+        自身.通信する("fetch", "--", リモート, リモート=リモート)
 
     def Pull(自身, 表示状態):
         自身.同期先を確認(表示状態)
-        自身.実行("pull", "--ff-only", "--no-rebase", "--no-autostash", ネットワーク=True)
+        自身.通信する("pull", "--ff-only", "--no-rebase", "--no-autostash", リモート=表示状態.追跡リモート)
 
-    def Push(自身, 表示状態, リモート, *, 確認済み=None):
+    def Push(自身, 表示状態, リモート):
         自身.同期先を確認(表示状態)
         ブランチ = 表示状態.ブランチ
         送信先, 参照 = リモート, f"refs/heads/{ブランチ}"
@@ -575,52 +631,16 @@ class Gitリポジトリ:
         if not 送信先 or not 参照.startswith("refs/heads/"):
             raise Gitエラー("Push先のリモートブランチを確認できません。")
         引数 = ("push", "--set-upstream", "--no-follow-tags", "--", 送信先, f"refs/heads/{ブランチ}:{参照}")
-        許可先 = 確認済み or 自身.確認済みの共有先
-        if 許可先 is not None and 許可先 == 自身.共有の送信先を読む(送信先):
-            自身.共有先に送信(引数, 許可先)
-            自身.確認済みの共有先 = 許可先
-            return
-        if 確認済み is not None:
-            raise Gitエラー("確認後にPush先が変わりました。同期先を確認してください。")
-        try:
-            自身.実行(*引数, ネットワーク=True, 英語診断=True)
-        except Git所有者エラー as 例外:
-            共有先 = 自身.共有の送信先を読む(送信先)
-            if 共有先 is not None and 例外.リポジトリ.is_absolute() and 例外.リポジトリ.resolve() == 共有先:
-                raise Git共有先所有者エラー(str(例外), 共有先) from 例外
-            raise
+        自身.通信する(*引数, リモート=送信先)
 
-    def 共有の送信先を読む(自身, リモート):
-        URL一覧 = 自身.実行("remote", "get-url", "--push", "--all", "--", リモート).decode().splitlines()
-        if len(URL一覧) != 1:
-            return None
-        URL = URL一覧[0]
-        if URL.lower().startswith("file://"):
-            構成 = urlsplit(URL)
-            if 構成.netloc not in ("", "localhost"):
-                URL = url2pathname(f"//{構成.netloc}{構成.path}")
-            else:
-                URL = url2pathname(構成.path)
-        パス = Path(URL)
-        if not パス.is_absolute() and ":" in URL:
-            return None
-        try:
-            実体 = (自身.パス / パス).resolve(strict=True)
-        except OSError:
-            return None
-        # safe.directory では末尾の /* が配下全体を信頼する指定になる。
-        return 実体 if 実体.is_dir() and 実体.name != "*" else None
+    def 通信する(自身, *引数, リモート=None, URL=None, **設定):
+        def URLを読む():
+            if URL is not None:
+                return 自身.実行("ls-remote", "--get-url", "--", URL).decode().splitlines()
+            オプション = ("--push",) if 引数[0] == "push" else ()
+            return 自身.実行("remote", "get-url", *オプション, "--all", "--", リモート).decode().splitlines()
 
-    def 共有先に送信(自身, 引数, 送信先):
-        # ローカルの受信側プロセスは -c を引き継がないため、Push の間だけグローバル設定を補う。
-        ユーザー設定 = 自身.実行("var", "GIT_CONFIG_GLOBAL").decode().splitlines()
-        設定 = ["[include]"]
-        設定.extend(f"\tpath = {json.dumps((自身.パス / パス).as_posix(), ensure_ascii=False)}" for パス in map(Path, ユーザー設定))
-        設定.extend(("[safe]", f"\tdirectory = {json.dumps(送信先.as_posix(), ensure_ascii=False)}"))
-        with TemporaryDirectory(prefix="vba2src-push-") as 一時:
-            パス = Path(一時, "gitconfig")
-            パス.write_text("\n".join(設定) + "\n", encoding="utf-8")
-            自身.実行(*引数, ネットワーク=True, グローバル設定=パス)
+        return 共有先と通信(自身.実行, 自身.パス, 引数, URLを読む, 自身.信頼する共有先, **設定)
 
     def 同期先を確認(自身, 表示状態):
         現在 = 自身.変更状態(同期=True)
