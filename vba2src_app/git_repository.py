@@ -39,12 +39,6 @@ def Gitを実行(実行ファイル, フォルダ, *引数, 入力=None, ネッ�
                "GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS",
                "GIT_CONFIG"):
         環境.pop(名前, None)
-    設定先 = Git設定フォルダ() / "gitconfig"
-    try:
-        設定先.parent.mkdir(parents=True, exist_ok=True)
-    except OSError as 例外:
-        raise Gitエラー(f"VBA2SRCのGit設定フォルダを準備できませんでした。\n{設定先.parent}\n{例外}") from 例外
-    環境["GIT_CONFIG_GLOBAL"] = str(設定先)
     if not 親探索:
         環境["GIT_CEILING_DIRECTORIES"] = str(フォルダ.parent)
     if 一時インデックス is not None:
@@ -60,9 +54,11 @@ def Gitを実行(実行ファイル, フォルダ, *引数, 入力=None, ネッ�
         except (OSError, ValueError) as 例外:
             raise Gitエラー(str(例外)) from 例外
         引数 = ("-c", "i18n.commitEncoding=UTF-8", *引数)
-    # stashは内部でパス指定 :/ を使う。ファイル名を渡す操作にだけリテラル指定を使う。
-    コマンド = [実行ファイル, "--no-pager", "-C", str(フォルダ)]
+    # ユーザーのGit設定を読み込み、アプリのsafe.directory登録を保護された設定として追加する。
+    登録先 = Git設定フォルダ() / "gitconfig"
+    コマンド = [実行ファイル, "--no-pager", "-C", str(フォルダ), "-c", f"include.path={登録先.as_posix()}"]
     if リテラルパス:
+        # stashは内部でパス指定 :/ を使う。ファイル名を渡す操作にだけリテラル指定を使う。
         コマンド.append("--literal-pathspecs")
     try:
         結果 = subprocess.run(
@@ -121,9 +117,12 @@ def 所有者エラーを解消(実行ファイル, 選択先, *, 親探索=True
             作業ツリー = next((候補 for 候補 in 対象候補 if (候補 / ".git").exists()), None)
             if ルート != 作業ツリー or ルート.name == "*":
                 raise
+            登録先 = Git設定フォルダ() / "gitconfig"
             try:
-                Gitを実行(実行ファイル, ルート, "config", "--global", "--add", "safe.directory", ルート.as_posix())
-            except Gitエラー as 登録エラー:
+                登録先.parent.mkdir(parents=True, exist_ok=True)
+                Gitを実行(実行ファイル, ルート, "config", "--file", str(登録先),
+                       "--add", "safe.directory", ルート.as_posix())
+            except (OSError, Gitエラー) as 登録エラー:
                 raise Gitエラー(f"safe.directory に作業場所を登録できませんでした。\n{登録エラー}") from 登録エラー
         return 作業場所を読む(実行ファイル, 選択先, 親探索=親探索), True
 
