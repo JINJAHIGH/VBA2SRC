@@ -5,6 +5,8 @@ from ..console import 表示値
 事象説明 = {
     "DEFINED_NAMES_INCOMPLETE": "Excelの名前定義の一部を完全に取得できませんでした。",
     "DEFINED_NAMES_READ_FAILED": "Excelの名前定義を読み取れませんでした。",
+    "WORKSHEET_CONTENT_INCOMPLETE": "Excelシートの一部を読み取れませんでした。",
+    "WORKSHEET_CONTENT_READ_FAILED": "Excelシートの内容を読み取れませんでした。",
     "DEFINED_NAMES_MULTIPLE_COLLECTIONS": "ブック内に名前定義の一覧が複数あります。",
     "DEFINED_NAMES_UNEXPECTED_ELEMENT": "名前定義の一覧に想定外の項目があります。",
     "DEFINED_NAME_CHILD_ELEMENT": "名前定義の書式が想定と異なり、参照式を完全には確認できませんでした。",

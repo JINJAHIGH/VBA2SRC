@@ -1,5 +1,6 @@
 """抽出画面とナビゲーションを作り、処理結果をGUIスレッドに戻す。"""
 
+import os
 from dataclasses import replace
 from pathlib import Path
 from queue import SimpleQueue
@@ -160,6 +161,8 @@ class メイン画面(QMainWindow):
         オプション, 設定配置 = パネル(余白=18, 種類="card")
         自身.ファイル出力 = QCheckBox("ファイル出力")
         設定配置.addWidget(自身.ファイル出力)
+        自身.シート設定表示 = ラベル("Excelシートの抽出  " + ("オン" if 自身.設定.シートを含む else "オフ"), "hint")
+        設定配置.addWidget(自身.シート設定表示)
         保存欄, 保存配置 = パネル(余白=0)
         自身.保存先 = パス欄(保存配置, "出力先フォルダ", 自身.設定.保存先)
         自身.保存先.setPlaceholderText("空欄の場合は対象ファイルと同じフォルダ")
@@ -240,6 +243,7 @@ class メイン画面(QMainWindow):
         保存 = 自身.ファイル出力.isChecked()
         保存先 = パス入力値(自身.保存先) or None
         ログ, まとめ = 自身.ログ.isChecked(), 自身.まとめ.isChecked()
+        シートを含む = 自身.設定.シートを含む
         出力名 = 自身.出力フォルダ名.text().strip() or 既定の結果フォルダ名
         if 保存:
             try:
@@ -259,7 +263,10 @@ class メイン画面(QMainWindow):
             from ..run import 抽出を実行
             from .results import 結果を読む, 閲覧結果を作成
 
-            実行 = 抽出を実行(対象, 保存先, 詳細ログ=ログ, 種類別出力=まとめ, 保存=保存, 出力名=出力名)
+            実行 = 抽出を実行(
+                対象, 保存先, 詳細ログ=ログ, 種類別出力=まとめ, 保存=保存,
+                出力名=出力名, シートを含む=シートを含む,
+            )
             結果 = None
             if 実行.フォルダ and (実行.フォルダ / "入力情報.json").is_file():
                 結果 = 結果を読む(実行.フォルダ)
@@ -395,12 +402,23 @@ class メイン画面(QMainWindow):
         自身.トレイ.setToolTip("VBA2SRC")
         メニュー = QMenu(自身)
         メニュー.addAction("VBA2SRCを表示", 自身.ウィンドウを表示)
+        if os.name == "nt":
+            メニュー.addAction("通知領域の表示設定", 自身.通知領域の設定を開く)
         メニュー.addSeparator()
         メニュー.addAction("終了", 自身.終了する)
         自身.トレイ.setContextMenu(メニュー)
         自身.トレイ.activated.connect(自身.トレイを押す)
         自身.トレイ.show()
         QApplication.instance().setQuitOnLastWindowClosed(False)
+
+    def 通知領域の設定を開く(自身):
+        from .taskbar import 通知領域設定を開く
+
+        try:
+            通知領域設定を開く()
+        except OSError:
+            自身.ウィンドウを表示()
+            自身.状態を表示("Windowsのタスクバー設定を開けませんでした。")
 
     def トレイを押す(自身, 種類):
         if 種類 in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick):
@@ -480,7 +498,10 @@ class メイン画面(QMainWindow):
         if 自身.出力フォルダ名.text() == 自身.設定.出力フォルダ名:
             自身.出力フォルダ名.setText(設定.出力フォルダ名)
         自身.設定 = 設定
+        自身.シート設定表示.setText("Excelシートの抽出  " + ("オン" if 設定.シートを含む else "オフ"))
         外観を適用(設定)
+        if 自身.一括[0] is not None:
+            自身.一括[0].シート設定を表示()
         if 自身.一括[0] is not None and 自身.一括[0].差分 is not None:
             自身.一括[0].差分.配色を反映(設定.外観 == "dark")
         if 自身.Git is not None:

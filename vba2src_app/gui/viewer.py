@@ -27,6 +27,7 @@ from .minimap import ミニマップ
 from .results import 保存パスを取得
 from .style import コード書体
 from .widgets import パネル, ラベル, 横並び, 表, 表を更新, 読み取り欄
+from .worksheet_view import シートと名前定義
 
 
 def 明細文字列(データ):
@@ -265,8 +266,13 @@ class 結果ビュー(QWidget):
                 見出し = 画面.一覧.horizontalHeader()
                 見出し.setResizeContentsPrecision(-1)
                 見出し.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-            自身.ページ.addWidget(画面)
-            自身.ナビ.addItem("抽出内容" if 名前 == "保存ファイル" else 名前)
+            if 名前 == "名前定義":
+                自身.Excelシート = シートと名前定義(画面)
+                自身.ページ.addWidget(自身.Excelシート)
+                自身.ナビ.addItem("Excelシート")
+            else:
+                自身.ページ.addWidget(画面)
+                自身.ナビ.addItem("抽出内容" if 名前 == "保存ファイル" else 名前)
             自身.画面一覧[名前] = 画面
 
     def クリア(自身):
@@ -276,6 +282,7 @@ class 結果ビュー(QWidget):
         自身.プロジェクト欄.clear()
         表を更新(自身.詳細一覧, ())
         自身.診断本文.clear()
+        自身.Excelシート.設定(None)
         for 画面 in 自身.画面一覧.values():
             画面.行を設定((), "", None)
 
@@ -292,6 +299,7 @@ class 結果ビュー(QWidget):
             自身.プロジェクト欄.setEnabled(bool(結果.プロジェクト一覧))
 
         名前定義 = 結果.名前定義.get("名前定義一覧", [])
+        自身.Excelシート.設定(結果)
         自身.画面一覧["名前定義"].行を設定(
             [(行.get("名前"), 行.get("適用範囲"), 行.get("適用先シート名"), 行.get("参照先の保存式"))
              for 行 in 名前定義],

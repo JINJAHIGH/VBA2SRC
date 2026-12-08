@@ -40,7 +40,11 @@ if ($path) {
 """
 
 
-def ショートカットを用意(保存先=None):
+def 通知領域設定を開く():
+    os.startfile("ms-settings:taskbar")
+
+
+def 起動先を取得():
     実行先 = Path(sys.executable).resolve()
     引数 = ""
     作業先 = 実行先.parent
@@ -51,6 +55,11 @@ def ショートカットを用意(保存先=None):
         if ウィンドウ版.is_file():
             実行先 = ウィンドウ版
         引数 = subprocess.list2cmdline([str(スクリプト)])
+    return 実行先, 引数, 作業先
+
+
+def ショートカットを用意(保存先=None):
+    実行先, 引数, 作業先 = 起動先を取得()
     システム = Path(os.environ["SystemRoot"]) / "System32"
     PowerShell = システム / "WindowsPowerShell/v1.0/powershell.exe"
     subst = システム / "subst.exe"

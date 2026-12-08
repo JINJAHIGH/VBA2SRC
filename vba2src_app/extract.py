@@ -19,6 +19,7 @@ from .model import プロジェクト, モジュール, 抽出結果
 from .ovba import PROJECTを解析, ディレクトリを解析, 解析エラー
 from .protection import 保護情報を解析
 from .runtime import 例外を記録
+from .worksheet import シート内容を取得, 取得済み
 
 解析ログ = logging.getLogger("vba2src")
 コンテンツ種別名前空間 = "http://schemas.openxmlformats.org/package/2006/content-types"
@@ -445,6 +446,24 @@ def OOXML入力を解析(データ, 候補一覧, 結果):
         Excel入力 = メイン種別 in Excelコンテンツ種別
         結果.形式 = "Excel OOXML" if Excel入力 else "Word OOXML"
         if Excel入力:
+            if 結果.シート内容状態 != "オフ":
+                if メイン種別.endswith("+xml"):
+                    try:
+                        結果.シート内容一覧 = シート内容を取得(アーカイブ, メイン)
+                        不完全 = any(
+                            "失敗" in 状態
+                            for 行, _, _ in 結果.シート内容一覧
+                            for 状態 in 行["項目別取得状態"].values()
+                        )
+                        結果.シート内容状態 = "一部成功" if 不完全 else 取得済み
+                        if 不完全:
+                            結果.失敗一覧.append("WORKSHEET_CONTENT_INCOMPLETE")
+                    except Exception:
+                        結果.シート内容状態 = "読取失敗"
+                        結果.失敗一覧.append("WORKSHEET_CONTENT_READ_FAILED")
+                        例外を記録("WORKSHEET_CONTENT_READ_FAILED")
+                else:
+                    結果.シート内容状態 = "未対応（バイナリブック）"
             try:
                 結果.名前定義情報 = 名前定義を取得(アーカイブ, メイン)
                 if 結果.名前定義情報["diagnostics"]:
@@ -512,10 +531,12 @@ def OOXML入力を解析(データ, 候補一覧, 結果):
                     対象プロジェクト.シート取得状態 = シート取得状態
 
 
-def 抽出(対象, 候補一覧=()):
+def 抽出(対象, 候補一覧=(), *, シートを含む=False):
     """入力を一度だけ読み取り、内容に基づいてOLEまたはOOXMLへ振り分ける。"""
     対象 = Path(対象)
     結果 = 抽出結果(対象.name)
+    if シートを含む:
+        結果.シート内容状態 = "未対応または対象外"
     try:
         データ = 対象.read_bytes()  # 元ファイルは一度だけ読み、以降はメモリ上のデータを解析する。
         結果.SHA256 = hashlib.sha256(データ).hexdigest()
@@ -533,10 +554,10 @@ def 抽出(対象, 候補一覧=()):
         if 結果.致命的失敗:
             return 結果
         # 名前定義の異常を、独立して確認したVBA有無の判定へ混在させない。
-        VBA判定に関わる失敗 = [c for c in 結果.失敗一覧 if not c.startswith("DEFINED_NAMES_")]
+        VBA判定に関わる失敗 = [c for c in 結果.失敗一覧 if not c.startswith(("DEFINED_NAMES_", "WORKSHEET_CONTENT_"))]
         結果.VBA有無 = "あり" if 結果.プロジェクト一覧 else ("判定不能" if VBA判定に関わる失敗 else "なし")
         if VBA判定に関わる失敗 and not 結果.プロジェクト一覧:
-            結果.致命的失敗 = not bool(結果.名前定義情報["items"])
+            結果.致命的失敗 = not bool(結果.名前定義情報["items"] or 結果.シート内容一覧)
         解析ログ.debug(
             "format=%s projects=%d modules=%d",
             結果.形式,
@@ -556,7 +577,7 @@ def 抽出(対象, 候補一覧=()):
         結果.失敗一覧.append("INPUT_IO_OR_CORRUPT")
         例外を記録("INPUT_IO_OR_CORRUPT")
     except Exception:
-        結果.致命的失敗 = not bool(結果.プロジェクト一覧 or 結果.名前定義情報["items"])
+        結果.致命的失敗 = not bool(結果.プロジェクト一覧 or 結果.名前定義情報["items"] or 結果.シート内容一覧)
         結果.失敗一覧.append("INPUT_CORRUPT_OR_PARSE_FAILED")
         例外を記録("INPUT_CORRUPT_OR_PARSE_FAILED")
     if 結果.プロジェクト一覧:

@@ -18,7 +18,9 @@ from PySide6.QtWidgets import (
 
 from ..preferences import GUI設定, 設定を保存
 from .password_settings import 候補設定
+from .startup import 自動起動の登録を書き込む, 自動起動の登録を読む, 自動起動コマンド
 from .style import コード書体, 標準画面書体
+from .taskbar import 通知領域設定を開く
 from .widgets import パス入力値, パス欄, パネル, ボタン, ラベル, 横並び
 
 
@@ -40,6 +42,8 @@ class 設定画面(QDialog):
         内容.addWidget(ラベル("空欄の場合は対象ファイルと同じフォルダ", "hint"))
         自身.外観 = QCheckBox("ダークモード")
         横並び(内容, ラベル("外観"), 自身.外観, None)
+        自身.シートを含む = QCheckBox("Excelシートの内容を抽出・比較に含める")
+        内容.addWidget(自身.シートを含む)
         自身.書体欄 = []
         for 名前, 最小, 最大 in (("画面", 9, 14), ("コード", 8, 24)):
             書体 = QFontComboBox()
@@ -50,7 +54,19 @@ class 設定画面(QDialog):
             横並び(内容, ラベル(名前), 書体, サイズ, None)
             自身.書体欄.append((書体, サイズ))
         横並び(内容, ボタン("フォントを既定値に戻す", 自身.フォントを初期化), None)
+        自身.自動起動 = None
+        自身.自動起動の旧登録 = None
         if os.name == "nt":
+            自身.自動起動 = QCheckBox("PC立ち上げ時に起動")
+            自身.自動起動.setToolTip("現在のユーザーがWindowsにサインインするとVBA2SRCを起動します。")
+            内容.addWidget(自身.自動起動)
+            try:
+                自身.自動起動の旧登録 = 自動起動の登録を読む()
+                自身.自動起動.setChecked(自身.自動起動の旧登録 is not None)
+            except OSError:
+                自身.自動起動.setEnabled(False)
+                自身.自動起動.setToolTip("Windowsの自動起動設定を読み込めません。")
+            横並び(内容, ボタン("通知領域の表示設定", 自身.通知領域の設定を開く), None)
             横並び(内容, ボタン("タスクバーに追加（開発中）", 自身.タスクバーへ追加), None)
         内容.addStretch()
 
@@ -65,6 +81,7 @@ class 設定画面(QDialog):
         自身.外観.toggled.connect(自身.外観を変更)
 
     def 設定を表示(自身, 設定):
+        自身.シートを含む.setChecked(設定.シートを含む)
         自身.保存先.setText(設定.保存先)
         自身.出力フォルダ名 = 設定.出力フォルダ名
         with QSignalBlocker(自身.外観):
@@ -108,6 +125,8 @@ class 設定画面(QDialog):
             return
         自身.設定を表示(GUI設定())
         自身.保護設定.初期化()
+        if 自身.自動起動 is not None and 自身.自動起動.isEnabled():
+            自身.自動起動.setChecked(False)
         自身.案内.clear()
         自身.外観を変更(False)
 
@@ -126,18 +145,42 @@ class 設定画面(QDialog):
             画面フォント=画面書体, 画面サイズ=画面サイズ,
             コードフォント=コード書体, コードサイズ=コードサイズ,
             VBA候補=自身.保護設定.設定値(),
+            シートを含む=自身.シートを含む.isChecked(),
             出力フォルダ名=自身.出力フォルダ名,
         )
 
     def 保存(自身):
         設定 = 自身.入力値()
+        旧登録 = 自身.自動起動の旧登録
+        新登録 = 旧登録
+        try:
+            if 自身.自動起動 is not None and 自身.自動起動.isEnabled():
+                新登録 = 自動起動コマンド() if 自身.自動起動.isChecked() else None
+                if 新登録 != 旧登録:
+                    自動起動の登録を書き込む(新登録)
+        except OSError as 例外:
+            自身.案内.setText(f"Windowsの自動起動設定を保存できませんでした。{例外}")
+            return
         try:
             設定を保存(設定)
         except OSError as 例外:
-            自身.案内.setText(f"設定を保存できませんでした。{例外}")
+            注意 = ""
+            if 新登録 != 旧登録:
+                try:
+                    自動起動の登録を書き込む(旧登録)
+                except OSError:
+                    自身.自動起動の旧登録 = 新登録
+                    注意 = " Windowsの自動起動設定は更新されています。"
+            自身.案内.setText(f"設定を保存できませんでした。{例外}{注意}")
             return
         自身.accept()
         自身.確定(設定)
+
+    def 通知領域の設定を開く(自身):
+        try:
+            通知領域設定を開く()
+        except OSError:
+            自身.案内.setText("Windowsのタスクバー設定を開けませんでした。")
 
     def タスクバーへ追加(自身):
         from .taskbar import ショートカットを用意

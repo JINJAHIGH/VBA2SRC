@@ -21,6 +21,7 @@ class GUI設定:
     コードサイズ: int = 10
     VBA候補: list[str] | None = None
     外観: str = "light"
+    シートを含む: bool = False
     出力フォルダ名: str = 既定の結果フォルダ名
 
 

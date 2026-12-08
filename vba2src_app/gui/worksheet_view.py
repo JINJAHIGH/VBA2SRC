@@ -1,0 +1,232 @@
+"""シートの抽出内容と差分を読み取り専用の表で表示する。"""
+
+import json
+import re
+
+from PySide6.QtCore import QAbstractTableModel, QModelIndex, QSignalBlocker, Qt
+from PySide6.QtWidgets import QComboBox, QLineEdit, QTableView, QTabWidget, QVBoxLayout, QWidget
+
+from ..batch import 差分行
+from ..worksheet import JSON行, シート一覧パス, セル値を表示, セル項目, 範囲項目
+from ..worksheet_compare import シート内容を読む, シート項目順, 目次を読む
+from .results import 保存パスを取得
+from .widgets import ボタン, ラベル, 横並び, 読み取り欄
+
+
+class 行モデル(QAbstractTableModel):
+    def __init__(自身, 親):
+        super().__init__(親)
+        自身.列, 自身.行 = (), []
+
+    def 更新(自身, 列, 行):
+        自身.beginResetModel()
+        自身.列, 自身.行 = 列, 行
+        自身.endResetModel()
+
+    def rowCount(自身, 親=QModelIndex()):
+        return 0 if 親.isValid() else len(自身.行)
+
+    def columnCount(自身, 親=QModelIndex()):
+        return 0 if 親.isValid() else len(自身.列)
+
+    def headerData(自身, 列, 方向, 役割):
+        if 役割 == Qt.ItemDataRole.DisplayRole and 方向 == Qt.Orientation.Horizontal:
+            return 自身.列[列]
+        return None
+
+    def data(自身, 位置, 役割):
+        if 位置.isValid() and 役割 == Qt.ItemDataRole.DisplayRole:
+            値 = 自身.行[位置.row()][位置.column()]
+            # 全文は選択行の詳細欄へ表示する。
+            return str(値).replace("\n", " ↵ ")[:350]
+        return None
+
+
+class シート表(QWidget):
+    def __init__(自身):
+        super().__init__()
+        自身.配置 = QVBoxLayout(自身)
+        自身.操作 = 横並び(自身.配置)
+        自身.状態 = ラベル("", "muted")
+        自身.状態.setWordWrap(True)
+        自身.配置.addWidget(自身.状態)
+        自身.一覧 = QTableView()
+        自身.一覧.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows)
+        自身.一覧.setSelectionMode(QTableView.SelectionMode.SingleSelection)
+        自身.一覧.setAlternatingRowColors(True)
+        自身.一覧.setWordWrap(False)
+        自身.一覧.verticalHeader().hide()
+        自身.一覧.verticalHeader().setDefaultSectionSize(27)
+        自身.一覧.horizontalHeader().setStretchLastSection(True)
+        自身.モデル = 行モデル(自身)
+        自身.一覧.setModel(自身.モデル)
+        自身.一覧.selectionModel().currentRowChanged.connect(自身.詳細を更新)
+        自身.配置.addWidget(自身.一覧, 1)
+        自身.詳細 = 読み取り欄()
+        自身.詳細.setMaximumHeight(155)
+        自身.配置.addWidget(自身.詳細)
+        自身.明細 = []
+
+    def 行を設定(自身, 列, 行, 明細):
+        自身.明細 = 明細
+        自身.詳細.clear()
+        自身.モデル.更新(列, 行)
+        if 行:
+            自身.一覧.selectRow(0)
+
+    def 詳細を更新(自身, 現在, _以前):
+        自身.詳細.setPlainText(自身.明細[現在.row()]() if 現在.isValid() else "")
+
+
+def JSON詳細(値):
+    return json.dumps(値, ensure_ascii=False, indent=2)
+
+
+def 短い表示(値):
+    return 値 if isinstance(値, str) else JSON行(値) if 値 is not None else ""
+
+
+def 範囲に含まれる(番地, 範囲):
+    セル = re.fullmatch(r"([A-Z]+)([0-9]+)", 番地)
+    if not セル:
+        return 番地 == 範囲
+    列, 行 = セル.groups()
+    for 区間 in 範囲.split():
+        左, _, 右 = 区間.partition(":")
+        開始 = re.fullmatch(r"([A-Z]*)([0-9]*)", 左)
+        終了 = re.fullmatch(r"([A-Z]*)([0-9]*)", 右 or 左)
+        if not 開始 or not 終了:
+            continue
+        左列, 上行 = 開始.groups()
+        右列, 下行 = 終了.groups()
+        if (
+            (not 左列 or (len(左列), 左列) <= (len(列), 列))
+            and (not 右列 or (len(列), 列) <= (len(右列), 右列))
+            and int(上行 or 1) <= int(行) <= int(下行 or 1048576)
+        ):
+            return True
+    return False
+
+
+class シートと名前定義(QTabWidget):
+    def __init__(自身, 名前定義画面):
+        super().__init__()
+        自身.名前定義画面 = 名前定義画面
+        自身.内容 = シート表()
+        自身.addTab(自身.内容, "シート内容")
+        自身.addTab(名前定義画面, "名前定義")
+        自身.シート = QComboBox()
+        自身.種類 = QComboBox()
+        自身.種類.addItems(("セル", "結合", "入力規則"))
+        自身.番地 = QLineEdit()
+        自身.番地.setPlaceholderText("セル番地")
+        自身.番地.returnPressed.connect(自身.番地に移動)
+        for ウィジェット in (自身.シート, 自身.種類, 自身.番地):
+            自身.内容.操作.addWidget(ウィジェット)
+        自身.内容.操作.addWidget(ボタン("移動", 自身.番地に移動))
+        自身.内容.操作.addStretch()
+        自身.シート.currentIndexChanged.connect(自身.シートを表示)
+        自身.種類.currentIndexChanged.connect(自身.表を表示)
+        自身.結果 = None
+        自身.セル, 自身.範囲 = [], []
+
+    def 設定(自身, 結果):
+        自身.結果 = 結果
+        try:
+            本文 = 自身.本文を読む(シート一覧パス) if 結果 and シート一覧パス in 結果.保存ファイル else None
+            目次 = 目次を読む(本文)
+            自身.シート一覧 = 目次["シート一覧"]
+            自身.取得状態 = 目次["取得状態"] if 結果 else ""
+        except (OSError, KeyError, ValueError, TypeError):
+            自身.シート一覧 = []
+            自身.取得状態 = "シート一覧を読み込めません。"
+        with QSignalBlocker(自身.シート):
+            自身.シート.clear()
+            自身.シート.addItems([行["シート名"] for 行 in 自身.シート一覧])
+        自身.シートを表示()
+
+    def 本文を読む(自身, パス):
+        if 自身.結果.閲覧内容 is not None:
+            return 自身.結果.閲覧内容[パス]
+        return 保存パスを取得(自身.結果.フォルダ, パス).read_text(encoding="utf-8-sig")
+
+    def シートを表示(自身, *_):
+        番号 = 自身.シート.currentIndex()
+        自身.セル, 自身.範囲 = [], []
+        自身.表示状態 = 自身.取得状態
+        if 番号 >= 0:
+            シート = 自身.シート一覧[番号]
+            自身.表示状態 = f'{シート["表示状態"]}  ・  {シート["取得状態"]}'
+            注意 = [f"{項目}：{状態}" for 項目, 状態 in シート["項目別取得状態"].items() if 状態 != "取得済み"]
+            if 注意:
+                自身.表示状態 += "  ・  " + "、".join(注意)
+            try:
+                自身.セル, 自身.範囲 = (
+                    シート内容を読む(自身.本文を読む, シート["保存先"], 種類) for 種類 in ("セル", "範囲")
+                )
+            except (OSError, ValueError, KeyError, TypeError):
+                自身.表示状態 = "シートの保存データを読み込めません。"
+        自身.表を表示()
+
+    def セル詳細(自身, 行):
+        設定 = [項目 for 項目 in 自身.範囲 if 範囲に含まれる(行["番地"], 項目["範囲"])]
+        return JSON詳細({**行, **({"適用範囲": 設定} if 設定 else {})})
+
+    def 表を表示(自身, *_):
+        種類 = 自身.種類.currentText()
+        自身.内容.状態.setText(自身.表示状態)
+        if 種類 == "セル":
+            行一覧 = [
+                (行["番地"], セル値を表示(行["値"]) if "値" in 行 else "", 短い表示(行.get("数式")),
+                 "、".join(項目 for 項目 in ("メモ", "コメント", "リンク") if 項目 in 行))
+                for 行 in 自身.セル
+            ]
+            自身.内容.行を設定(("セル番地", "値", "数式", "付加情報"), 行一覧,
+                              [lambda 行=行: 自身.セル詳細(行) for 行 in 自身.セル])
+        else:
+            範囲 = [行 for 行 in 自身.範囲 if 行["項目"] == 種類]
+            自身.内容.行を設定(("範囲", "設定"), [(行["範囲"], 短い表示(行.get("設定"))) for 行 in 範囲],
+                              [lambda 行=行: JSON詳細(行) for 行 in 範囲])
+
+    def 番地に移動(自身):
+        番地 = 自身.番地.text().strip().upper().replace("$", "")
+        if not 番地:
+            return
+        for 番号, 行 in enumerate(自身.内容.モデル.行):
+            if 範囲に含まれる(番地, 行[0]):
+                自身.内容.一覧.selectRow(番号)
+                自身.内容.一覧.scrollTo(自身.内容.モデル.index(番号, 0))
+                自身.内容.状態.setText(自身.表示状態)
+                return
+        if 自身.種類.currentText() == "セル" and re.fullmatch(r"[A-Z]+[1-9][0-9]*", 番地):
+            自身.内容.状態.setText(f"{自身.表示状態}  ・  {番地} に保存されたセルデータはありません。")
+            自身.内容.詳細.setPlainText(自身.セル詳細({"番地": 番地}))
+        else:
+            自身.内容.状態.setText(f"{自身.表示状態}  ・  {番地} に対応する行がありません。")
+
+
+class シート差分表(シート表):
+    def __init__(自身, テキストを表示):
+        super().__init__()
+        自身.行 = []
+        自身.絞り込み = QComboBox()
+        自身.絞り込み.addItems(("すべて", *セル項目, *範囲項目, "シート情報"))
+        自身.操作.addWidget(自身.絞り込み)
+        自身.操作.addStretch()
+        自身.操作.addWidget(ボタン("テキスト差分", テキストを表示))
+        自身.絞り込み.currentIndexChanged.connect(自身.表を表示)
+
+    def 設定(自身, 項目):
+        自身.状態.setText(項目.注記 or ("同一" if 項目.状態 == "同一" else ""))
+        自身.行 = []
+        for _, キー, 旧, _, 新 in sorted(差分行(項目.左 or {}, 項目.右 or {}), key=lambda 行: シート項目順(行[1])):
+            番地, _, 種類 = キー.partition(" / ")
+            自身.行.append((番地, 種類, 旧, 新))
+        自身.表を表示()
+
+    def 表を表示(自身, *_):
+        種類 = 自身.絞り込み.currentText()
+        行一覧 = [行 for 行 in 自身.行 if 種類 in ("すべて", 行[1]) or (種類 == "シート情報" and 行[0] == "シート")]
+        自身.行を設定(("番地・範囲", "項目", "基準", "比較対象"), 行一覧, [
+            lambda 行=行: f"{行[0]}  {行[1]}\n\n基準\n{行[2]}\n\n比較対象\n{行[3]}" for 行 in 行一覧
+        ])

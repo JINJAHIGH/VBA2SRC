@@ -81,7 +81,7 @@ def 結果を読む(フォルダ):
     保存ファイル = sorted(
         パス.relative_to(フォルダ)
         for パス in フォルダ.rglob("*")
-        if パス.is_file() and パス.suffix.lower() in {".txt", ".json", ".bas", ".cls", ".vba"}
+        if パス.is_file() and パス.suffix.lower() in {".txt", ".json", ".jsonl", ".bas", ".cls", ".vba"}
     )
     return 結果表示(フォルダ, 入力, 名前定義, プロジェクト一覧, 保存ファイル)
 

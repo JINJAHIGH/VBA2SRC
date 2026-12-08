@@ -7,6 +7,8 @@ from pathlib import Path
 
 from .batch import 差分行, 情報の種類, 比較に使う内容, 比較対象一覧
 from .file_content import 表示内容を取得, 通常ファイル情報
+from .worksheet import シート一覧パス
+from .worksheet_compare import シート差分の種類, シート差分を列挙, シート項目順
 
 タブ桁数 = 4
 変更の種類 = {"追加", "削除"}
@@ -109,6 +111,12 @@ class 差分項目:
     def 行を列挙(自身):
         if 自身.既存行 is not None:
             yield from 自身.既存行
+        elif 自身.種類 == シート差分の種類:
+            if 自身.注記:
+                for 行 in 自身.注記.splitlines():
+                    yield "項目", "", "", 行
+            行一覧 = sorted(差分行(自身.左 or {}, 自身.右 or {}), key=lambda 行: シート項目順(行[1]))
+            yield from 明細行を整形(行一覧, 項目表示=True)
         else:
             左, 右 = 表示内容を取得(自身.左, 自身.右)
             yield from 表示行(左, 右, 自身.状態)
@@ -116,7 +124,7 @@ class 差分項目:
     def 全文の行(自身, 行一覧):
         左, 右 = 表示内容を取得(自身.左, 自身.右)
         統合番号 = list(range(len(行一覧)))
-        if 自身.状態 == "同一" or not (isinstance(左, dict) or isinstance(右, dict)):
+        if 自身.種類 == シート差分の種類 or 自身.状態 == "同一" or not (isinstance(左, dict) or isinstance(右, dict)):
             return 行一覧, 統合番号
         # 統合表示では変更された項目のみ。左右の表示では同じ値の項目も含める。
         項目番号 = {行[3]: 番号 for 番号, 行 in enumerate(行一覧) if 行[0] == "項目"}
@@ -143,7 +151,32 @@ def 差分一覧を取得(記録, 基準, 対象):
     if 記録.旧版差分 is not None:
         return 記録.旧版差分.get((基準, 対象), {})
     左, 右 = 比較に使う内容(記録.結果[基準], 記録.結果[対象])
-    return 内容から差分を作成(左, 右, 同一を含む=True)
+    目次一覧 = sorted(
+        パス for パス in 左.keys() | 右.keys()
+        if パス.parts[-2:] == シート一覧パス.parts
+        and isinstance(左.get(パス, 右.get(パス)), str)
+        and 記録.モード != "通常ファイル"
+    )
+    if not 目次一覧:
+        return 内容から差分を作成(左, 右, 同一を含む=True)
+    除外 = {パス.parent for パス in 目次一覧}
+    差分 = 内容から差分を作成(
+        {パス: 内容 for パス, 内容 in 左.items() if 除外.isdisjoint(パス.parents)},
+        {パス: 内容 for パス, 内容 in 右.items() if 除外.isdisjoint(パス.parents)},
+        同一を含む=True,
+    )
+    for 目次 in 目次一覧:
+        try:
+            シート一覧 = list(シート差分を列挙(左, 右, 目次))
+        except (KeyError, ValueError, TypeError, AttributeError):
+            シート一覧 = [(目次, None, None, "シート一覧を読み込めません。")]
+        for パス, 旧, 新, 注記 in シート一覧:
+            状態 = (
+                "同一" if 旧 == 新 and not 注記 else "追加" if 旧 is None and 新 is not None
+                else "削除" if 新 is None and 旧 is not None else "変更"
+            )
+            差分[パス] = 差分項目(パス, 状態, シート差分の種類, 旧, 新, 注記=注記)
+    return 差分
 
 
 def 内容から差分を作成(左, 右, *, 同一を含む=False):

@@ -4,6 +4,7 @@ from pathlib import Path
 
 from .json_output import JSON文字列を作成, スキーマバージョン
 from .paths import 保存名割当器, 安全な保存名
+from .worksheet import シート出力を列挙
 
 モジュール種類表 = {
     "standard": ("標準モジュール", ".bas"),
@@ -136,6 +137,7 @@ def 抽出出力を列挙(結果, *, 種類別出力=False):
     """出力と閲覧に共通の相対パスと本文を組み立てる。"""
     if 結果.SHA256 is not None:
         yield Path("SHA256.txt"), 結果.SHA256 + "\n"
+    yield from シート出力を列挙(結果.シート内容状態, 結果.シート内容一覧)
     複数プロジェクト = len(結果.プロジェクト一覧) > 1
     # 名前定義はVBAプロジェクトではなくブックに属する。最上位へ一度だけ保存する。
     yield Path("名前定義一覧.json"), JSONを作成(

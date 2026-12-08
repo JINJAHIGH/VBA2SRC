@@ -60,6 +60,8 @@ class 抽出結果:
         default_factory=lambda: {"status": "判定不能", "items": [], "diagnostics": [], "part": None}
     )
 
+    シート内容状態: str = "オフ"
+    シート内容一覧: list = フィールド(default_factory=list)
     SHA256: str | None = None
 
     @property
@@ -76,7 +78,7 @@ class 抽出結果:
                 for p in 自身.プロジェクト一覧
             )
             # 名前定義だけの失敗では、確認済みのVBAなし判定も有用な回収結果とする。
-            取得済み = 取得済み or 自身.VBA有無 == "なし" or bool(自身.名前定義情報["items"])
+            取得済み = 取得済み or 自身.VBA有無 == "なし" or bool(自身.名前定義情報["items"] or 自身.シート内容一覧)
             return 3 if 取得済み else 1
         return 0
 

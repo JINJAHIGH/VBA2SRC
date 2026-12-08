@@ -100,7 +100,7 @@ def 出力ファイルを列挙(フォルダ):
     フォルダ = フォルダ.resolve()
     for パス in sorted(フォルダ.rglob("*")):
         if (
-            パス.is_file() and パス.suffix.lower() in {".bas", ".cls", ".vba", ".txt", ".json"}
+            パス.is_file() and パス.suffix.lower() in {".bas", ".cls", ".vba", ".txt", ".json", ".jsonl"}
             and パス.resolve().is_relative_to(フォルダ)
         ):
             yield パス.relative_to(フォルダ), パス.read_text(encoding="utf-8-sig")
@@ -109,7 +109,9 @@ def 出力ファイルを列挙(フォルダ):
 def 出力を分類(出力):
     比較, 検索 = {}, {}
     for 相対, 本文 in 出力:
-        if 相対.suffix.lower() == ".json":
+        if 相対.parts[0] == "Excelシート":
+            比較[相対] = 本文
+        elif 相対.suffix.lower() == ".json":
             項目 = dict(JSON項目を列挙(json.loads(本文)))
             検索[相対] = 項目
             比較[相対] = {
@@ -123,16 +125,17 @@ def 出力を分類(出力):
     return 比較, 検索
 
 
-def 一括抽出(パス一覧, フォルダ, 進捗, *, まとめ=False, 詳細ログ=False):
+def 一括抽出(パス一覧, フォルダ, 進捗, *, まとめ=False, 詳細ログ=False, シートを含む=False):
     結果一覧 = []
     for 番号, パス in enumerate(パス一覧, 1):
         進捗(f"抽出中  {番号 - 1} / {len(パス一覧)} 件  ・  {パス.name}")
-        結果一覧.append(Officeを抽出(パス, フォルダ, まとめ=まとめ, 詳細ログ=詳細ログ))
+        結果一覧.append(Officeを抽出(パス, フォルダ, まとめ=まとめ, 詳細ログ=詳細ログ, シートを含む=シートを含む))
     return 結果一覧
 
 
-def Officeを抽出(パス, フォルダ, *, まとめ=False, 詳細ログ=False):
-    実行 = 抽出を実行(パス, フォルダ, 種類別出力=まとめ, 詳細ログ=詳細ログ, 保存=フォルダ is not None)
+def Officeを抽出(パス, フォルダ, *, まとめ=False, 詳細ログ=False, シートを含む=False):
+    実行 = 抽出を実行(パス, フォルダ, 種類別出力=まとめ, 詳細ログ=詳細ログ, 保存=フォルダ is not None,
+                 シートを含む=シートを含む)
     診断 = 実行.メッセージ
     if 実行.結果:
         コード = set(実行.結果.失敗一覧)
