@@ -1,14 +1,17 @@
 """Git for Windowsを使い、作業ツリー、インデックス、履歴を扱う。"""
 
+import json
 import os
 import re
 import shutil
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import batched
 from pathlib import Path
 from tempfile import TemporaryDirectory, gettempdir
 from threading import Lock
+from urllib.parse import urlsplit
+from urllib.request import url2pathname
 
 from .candidate_config import Git実行ファイルを読む, 候補設定エラー, 同梱Gitの絶対パス
 from .git_identity import Git作成者の環境
@@ -24,6 +27,10 @@ class Git所有者エラー(Gitエラー):
         自身.リポジトリ = Path(リポジトリ)
 
 
+class Git共有先所有者エラー(Git所有者エラー):
+    pass
+
+
 所有者設定のロック = Lock()
 
 
@@ -32,13 +39,15 @@ def Git設定フォルダ():
 
 
 def Gitを実行(実行ファイル, フォルダ, *引数, 入力=None, ネットワーク=False, 許容=(0,), 親探索=True, 作成者=False,
-           リテラルパス=False, エディターなし=False, 一時インデックス=None, 英語診断=False):
+           リテラルパス=False, エディターなし=False, 一時インデックス=None, 英語診断=False, グローバル設定=None):
     環境 = os.environ.copy()
     for 名前 in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_PREFIX",
                "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_QUARANTINE_PATH",
                "GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS",
                "GIT_CONFIG"):
         環境.pop(名前, None)
+    if グローバル設定 is not None:
+        環境["GIT_CONFIG_GLOBAL"] = str(グローバル設定)
     if not 親探索:
         環境["GIT_CEILING_DIRECTORIES"] = str(フォルダ.parent)
     if 一時インデックス is not None:
@@ -242,7 +251,7 @@ def 作業状態を読む(データ):
                 未ステージ.append(Git変更(
                     XY[1], 版(旧パス if XY[1] in "RC" else パス, index, index_ID), 版(パス, worktree),
                 ))
-    先行, 遅延 = map(int, ヘッダー.get("branch.ab", "+0 -0").split())
+    先行, 遅延 = (0 if 値 in ("+?", "-?") else int(値) for 値 in ヘッダー.get("branch.ab", "+0 -0").split())
     ブランチ = ヘッダー["branch.head"]
     HEAD = ヘッダー["branch.oid"]
     return (
@@ -254,6 +263,7 @@ def 作業状態を読む(データ):
 class Gitリポジトリ:
     def __init__(自身, フォルダ):
         自身.実行ファイル = Gitの場所()
+        自身.確認済みの共有先 = None
         フォルダ = Path(フォルダ)
         try:
             自身.パス = 作業場所を読む(自身.実行ファイル, フォルダ)
@@ -274,20 +284,37 @@ class Gitリポジトリ:
                 raise
             return Gitを実行(自身.実行ファイル, 自身.パス, *引数, 親探索=False, **設定)
 
+    def 変更状態(自身, *, 同期=False, 追跡を数える=False):
+        オプション = ("--untracked-files=no", "--ignore-submodules=dirty", "--no-renames") if 同期 else (
+            "--untracked-files=all", "--ignore-submodules=none",
+        )
+        if not 追跡を数える:
+            オプション += ("--no-ahead-behind",)
+        状態 = 作業状態を読む(自身.実行("--no-optional-locks", "status", "--porcelain=v2", "--branch", *オプション, "-z"))
+        マージ中, 継続操作 = 自身.進行中の操作を読む()
+        return Git状態(*状態, (), (), (), マージ中, (), 継続操作)
+
     def 状態(自身):
-        状態 = 作業状態を読む(自身.実行("--no-optional-locks", "status", "--porcelain=v2", "--branch",
-                                          "--untracked-files=all", "--ignore-submodules=none", "-z"))
+        状態 = 自身.変更状態(追跡を数える=True)
         形式 = "%(refname)%00%(objectname)%00%(symref)%00%(upstream:remotename)%00%(if)%(worktreepath)%(then)1%(end)"
         参照 = 自身.実行("for-each-ref", f"--format={形式}",
                       "refs/heads/", "refs/remotes/")
         参照行 = [行.split("\0") for 行 in 参照.decode().splitlines()]
         参照一覧 = tuple(ブランチ参照(名前, ID, bool(使用中)) for 名前, ID, 別名, _, 使用中 in 参照行 if not 別名)
-        追跡リモート = next((遠隔 for 名前, _, _, 遠隔, _ in 参照行 if 名前 == f"refs/heads/{状態[0]}"), "")
+        追跡リモート = next((遠隔 for 名前, _, _, 遠隔, _ in 参照行 if 名前 == f"refs/heads/{状態.ブランチ}"), "")
         ブランチ一覧 = tuple(枝.参照.removeprefix("refs/heads/") for 枝 in 参照一覧 if 枝.参照.startswith("refs/heads/"))
-        リモート一覧 = 自身.実行("remote")
-        マージ中, 継続操作 = 自身.進行中の操作を読む()
-        return Git状態(*状態, ブランチ一覧, tuple(リモート一覧.decode().splitlines()), 参照一覧,
-                     マージ中, 自身.退避一覧を読む(), 継続操作, 追跡リモート)
+        return replace(状態, ブランチ一覧=ブランチ一覧, リモート一覧=自身.リモートを読む(), 参照一覧=参照一覧,
+                       退避一覧=自身.退避一覧を読む(), 追跡リモート=追跡リモート)
+
+    def リモートを読む(自身):
+        return tuple(自身.実行("remote").decode().splitlines())
+
+    def 取得候補を読む(自身):
+        リモート一覧 = 自身.リモートを読む()
+        if len(リモート一覧) < 2:
+            return リモート一覧, ""
+        行 = 自身.実行("for-each-ref", "--format=%(HEAD)%(upstream:remotename)", "refs/heads/").decode().splitlines()
+        return リモート一覧, next((値[1:] for 値 in 行 if 値.startswith("*")), "")
 
     def 進行中の操作を読む(自身):
         名前 = ("MERGE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD")
@@ -352,7 +379,7 @@ class Gitリポジトリ:
                      入力=b"".join(os.fsencode(パス) + b"\0" for パス in パス一覧))
 
     def コミット(自身, 表示状態, メッセージ):
-        現在 = 自身.状態()
+        現在 = 自身.変更状態()
         自身.作業位置を確認(現在, 表示状態)
         if 現在.ステージ済み != 表示状態.ステージ済み:
             raise Gitエラー("別の操作でステージが変わりました。変更一覧を確認してください。")
@@ -373,7 +400,7 @@ class Gitリポジトリ:
         ロックを保持 = True
         try:
             ロックファイル.close()
-            現在 = 自身.状態()
+            現在 = 自身.変更状態()
             自身.作業位置を確認(現在, 表示状態)
             if (現在.ステージ済み != 表示状態.ステージ済み or 現在.未ステージ != 表示状態.未ステージ
                     or 現在.競合 or 現在.継続操作):
@@ -537,22 +564,66 @@ class Gitリポジトリ:
         自身.同期先を確認(表示状態)
         自身.実行("pull", "--ff-only", "--no-rebase", "--no-autostash", ネットワーク=True)
 
-    def Push(自身, 表示状態, リモート):
+    def Push(自身, 表示状態, リモート, *, 確認済み=None):
         自身.同期先を確認(表示状態)
         ブランチ = 表示状態.ブランチ
-        追跡先 = 自身.実行("for-each-ref", "--format=%(upstream:remotename)%00%(upstream:remoteref)",
-                           f"refs/heads/{ブランチ}").decode().splitlines()
-        対応 = 追跡先[0].split("\0") if 追跡先 else ("", "")
-        送信先, 参照 = 対応 if 表示状態.追跡リモート not in ("", ".") and 表示状態.追跡先 else (
-            リモート, f"refs/heads/{ブランチ}",
-        )
+        送信先, 参照 = リモート, f"refs/heads/{ブランチ}"
+        if 表示状態.追跡リモート not in ("", ".") and 表示状態.追跡先:
+            追跡先 = 自身.実行("for-each-ref", "--format=%(upstream:remotename)%00%(upstream:remoteref)",
+                               参照).decode().splitlines()
+            送信先, 参照 = 追跡先[0].split("\0") if 追跡先 else ("", "")
         if not 送信先 or not 参照.startswith("refs/heads/"):
             raise Gitエラー("Push先のリモートブランチを確認できません。")
-        自身.実行("push", "--set-upstream", "--no-follow-tags", "--", 送信先,
-                 f"refs/heads/{ブランチ}:{参照}", ネットワーク=True)
+        引数 = ("push", "--set-upstream", "--no-follow-tags", "--", 送信先, f"refs/heads/{ブランチ}:{参照}")
+        許可先 = 確認済み or 自身.確認済みの共有先
+        if 許可先 is not None and 許可先 == 自身.共有の送信先を読む(送信先):
+            自身.共有先に送信(引数, 許可先)
+            自身.確認済みの共有先 = 許可先
+            return
+        if 確認済み is not None:
+            raise Gitエラー("確認後にPush先が変わりました。同期先を確認してください。")
+        try:
+            自身.実行(*引数, ネットワーク=True, 英語診断=True)
+        except Git所有者エラー as 例外:
+            共有先 = 自身.共有の送信先を読む(送信先)
+            if 共有先 is not None and 例外.リポジトリ.is_absolute() and 例外.リポジトリ.resolve() == 共有先:
+                raise Git共有先所有者エラー(str(例外), 共有先) from 例外
+            raise
+
+    def 共有の送信先を読む(自身, リモート):
+        URL一覧 = 自身.実行("remote", "get-url", "--push", "--all", "--", リモート).decode().splitlines()
+        if len(URL一覧) != 1:
+            return None
+        URL = URL一覧[0]
+        if URL.lower().startswith("file://"):
+            構成 = urlsplit(URL)
+            if 構成.netloc not in ("", "localhost"):
+                URL = url2pathname(f"//{構成.netloc}{構成.path}")
+            else:
+                URL = url2pathname(構成.path)
+        パス = Path(URL)
+        if not パス.is_absolute() and ":" in URL:
+            return None
+        try:
+            実体 = (自身.パス / パス).resolve(strict=True)
+        except OSError:
+            return None
+        # safe.directory では末尾の /* が配下全体を信頼する指定になる。
+        return 実体 if 実体.is_dir() and 実体.name != "*" else None
+
+    def 共有先に送信(自身, 引数, 送信先):
+        # ローカルの受信側プロセスは -c を引き継がないため、Push の間だけグローバル設定を補う。
+        ユーザー設定 = 自身.実行("var", "GIT_CONFIG_GLOBAL").decode().splitlines()
+        設定 = ["[include]"]
+        設定.extend(f"\tpath = {json.dumps((自身.パス / パス).as_posix(), ensure_ascii=False)}" for パス in map(Path, ユーザー設定))
+        設定.extend(("[safe]", f"\tdirectory = {json.dumps(送信先.as_posix(), ensure_ascii=False)}"))
+        with TemporaryDirectory(prefix="vba2src-push-") as 一時:
+            パス = Path(一時, "gitconfig")
+            パス.write_text("\n".join(設定) + "\n", encoding="utf-8")
+            自身.実行(*引数, ネットワーク=True, グローバル設定=パス)
 
     def 同期先を確認(自身, 表示状態):
-        現在 = 自身.状態()
+        現在 = 自身.変更状態(同期=True)
         自身.作業位置を確認(現在, 表示状態)
         if 現在.マージ中 or 現在.継続操作 or 現在.競合 or 現在.追跡先 != 表示状態.追跡先:
             raise Gitエラー("別の操作でブランチまたは追跡先が変わりました。同期先を確認してください。")

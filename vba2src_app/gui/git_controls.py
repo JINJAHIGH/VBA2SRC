@@ -296,11 +296,15 @@ class 変更ファイル一覧(QTreeWidget):
 def 同期先(状態):
     if not 状態:
         return ""
-    if 状態.追跡リモート in 状態.リモート一覧:
-        return 状態.追跡リモート
-    if "origin" in 状態.リモート一覧:
+    return リモートを選ぶ(状態.リモート一覧, 状態.追跡リモート)
+
+
+def リモートを選ぶ(リモート一覧, 追跡リモート):
+    if 追跡リモート in リモート一覧:
+        return 追跡リモート
+    if "origin" in リモート一覧:
         return "origin"
-    return next(iter(状態.リモート一覧), "")
+    return next(iter(リモート一覧), "")
 
 
 def 同期表示(状態):
