@@ -6,16 +6,8 @@ from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QColor, QSyntaxHighlighter, QTextCharFormat
 from PySide6.QtWidgets import QDialog, QLineEdit, QListWidget, QListWidgetItem, QToolButton, QVBoxLayout
 
-from .syntax import JSONを色分け, SQLを色分け, VBAを色分け, プレーン, 言語を判定, 言語一覧
+from .syntax import JSONを色分け, SQLを色分け, VBAを色分け, ダーク, プレーン, ライト, 言語を判定, 言語一覧
 
-ライト = {
-    "keyword": "#0000ff", "comment": "#008000", "string": "#ff0000", "function": "#ff00ff",
-    "system": "#007849", "procedure": "#800000", "operator": "#535353", "key": "#795e26",
-}
-ダーク = {
-    "keyword": "#85b7ff", "comment": "#8aca7c", "string": "#ff9394", "function": "#ee9cee",
-    "system": "#70d6ae", "procedure": "#ffaf83", "operator": "#c4c8d2", "key": "#f0ca8c",
-}
 補助面文字 = re.compile(r"[\U00010000-\U0010ffff]")
 状態ビット数 = 15
 状態マスク = (1 << 状態ビット数) - 1

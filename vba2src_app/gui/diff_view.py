@@ -11,6 +11,7 @@ from PySide6.QtGui import (
     QFontMetricsF,
     QKeySequence,
     QPainter,
+    QPen,
     QShortcut,
     QTextCursor,
     QTextFormat,
@@ -31,9 +32,9 @@ from PySide6.QtWidgets import (
 )
 
 from ..comparison_store import コメント範囲を割り当て
-from ..diff_rows import タブ桁数, 変更ブロック, 差分を整列
+from ..diff_rows import タブ桁数, 変更の種類, 変更ブロック, 差分を整列
 from .code_language import UTF16長, コードの言語
-from .code_navigation import コード先頭ボタン
+from .code_navigation import コード欄
 from .icon_button import 丸アイコンボタン
 from .line_comment import コメントプレビュー
 from .minimap import ミニマップ
@@ -133,7 +134,7 @@ class 行番号欄(QWidget):
                 コード.コメントを開く(*コード.行全体の範囲(行))
 
 
-class 差分コード(QPlainTextEdit):
+class 差分コード(コード欄):
     コメント固定変更 = Signal()
 
     def __init__(自身, 設定, コメントを開く, 側="diff"):
@@ -152,6 +153,9 @@ class 差分コード(QPlainTextEdit):
         自身.統合行 = ()
         自身.文字差分 = {}
         自身.強調行 = None
+        自身.差分枠 = None
+        自身.差分枠を表示 = False
+        自身.コピー本文 = lambda: "\n".join(行[3] for 行 in 自身.差分行 if 行[0] != "空き")
         自身.コメント = {}
         自身.範囲 = {}
         自身.行のコメント = {}
@@ -234,11 +238,23 @@ class 差分コード(QPlainTextEdit):
 
     def paintEvent(自身, イベント):
         super().paintEvent(イベント)
+        if 自身.側 == "diff" and not 自身.差分枠を表示:
+            return
+        筆 = QPainter(自身.viewport())
+        幅 = 自身.viewport().width()
+        表示 = list(自身.表示行())
         if 自身.側 != "diff":
-            筆 = QPainter(自身.viewport())
-            for 行, 上, 高さ in 自身.表示行():
+            for 行, 上, 高さ in 表示:
                 if 自身.差分行[行][0] == "空き":
-                    自身.空き行を描画(筆, QRect(0, 上, 自身.viewport().width(), 高さ))
+                    自身.空き行を描画(筆, QRect(0, 上, 幅, 高さ))
+        if 自身.差分枠を表示 and 自身.差分枠:
+            開始, 終了 = 自身.差分枠
+            範囲 = [(行, 上, 高さ) for 行, 上, 高さ in 表示 if 開始 <= 行 <= 終了]
+            if 範囲:
+                上 = 範囲[0][1] if 範囲[0][0] == 開始 else -3
+                下 = 範囲[-1][1] + 範囲[-1][2] - 1 if 範囲[-1][0] == 終了 else 自身.viewport().height() + 3
+                筆.setPen(QPen(QColor("#55a6ff" if 自身.ダーク else "#0065ce"), 2))
+                筆.drawRect(QRect(1, 上, 幅 - 3, 下 - 上))
 
     def 表示位置を更新(自身, *_):
         表示 = list(自身.表示行())
@@ -317,6 +333,7 @@ class 差分コード(QPlainTextEdit):
         自身.統合行 = 統合行
         自身.文字差分 = 文字差分 or {}
         自身.強調行 = None
+        自身.差分枠 = None
         最大番号 = max((番号 or 0 for 行 in 行一覧 for 番号 in 行[1:3]), default=0)
         自身.桁数 = len(str(最大番号))
         # QtはUnicodeの行区切りを改行扱いする。1差分行を必ず1ブロックに保つ。
@@ -532,7 +549,7 @@ class 差分ビュー(QWidget):
         配置.addWidget(自身.操作領域, 1)
 
         自身.コード = 差分コード(設定, コメントを開く)
-        自身.先頭ボタン = コード先頭ボタン(自身.コード)
+        自身.先頭ボタン = 自身.コード.先頭ボタン
         if ミニマップ分割 is None:
             統合 = 自身.コードとマップ(自身.コード)
         else:
@@ -585,6 +602,26 @@ class 差分ビュー(QWidget):
         自身.次ボタン.setEnabled(False)
         自身.表示モードボタン.setEnabled(False)
         自身.別窓ボタン.setEnabled(False)
+        自身.差分枠固定 = False
+        自身.差分枠ホバー = False
+        QApplication.instance().installEventFilter(自身)
+
+    def eventFilter(自身, 対象, イベント):
+        種類 = イベント.type()
+        if 対象 is 自身.次ボタン and 種類 in (QEvent.Type.Enter, QEvent.Type.Leave):
+            自身.差分枠ホバー = 種類 == QEvent.Type.Enter
+            自身.差分枠を更新()
+        elif (自身.差分枠固定 or 自身.差分枠ホバー) and 種類 == QEvent.Type.MouseButtonPress and isinstance(対象, QWidget):
+            if 対象.window() in (自身.window(), 自身.別窓):
+                自身.差分枠固定 = 自身.差分枠ホバー = False
+                自身.差分枠を更新()
+        return super().eventFilter(対象, イベント)
+
+    def 差分枠を更新(自身):
+        表示 = 自身.差分枠固定 or 自身.差分枠ホバー
+        for コード in (自身.コード, *自身.左右コード):
+            コード.差分枠を表示 = 表示
+            コード.viewport().update()
 
     @staticmethod
     def コードとマップ(コード):
@@ -658,6 +695,10 @@ class 差分ビュー(QWidget):
         自身.巡回タイマー.stop()
         自身.巡回開始 = 自身.巡回経由 = None
         自身.移動先 = -1
+        自身.差分枠固定 = 自身.差分枠ホバー = False
+        for コード in (自身.コード, *自身.左右コード):
+            コード.差分枠 = None
+        自身.差分枠を更新()
         自身.巡回案内.hide()
         自身.次ボタンを更新()
 
@@ -721,13 +762,21 @@ class 差分ビュー(QWidget):
         自身.巡回経由 = None
         自身.次ボタンを更新()
         自身.移動先 = 番号
+        終了 = 行 + 1
+        while 終了 < len(自身.コード.差分行) and 自身.コード.差分行[終了][0] in 変更の種類:
+            終了 += 1
+        自身.コード.差分枠 = 行, 終了 - 1
         自身.コード.強調行 = 行
         自身.コード.番号欄.update()
         左, 右 = 自身.行対応
         左右の行 = 左.get(行, 右.get(行))
+        左右の終了 = 左.get(終了 - 1, 右.get(終了 - 1))
         for コード in 自身.左右コード:
+            コード.差分枠 = 左右の行, 左右の終了
             コード.強調行 = 左右の行
             コード.番号欄.update()
+        自身.差分枠固定 = True
+        自身.差分枠を更新()
         for コード in 自身.表示中のコード():
             コード.検索位置へ移動(行 if コード.側 == "diff" else 左右の行, 0)
 

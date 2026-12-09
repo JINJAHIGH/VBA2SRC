@@ -151,23 +151,26 @@ def 差分一覧を取得(記録, 基準, 対象):
     if 記録.旧版差分 is not None:
         return 記録.旧版差分.get((基準, 対象), {})
     左, 右 = 比較に使う内容(記録.結果[基準], 記録.結果[対象])
+    return 抽出内容の差分(左, 右, 同一を含む=True, シート=記録.モード != "通常ファイル")
+
+
+def 抽出内容の差分(左, 右, *, 同一を含む=False, シート=True, 存在しない版=(False, False)):
     目次一覧 = sorted(
         パス for パス in 左.keys() | 右.keys()
-        if パス.parts[-2:] == シート一覧パス.parts
+        if シート and パス.parts[-2:] == シート一覧パス.parts
         and isinstance(左.get(パス, 右.get(パス)), str)
-        and 記録.モード != "通常ファイル"
     )
     if not 目次一覧:
-        return 内容から差分を作成(左, 右, 同一を含む=True)
+        return 内容から差分を作成(左, 右, 同一を含む=同一を含む)
     除外 = {パス.parent for パス in 目次一覧}
     差分 = 内容から差分を作成(
         {パス: 内容 for パス, 内容 in 左.items() if 除外.isdisjoint(パス.parents)},
         {パス: 内容 for パス, 内容 in 右.items() if 除外.isdisjoint(パス.parents)},
-        同一を含む=True,
+        同一を含む=同一を含む,
     )
     for 目次 in 目次一覧:
         try:
-            シート一覧 = list(シート差分を列挙(左, 右, 目次))
+            シート一覧 = list(シート差分を列挙(左, 右, 目次, 存在しない版))
         except (KeyError, ValueError, TypeError, AttributeError):
             シート一覧 = [(目次, None, None, "シート一覧を読み込めません。")]
         for パス, 旧, 新, 注記 in シート一覧:
@@ -175,7 +178,8 @@ def 差分一覧を取得(記録, 基準, 対象):
                 "同一" if 旧 == 新 and not 注記 else "追加" if 旧 is None and 新 is not None
                 else "削除" if 新 is None and 旧 is not None else "変更"
             )
-            差分[パス] = 差分項目(パス, 状態, シート差分の種類, 旧, 新, 注記=注記)
+            if 同一を含む or 状態 != "同一":
+                差分[パス] = 差分項目(パス, 状態, シート差分の種類, 旧, 新, 注記=注記)
     return 差分
 
 

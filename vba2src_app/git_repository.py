@@ -14,7 +14,7 @@ from threading import Lock
 from urllib.parse import urlsplit
 from urllib.request import url2pathname
 
-from .candidate_config import Git実行ファイルを読む, 候補設定エラー, 同梱Gitの絶対パス
+from .candidate_config import Git実行ファイルを読む, 候補設定エラー
 from .git_identity import Git作成者の環境
 
 
@@ -93,15 +93,14 @@ def Gitの場所():
     if 指定 is not None:
         if 指定.is_file():
             return str(指定)
-        if 指定 != 同梱Gitの絶対パス():
-            raise Gitエラー(f"設定されたGit実行ファイルが見つかりません。{指定}")
+        raise Gitエラー(f"設定されたGit実行ファイルが見つかりません。{指定}")
     名前 = "git.exe" if os.name == "nt" else "git"
     for 項目 in os.get_exec_path():
         フォルダ = Path(項目.strip('"'))
         # 作業フォルダに置かれた同名ファイルを実行しない。
         if フォルダ.is_absolute() and (実行ファイル := shutil.which(str(フォルダ / 名前))):
             return 実行ファイル
-    raise Gitエラー("Gitが見つかりません。MinGit同梱のフォルダ配布版を使うか、Git for WindowsをPATHに設定してください。")
+    raise Gitエラー("Gitが見つかりません。Git for WindowsをインストールしてPATHに設定してください。")
 
 
 def 作業場所を読む(実行ファイル, フォルダ, *, 親探索=True):

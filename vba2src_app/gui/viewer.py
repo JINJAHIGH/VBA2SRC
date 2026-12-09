@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
 
 from ..console import 表示値
 from .code_language import UTF16長, コードの言語
-from .code_navigation import コード先頭ボタン
+from .code_navigation import コード欄
 from .diagnostics import VBA取得状況を取得, 診断の詳細を取得
 from .minimap import ミニマップ
 from .results import 保存パスを取得
@@ -44,7 +44,7 @@ def 明細文字列(データ):
     return "\n".join(行一覧)
 
 
-def ファイル本文を読む(結果, 相対パス):
+def ファイル本文を読む(結果, 相対パス, *, 全文=False):
     if not 相対パス:
         return "表示できる内容はありません。"
     # エディターの表示上限と検索範囲を揃える。
@@ -54,11 +54,11 @@ def ファイル本文を読む(結果, 相対パス):
     else:
         パス = 保存パスを取得(結果.フォルダ, Path(相対パス))
         with パス.open(encoding="utf-8-sig") as ストリーム:
-            内容 = ストリーム.read(上限 + 1)
-    return 内容 if len(内容) <= 上限 else 内容[:上限] + "\n\n… 表示上限に達しました。"
+            内容 = ストリーム.read(-1 if 全文 else 上限 + 1)
+    return 内容 if 全文 or len(内容) <= 上限 else 内容[:上限] + "\n\n… 表示上限に達しました。"
 
 
-class 抽出コード欄(QPlainTextEdit):
+class 抽出コード欄(コード欄):
     """コードのスクロール位置と右側の概要を同期する。"""
 
     def __init__(自身, 設定):
@@ -155,7 +155,7 @@ class 一覧画面(QWidget):
             枠.addWidget(自身.詳細, 1)
         else:
             自身.詳細 = 抽出コード欄(設定)
-            自身.先頭ボタン = コード先頭ボタン(自身.詳細)
+            自身.先頭ボタン = 自身.詳細.先頭ボタン
             コード行 = QHBoxLayout()
             コード行.setSpacing(4)
             コード行.addWidget(自身.詳細, 1)
@@ -169,8 +169,9 @@ class 一覧画面(QWidget):
         自身.詳細を取得 = None
         自身.詳細待ち = False
 
-    def 行を設定(自身, 行, 状態, 詳細を取得, *, パス一覧=(), 識別子=None, 既定言語=None):
+    def 行を設定(自身, 行, 状態, 詳細を取得, *, パス一覧=(), 識別子=None, 既定言語=None, 全文を取得=None):
         自身.詳細を取得 = 詳細を取得
+        自身.全文を取得 = 全文を取得
         自身.パス一覧 = パス一覧
         自身.言語識別子 = 識別子
         自身.既定言語 = 既定言語
@@ -179,6 +180,7 @@ class 一覧画面(QWidget):
             表を更新(自身.一覧, 行)
         自身.詳細.clear()
         if 自身.言語:
+            自身.詳細.コピー本文 = 自身.詳細.toPlainText
             自身.言語.対象を設定(None)
         自身.詳細見出し.setText(自身.詳細名)
         自身.詳細待ち = bool(自身.一覧.rowCount())
@@ -209,6 +211,14 @@ class 一覧画面(QWidget):
         except (OSError, ValueError, KeyError) as 例外:
             内容 = f"ファイルを表示できませんでした。{例外}"
         if 自身.言語:
+            def コピー本文():
+                try:
+                    return 自身.全文を取得(番号)
+                except (OSError, ValueError, KeyError):
+                    return 自身.詳細.toPlainText()
+
+            if 自身.全文を取得 is not None:
+                自身.詳細.コピー本文 = コピー本文
             パス = 自身.パス一覧[番号] if 番号 < len(自身.パス一覧) else None
             自身.言語.対象を設定(パス, 内容[:16384], 識別子=自身.言語識別子,
                            既定=自身.既定言語 if パス else None)
@@ -267,7 +277,7 @@ class 結果ビュー(QWidget):
                 見出し.setResizeContentsPrecision(-1)
                 見出し.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
             if 名前 == "名前定義":
-                自身.Excelシート = シートと名前定義(画面)
+                自身.Excelシート = シートと名前定義(画面, 設定)
                 自身.ページ.addWidget(自身.Excelシート)
                 自身.ナビ.addItem("Excelシート")
             else:
@@ -313,6 +323,7 @@ class 結果ビュー(QWidget):
             "閲覧のみ" if 閲覧 else "結果フォルダ内の出力",
             lambda 番号: 自身.ファイルを読む(結果.保存ファイル[番号]),
             パス一覧=結果.保存ファイル, 識別子=結果.フォルダ or 結果.入力.get("元ファイル名"),
+            全文を取得=lambda 番号: ファイル本文を読む(結果, 結果.保存ファイル[番号], 全文=True),
         )
         自身.プロジェクトを表示(0)
         自身.ナビ.setCurrentRow(0)
@@ -423,6 +434,7 @@ class 結果ビュー(QWidget):
             情報.get("モジュール取得状態", "情報なし"),
             lambda 番号: 自身.ファイルを読む(モジュール[番号].get("保存ファイル")),
             パス一覧=自身.モジュールパス, 識別子=結果.フォルダ or 結果.入力.get("元ファイル名"), 既定言語="VBA",
+            全文を取得=lambda 番号: ファイル本文を読む(結果, 自身.モジュールパス[番号], 全文=True),
         )
         自身.画面一覧["参照設定"].行を設定(
             [(行.get("表示名") or 行.get("名前"), 行.get("保存パス") or 行.get("外部プロジェクト相対パス"))
@@ -446,6 +458,7 @@ class 結果ビュー(QWidget):
             lambda 番号: 自身.ファイルを読む(フォーム[番号].get("保存ファイル")),
             パス一覧=[行.get("保存ファイル") for 行 in フォーム],
             識別子=結果.フォルダ or 結果.入力.get("元ファイル名"),
+            全文を取得=lambda 番号: ファイル本文を読む(結果, フォーム[番号].get("保存ファイル"), 全文=True),
         )
         自身.概要を表示(結果, プロジェクト, 情報, 保護, モジュール)
 

@@ -233,7 +233,9 @@ def 表を更新(欄, 行一覧):
 
 
 def 読み取り欄(設定=None):
-    欄 = QPlainTextEdit()
+    from .code_navigation import コード欄
+
+    欄 = コード欄() if 設定 is not None else QPlainTextEdit()
     欄.setReadOnly(True)
     if 設定 is not None:
         欄.setProperty("code", True)

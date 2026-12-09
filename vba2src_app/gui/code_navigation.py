@@ -1,8 +1,39 @@
-"""コード欄の右下に、スクロール位置に追従する先頭ボタンを置く。"""
+"""コード欄のコピーと先頭移動を提供する。"""
 
 from PySide6.QtCore import QEasingCurve, QEvent, QPoint, QPropertyAnimation
+from PySide6.QtWidgets import QApplication, QPlainTextEdit
 
 from .icon_button import 丸アイコンボタン
+
+
+class コード欄(QPlainTextEdit):
+    def __init__(自身):
+        super().__init__()
+        自身.setReadOnly(True)
+        自身.コピー本文 = 自身.toPlainText
+        自身.コピーボタン = 丸アイコンボタン(
+            "copy", "コード全体をコピー", 自身.全文をコピー, 白背景=True,
+        )
+        自身.コピーボタン.setParent(自身)
+        自身.先頭ボタン = コード先頭ボタン(自身)
+        自身.viewport().installEventFilter(自身)
+        自身.textChanged.connect(自身.コピー位置を更新)
+        自身.コピー位置を更新()
+
+    def eventFilter(自身, 対象, イベント):
+        if 対象 is 自身.viewport() and イベント.type() == QEvent.Type.Resize:
+            自身.コピー位置を更新()
+        return super().eventFilter(対象, イベント)
+
+    def コピー位置を更新(自身):
+        ボタン = 自身.コピーボタン
+        角 = 自身.viewport().geometry().topRight()
+        ボタン.move(角 + QPoint(-ボタン.width() - 10, 10))
+        ボタン.setEnabled(not 自身.document().isEmpty())
+        ボタン.raise_()
+
+    def 全文をコピー(自身):
+        QApplication.clipboard().setText(自身.コピー本文())
 
 
 class コード先頭ボタン(丸アイコンボタン):

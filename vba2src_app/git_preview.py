@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from .batch import Officeを抽出
-from .diff_rows import 内容から差分を作成, 差分項目
+from .diff_rows import 差分項目, 抽出内容の差分
 from .file_content import 内容を読む
 from .formats import 対応拡張子
 
@@ -32,7 +32,7 @@ def Office変更か(変更):
     )
 
 
-def 変更の差分(リポジトリ, 変更):
+def 変更の差分(リポジトリ, 変更, *, シートを含む=True):
     版一覧 = (変更.前, 変更.後)
     パス = Path(変更.パス)
     Office = Office変更か(変更)
@@ -48,7 +48,7 @@ def 変更の差分(リポジトリ, 変更):
             リポジトリ.ファイルを保存(版, 保存先, 上限)
             取得.append(保存先)
         if Office:
-            return Office差分(取得)
+            return Office差分(取得, シートを含む=シートを含む)
         左, 右 = (内容を読む(場所) if 場所 else None for 場所 in 取得)
     種別 = "バイナリファイル" if any(内容 and 内容.本文 is None for 内容 in (左, 右)) else "テキストファイル"
     案内 = ""
@@ -58,10 +58,10 @@ def 変更の差分(リポジトリ, 変更):
     return Git差分表示((差分項目(パス, 状態, 種別, 左, 右),), 案内)
 
 
-def Office差分(取得):
+def Office差分(取得, *, シートを含む=True):
     内容一覧, 注意, 形式 = [], [], []
     for 側, 場所 in zip(("変更前", "変更後"), 取得, strict=True):
-        結果 = Officeを抽出(場所, None) if 場所 else None
+        結果 = Officeを抽出(場所, None, シートを含む=シートを含む and 場所.suffix.lower().startswith(".xl")) if 場所 else None
         内容 = dict(結果.比較内容) if 結果 else {}
         if 場所:
             形式.append(Officeアプリ名(場所, 内容.get(Path("入力情報.json"), {}).get("ファイル形式", "")))
@@ -72,9 +72,9 @@ def Office差分(取得):
             注意.append(f"{側}のOffice抽出：{結果.状態}  {結果.診断}")
             if 結果.状態 == "失敗":
                 return Git差分表示(注意="\n".join(注意))
-    項目 = 内容から差分を作成(*内容一覧)
+    項目 = 抽出内容の差分(*内容一覧, 存在しない版=tuple(場所 is None for 場所 in 取得))
     if not 項目:
-        注意.append("抽出したVBAや設定に差分はありません。")
+        注意.append("抽出内容に差分はありません。")
     return Git差分表示(tuple(項目.values()), "\n".join(注意), "・".join(dict.fromkeys(形式)))
 
 

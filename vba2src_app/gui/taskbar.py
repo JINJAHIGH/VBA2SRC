@@ -18,7 +18,9 @@ $link.Description = 'VBA2SRC'
 $link.Save()
 $path = $env:VBA2SRC_SHORTCUT_PATH
 if ($path) {
-    Copy-Item -LiteralPath $env:VBA2SRC_SHORTCUT_STAGING -Destination $path -Force
+    if ($path -ne $env:VBA2SRC_SHORTCUT_STAGING) {
+        Copy-Item -LiteralPath $env:VBA2SRC_SHORTCUT_STAGING -Destination $path -Force
+    }
 } else {
     $appPath = Join-Path $env:VBA2SRC_SHORTCUT_DIRECTORY 'VBA2SRC.lnk'
     $programsPath = Join-Path ($shell.SpecialFolders.Item('Programs')) 'VBA2SRC.lnk'
@@ -58,10 +60,28 @@ def 起動先を取得():
     return 実行先, 引数, 作業先
 
 
-def ショートカットを用意(保存先=None):
+def ショートカットを作成(作成先, 保存先):
     実行先, 引数, 作業先 = 起動先を取得()
     システム = Path(os.environ["SystemRoot"]) / "System32"
     PowerShell = システム / "WindowsPowerShell/v1.0/powershell.exe"
+    結果 = subprocess.run(
+        [str(PowerShell), "-NoProfile", "-NonInteractive", "-Command", ショートカット作成],
+        env={
+            **os.environ,
+            "VBA2SRC_SHORTCUT_STAGING": str(作成先),
+            "VBA2SRC_SHORTCUT_PATH": str(Path(保存先).absolute()) if 保存先 is not None else "",
+            "VBA2SRC_SHORTCUT_TARGET": str(実行先),
+            "VBA2SRC_SHORTCUT_ARGUMENTS": 引数,
+            "VBA2SRC_SHORTCUT_DIRECTORY": str(作業先),
+        },
+        check=True, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True,
+    )
+    return Path(結果.stdout.decode("utf-8").strip())
+
+
+def ショートカットを用意(保存先=None):
+    _, _, 作業先 = 起動先を取得()
+    システム = Path(os.environ["SystemRoot"]) / "System32"
     subst = システム / "subst.exe"
     非表示 = dict(creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True)
     try:
@@ -80,20 +100,6 @@ def ショートカットを用意(保存先=None):
             raise OSError("ショートカット作成用の一時ドライブを割り当てられません。")
         try:
             # ピン留めで使うリンクとリンク先は、割り当て解除後も有効なパスを保存する。
-            結果 = subprocess.run(
-                [str(PowerShell), "-NoProfile", "-NonInteractive", "-Command", ショートカット作成],
-                env={
-                    **os.environ,
-                    "VBA2SRC_SHORTCUT_STAGING": f"{ドライブ}\\VBA2SRC.lnk",
-                    "VBA2SRC_SHORTCUT_PATH": str(Path(保存先).absolute()) if 保存先 is not None else "",
-                    "VBA2SRC_SHORTCUT_TARGET": str(実行先),
-                    "VBA2SRC_SHORTCUT_ARGUMENTS": 引数,
-                    "VBA2SRC_SHORTCUT_DIRECTORY": str(作業先),
-                },
-                check=True,
-                timeout=15,
-                **非表示,
-            )
+            return ショートカットを作成(f"{ドライブ}\\VBA2SRC.lnk", 保存先)
         finally:
             subprocess.run([str(subst), ドライブ, "/d"], check=True, **非表示)
-    return Path(結果.stdout.decode("utf-8").strip())

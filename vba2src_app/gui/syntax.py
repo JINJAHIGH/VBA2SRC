@@ -6,6 +6,14 @@ from pathlib import Path
 プレーン = "プレーンテキスト"
 言語一覧 = ("VBA", "SQL", "JSON", プレーン)
 
+ライト = {
+    "keyword": "#0000ff", "comment": "#008000", "string": "#ff0000", "function": "#ff00ff",
+    "system": "#007849", "procedure": "#800000", "operator": "#535353", "key": "#795e26",
+}
+ダーク = {
+    "keyword": "#85b7ff", "comment": "#8aca7c", "string": "#ff9394", "function": "#ee9cee",
+    "system": "#70d6ae", "procedure": "#ffaf83", "operator": "#c4c8d2", "key": "#f0ca8c",
+}
 
 def 言語を判定(パス, 本文):
     if パス:

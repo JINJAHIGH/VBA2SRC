@@ -165,20 +165,12 @@ class 一括画面(QWidget):
             横並び(オプション配置, 自身.まとめ, 自身.ログ, None)
         else:
             出力オプションを配置(オプション配置, 自身.まとめ, 自身.ログ)
-            自身.シート設定表示 = ラベル("", "hint")
-            配置.addWidget(自身.シート設定表示)
-            自身.比較モード.currentTextChanged.connect(自身.シート設定を表示)
-            自身.シート設定を表示()
             出力枠.hide()
             自身.ファイル出力.toggled.connect(出力枠.setVisible)
             自身.比較モード.currentTextChanged.connect(lambda モード: オプション.setVisible(モード != "通常ファイル"))
         横並び(配置, None, ボタン("検索を実行" if 自身.検索 else "比較を実行", 自身.開始, 強調=True))
         配置.addStretch()
         return 画面
-
-    def シート設定を表示(自身, *_):
-        有効 = 自身.比較モード.currentText() != "通常ファイル" and 自身.アプリ.設定.シートを含む
-        自身.シート設定表示.setText("Excelシートの比較  " + ("オン" if 有効 else "オフ"))
 
     def ファイルを選ぶ(自身):
         形式 = 対応形式 if 自身.検索 or 自身.比較モード.currentText() == "Officeファイル" else f"{全形式};;{対応形式}"
@@ -268,7 +260,10 @@ class 一括画面(QWidget):
         画面, 配置 = パネル()
         自身.案内 = ラベル("", "muted")
         自身.フォルダボタン = ボタン("出力フォルダを開く", lambda: 自身.アプリ.フォルダを表示(自身.ルート))
-        横並び(配置, 自身.案内, None, 自身.フォルダボタン)
+        操作 = 横並び(配置, 自身.案内, None, 自身.フォルダボタン)
+        if not 自身.検索:
+            自身.クリアボタン = ボタン("クリア", 自身.比較結果をクリア)
+            操作.addWidget(自身.クリアボタン)
         自身.結果タブ = QTabWidget()
         配置.addWidget(自身.結果タブ, 1)
         内容, 欄 = パネル()
@@ -364,7 +359,7 @@ class 一括画面(QWidget):
         自身.シート差分に戻る.hide()
         テキスト配置.addWidget(自身.差分, 1)
         自身.差分ページ.addWidget(テキスト画面)
-        自身.シート差分 = シート差分表(lambda: 自身.差分ページ.setCurrentIndex(0))
+        自身.シート差分 = シート差分表(自身.アプリ.設定, lambda: 自身.差分ページ.setCurrentIndex(0))
         自身.差分ページ.addWidget(自身.シート差分)
         自身.差分領域.addWidget(自身.差分ページ)
         自身.コメント欄, 内容 = パネル(余白=6, 種類="card")
@@ -425,6 +420,7 @@ class 一括画面(QWidget):
                 ))
             自身.詳細.clear()
         else:
+            自身.クリアボタン.setEnabled(True)
             件数 = Counter(項目.パス.name for 項目 in 自身.結果)
             選択肢 = [
                 f"{番号}. {項目.パス if 件数[項目.パス.name] > 1 else 項目.パス.name}"
@@ -441,6 +437,29 @@ class 一括画面(QWidget):
             自身.比較を表示()
         失敗 = sum(項目.状態 != "成功" for 項目 in 自身.結果)
         自身.アプリ.状態を表示(f"処理完了  {len(自身.結果)} 件  ・  確認が必要な対象 {失敗} 件")
+
+    def 比較結果をクリア(自身):
+        if 自身.アプリ.処理中:
+            return
+        自身.記録 = 自身.ルート = None
+        自身.結果 = []
+        自身.検索結果 = []
+        自身.検索強調 = {}
+        自身.検索窓.close()
+        自身.差分.別窓.close()
+        自身.差分.コード.固定.clear()
+        with QSignalBlocker(自身.全件):
+            自身.全件.setChecked(False)
+        for 欄 in 自身.比較欄:
+            with QSignalBlocker(欄):
+                欄.clear()
+                欄.setEnabled(False)
+        表を更新(自身.処理一覧, ())
+        自身.フォルダボタン.hide()
+        自身.クリアボタン.setEnabled(False)
+        自身.結果タブ.setCurrentIndex(0)
+        自身.比較を表示()
+        自身.アプリ.状態を表示("比較結果をクリアしました。")
 
     def 一致詳細を表示(自身, 行, *_):
         if 行 < 0:
@@ -561,7 +580,7 @@ class 一括画面(QWidget):
                 自身.差分.表示(項目, 自身.ファイルのコメント(パス),
                            識別子=(自身.記録.識別子, 自身.比較組), 言語パス=言語パス)
                 自身.差分.検索結果を表示(自身.検索強調.get(パス, {}))
-                自身.差分ページ.setCurrentIndex(int(シート))
+                自身.差分ページ.setCurrentIndex(int(シート and not 自身.差分.巡回による選択))
 
     def 次のファイルを選ぶ(自身):
         if len(自身.表示ファイル) < 2:

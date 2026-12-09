@@ -71,7 +71,7 @@ class メイン画面(QMainWindow):
         for _ in range(3):
             自身.ページ.addWidget(QWidget())
         自身.ナビボタン = QButtonGroup(自身)
-        for 番号, 名前 in enumerate(("VBAを抽出", "比較", "検索", "Git")):
+        for 番号, 名前 in enumerate(("ファイル抽出", "比較", "検索", "Git")):
             選択 = ボタン(名前, lambda _, 番号=番号: 自身.画面を切り替える(番号))
             選択.setObjectName("navigation")
             選択.setCheckable(True)
@@ -138,7 +138,7 @@ class メイン画面(QMainWindow):
 
     def 抽出画面(自身):
         画面, 配置 = パネル(余白=22)
-        配置.addWidget(ラベル("VBAを抽出", "heading"))
+        配置.addWidget(ラベル("Officeファイル抽出", "heading"))
         タブ = 自身.抽出タブ = QTabWidget()
         配置.addWidget(タブ, 1)
 
@@ -161,8 +161,6 @@ class メイン画面(QMainWindow):
         オプション, 設定配置 = パネル(余白=18, 種類="card")
         自身.ファイル出力 = QCheckBox("ファイル出力")
         設定配置.addWidget(自身.ファイル出力)
-        自身.シート設定表示 = ラベル("Excelシートの抽出  " + ("オン" if 自身.設定.シートを含む else "オフ"), "hint")
-        設定配置.addWidget(自身.シート設定表示)
         保存欄, 保存配置 = パネル(余白=0)
         自身.保存先 = パス欄(保存配置, "出力先フォルダ", 自身.設定.保存先)
         自身.保存先.setPlaceholderText("空欄の場合は対象ファイルと同じフォルダ")
@@ -497,11 +495,9 @@ class メイン画面(QMainWindow):
                 欄.setText(設定.保存先)
         if 自身.出力フォルダ名.text() == 自身.設定.出力フォルダ名:
             自身.出力フォルダ名.setText(設定.出力フォルダ名)
+        シート設定変更 = 自身.設定.シートを含む != 設定.シートを含む
         自身.設定 = 設定
-        自身.シート設定表示.setText("Excelシートの抽出  " + ("オン" if 設定.シートを含む else "オフ"))
         外観を適用(設定)
-        if 自身.一括[0] is not None:
-            自身.一括[0].シート設定を表示()
         if 自身.一括[0] is not None and 自身.一括[0].差分 is not None:
             自身.一括[0].差分.配色を反映(設定.外観 == "dark")
         if 自身.Git is not None:
@@ -511,4 +507,6 @@ class メイン画面(QMainWindow):
             自身.Git.同期概要を表示()
             自身.Git.状態アイコンを更新(設定.外観 == "dark")
             自身.Git.絞り込み.setIcon(絞り込みアイコン(設定.外観 == "dark"))
+            if シート設定変更 and not 自身.処理中:
+                自身.Git.タブを切り替える(自身.Git.タブ.currentIndex())
         自身.状態を表示("設定を保存しました。")

@@ -4,13 +4,14 @@ import json
 import re
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QSignalBlocker, Qt
-from PySide6.QtWidgets import QComboBox, QLineEdit, QTableView, QTabWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QLineEdit, QSplitter, QTableView, QTabWidget, QVBoxLayout, QWidget
 
 from ..batch import 差分行
 from ..worksheet import JSON行, シート一覧パス, セル値を表示, セル項目, 範囲項目
 from ..worksheet_compare import シート内容を読む, シート項目順, 目次を読む
+from .code_language import 構文強調
 from .results import 保存パスを取得
-from .widgets import ボタン, ラベル, 横並び, 読み取り欄
+from .widgets import パネル, ボタン, ラベル, 横並び, 読み取り欄
 
 
 class 行モデル(QAbstractTableModel):
@@ -43,7 +44,7 @@ class 行モデル(QAbstractTableModel):
 
 
 class シート表(QWidget):
-    def __init__(自身):
+    def __init__(自身, 設定):
         super().__init__()
         自身.配置 = QVBoxLayout(自身)
         自身.操作 = 横並び(自身.配置)
@@ -62,7 +63,9 @@ class シート表(QWidget):
         自身.一覧.setModel(自身.モデル)
         自身.一覧.selectionModel().currentRowChanged.connect(自身.詳細を更新)
         自身.配置.addWidget(自身.一覧, 1)
-        自身.詳細 = 読み取り欄()
+        自身.詳細 = 読み取り欄(設定)
+        自身.詳細.構文強調 = 構文強調(自身.詳細)
+        自身.詳細.構文強調.言語 = "JSON"
         自身.詳細.setMaximumHeight(155)
         自身.配置.addWidget(自身.詳細)
         自身.明細 = []
@@ -109,25 +112,36 @@ def 範囲に含まれる(番地, 範囲):
 
 
 class シートと名前定義(QTabWidget):
-    def __init__(自身, 名前定義画面):
+    def __init__(自身, 名前定義画面, 設定):
         super().__init__()
         自身.名前定義画面 = 名前定義画面
-        自身.内容 = シート表()
+        自身.内容 = シート表(設定)
         自身.addTab(自身.内容, "シート内容")
         自身.addTab(名前定義画面, "名前定義")
         自身.シート = QComboBox()
+        自身.シート.setAccessibleName("シート名")
+        自身.シート.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        自身.シート.view().setTextElideMode(Qt.TextElideMode.ElideNone)
         自身.種類 = QComboBox()
-        自身.種類.addItems(("セル", "結合", "入力規則"))
+        自身.種類.addItems(("セル", "結合", "入力規則", "保護"))
         自身.番地 = QLineEdit()
         自身.番地.setPlaceholderText("セル番地")
         自身.番地.returnPressed.connect(自身.番地に移動)
-        for ウィジェット in (自身.シート, 自身.種類, 自身.番地):
-            自身.内容.操作.addWidget(ウィジェット)
-        自身.内容.操作.addWidget(ボタン("移動", 自身.番地に移動))
-        自身.内容.操作.addStretch()
+        分割 = QSplitter(Qt.Orientation.Horizontal)
+        分割.setChildrenCollapsible(False)
+        分割.addWidget(自身.シート)
+        操作, 操作配置 = パネル(余白=0)
+        横並び(操作配置, 自身.種類, 自身.番地, ボタン("移動", 自身.番地に移動))
+        分割.addWidget(操作)
+        分割.setStretchFactor(1, 1)
+        分割.handle(1).setToolTip("左右にドラッグしてシート名の幅を調整")
+        自身.内容.操作.addWidget(分割)
         自身.シート.currentIndexChanged.connect(自身.シートを表示)
         自身.種類.currentIndexChanged.connect(自身.表を表示)
         自身.結果 = None
+        自身.シート一覧 = []
+        自身.ブック保護 = None
+        自身.表示状態 = ""
         自身.セル, 自身.範囲 = [], []
 
     def 設定(自身, 結果):
@@ -136,9 +150,11 @@ class シートと名前定義(QTabWidget):
             本文 = 自身.本文を読む(シート一覧パス) if 結果 and シート一覧パス in 結果.保存ファイル else None
             目次 = 目次を読む(本文)
             自身.シート一覧 = 目次["シート一覧"]
+            自身.ブック保護 = 目次.get("ブックの保護")
             自身.取得状態 = 目次["取得状態"] if 結果 else ""
         except (OSError, KeyError, ValueError, TypeError):
             自身.シート一覧 = []
+            自身.ブック保護 = None
             自身.取得状態 = "シート一覧を読み込めません。"
         with QSignalBlocker(自身.シート):
             自身.シート.clear()
@@ -183,6 +199,13 @@ class シートと名前定義(QTabWidget):
             ]
             自身.内容.行を設定(("セル番地", "値", "数式", "付加情報"), 行一覧,
                               [lambda 行=行: 自身.セル詳細(行) for 行 in 自身.セル])
+        elif 種類 == "保護":
+            番号 = 自身.シート.currentIndex()
+            シート保護 = 自身.シート一覧[番号].get("保護") if 番号 >= 0 else None
+            行一覧 = [(名前, 値) for 名前, 値 in (("ブック", 自身.ブック保護), ("シート", シート保護))
+                   if 値 is not None]
+            自身.内容.行を設定(("対象", "設定"), [(名前, 短い表示(値)) for 名前, 値 in 行一覧],
+                              [lambda 値=値: JSON詳細(値) for _, 値 in 行一覧])
         else:
             範囲 = [行 for 行 in 自身.範囲 if 行["項目"] == 種類]
             自身.内容.行を設定(("範囲", "設定"), [(行["範囲"], 短い表示(行.get("設定"))) for 行 in 範囲],
@@ -206,8 +229,8 @@ class シートと名前定義(QTabWidget):
 
 
 class シート差分表(シート表):
-    def __init__(自身, テキストを表示):
-        super().__init__()
+    def __init__(自身, 設定, テキストを表示):
+        super().__init__(設定)
         自身.行 = []
         自身.絞り込み = QComboBox()
         自身.絞り込み.addItems(("すべて", *セル項目, *範囲項目, "シート情報"))

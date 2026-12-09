@@ -127,7 +127,8 @@ class Office内ファイル欄(Git分割):
             自身.一覧.clear()
             for 内容, 種別, アイコン in 項目一覧:
                 名前 = 内容.パス.as_posix()
-                行 = QListWidgetItem(アイコン, 内容.パス.name)
+                表示名 = f"Excelシート / {内容.パス.name}" if 内容.種類 == "Excelシート" else 内容.パス.name
+                行 = QListWidgetItem(アイコン, 表示名)
                 行.setData(Qt.ItemDataRole.UserRole, 内容)
                 行.setData(Qt.ItemDataRole.AccessibleTextRole, f"{名前}、{種別}")
                 行.setToolTip(f"{名前}\n{種別}")

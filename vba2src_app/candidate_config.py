@@ -77,14 +77,6 @@ def Gitメールドメインを読む():
     raise 候補設定エラー("vba2src_config.py の Gitメールドメイン に有効なドメイン名を文字列で1件定義してください。")
 
 
-def 同梱Gitの絶対パス():
-    if getattr(sys, "frozen", False):
-        配布先 = Path(sys.executable).resolve().parent
-    else:
-        配布先 = Path(__file__).resolve().parents[1] / "dist" / "VBA2SRC-fast"
-    return 配布先 / "git" / "cmd" / "git.exe"
-
-
 def Git実行ファイルを読む():
     設定 = 設定を読む()
     定義 = リテラル定義(設定, Git実行ファイル設定名) if 設定 else []
@@ -92,9 +84,9 @@ def Git実行ファイルを読む():
         return None
     if len(定義) == 1:
         match 定義[0]:
-            # 設定ファイルを実行せず、既定の呼び出しだけを解釈する。
+            # 旧設定の既定値はPATH上のGitへ移行する。
             case ast.Call(func=ast.Name(id="同梱Gitの絶対パス"), args=[], keywords=[]):
-                return 同梱Gitの絶対パス()
+                return None
             case ast.Constant(value=str() as 値):
                 入力 = 値.strip()
                 if not 入力:
@@ -102,4 +94,4 @@ def Git実行ファイルを読む():
                 パス = Path(入力)
                 if "\x00" not in 入力 and パス.is_absolute():
                     return パス
-    raise 候補設定エラー("vba2src_config.py の Git実行ファイル に絶対パスの文字列か同梱Gitの絶対パス()を1件指定してください。")
+    raise 候補設定エラー("vba2src_config.py の Git実行ファイル に絶対パスまたは空の文字列を1件指定してください。")

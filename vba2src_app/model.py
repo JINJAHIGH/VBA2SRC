@@ -62,6 +62,7 @@ class 抽出結果:
 
     シート内容状態: str = "オフ"
     シート内容一覧: list = フィールド(default_factory=list)
+    ブック保護: dict | None = None
     SHA256: str | None = None
 
     @property

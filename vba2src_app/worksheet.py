@@ -123,6 +123,46 @@ def 範囲内容(ルート):
                "項目": "入力規則", "設定": 設定}
 
 
+def 保護設定(要素, 項目, パスワード項目):
+    if 要素 is None:
+        return {}
+    設定 = {名前: 要素.attrib[名前] for 名前 in 項目 if 名前 in 要素.attrib}
+    for 表示名, 属性 in パスワード項目:
+        設定[表示名] = "不明" if any(要素.get(名前) for 名前 in 属性) else "なし"
+    return 設定
+
+
+def ブックの保護設定(ブック):
+    return {
+        "ブック保護": 保護設定(
+            ブック.find("{*}workbookProtection"),
+            ("lockStructure", "lockWindows", "lockRevision"),
+            (("ブック保護パスワード", ("workbookPassword", "workbookHashValue")),
+             ("変更履歴保護パスワード", ("revisionsPassword", "revisionsHashValue"))),
+        ),
+        "ファイル共有設定": 保護設定(
+            ブック.find("{*}fileSharing"), ("readOnlyRecommended", "userName"),
+            (("書き込み予約パスワード", ("reservationPassword", "hashValue")),),
+        ),
+    }
+
+
+def シートの保護設定(ルート):
+    return {
+        "シート保護": 保護設定(
+            ルート.find("{*}sheetProtection"),
+            ("sheet", "objects", "scenarios", "formatCells", "formatColumns", "formatRows", "insertColumns",
+             "insertRows", "insertHyperlinks", "deleteColumns", "deleteRows", "selectLockedCells",
+             "sort", "autoFilter", "pivotTables", "selectUnlockedCells"),
+            (("パスワード", ("password", "hashValue")),),
+        ),
+        "編集を許可する範囲": [
+            保護設定(要素, ("name", "sqref"), (("パスワード", ("password", "hashValue")),))
+            for 要素 in ルート.findall(".//{*}protectedRanges/{*}protectedRange")
+        ],
+    }
+
+
 def シート内容を取得(アーカイブ, メイン):
     from .extract import XMLを解析, 参照パーツを解決, 関連付けを取得
 
@@ -173,6 +213,7 @@ def シート内容を取得(アーカイブ, メイン):
                 ルート = 関連XML(メイン, 関係)
                 if ルート.tag.rsplit("}", 1)[-1] != "worksheet":
                     raise ValueError("WORKSHEET_XML_INVALID")
+                項目["保護"] = シートの保護設定(ルート)
                 パーツ = 参照パーツを解決(メイン, 関係["Target"])
                 プロパティ = ルート.find("{*}sheetPr")
                 if プロパティ is not None:
@@ -204,7 +245,7 @@ def シート内容を取得(アーカイブ, メイン):
             状態.update(dict.fromkeys(状態, "読取失敗"))
             例外を記録("SHEET_CONTENT_READ_FAILED")
         一覧.append((項目, セル, 範囲))
-    return 一覧
+    return 一覧, ブックの保護設定(ブック)
 
 
 def JSON行(値):
@@ -222,7 +263,7 @@ def セル値を表示(セル値):
     return f"{値}（{種類}）"
 
 
-def シート出力を列挙(状態, 一覧):
+def シート出力を列挙(状態, 一覧, ブック保護=None):
     if 状態 == "オフ":
         return
     割当 = 保存名割当器()
@@ -237,6 +278,7 @@ def シート出力を列挙(状態, 一覧):
         yield 保存先 / "範囲.jsonl", "".join(JSON行(行) + "\n" for 行 in 範囲)
     yield シート一覧パス, json.dumps({
         "スキーマバージョン": 1, "取得状態": 状態, "シート一覧": 目次,
+        **({"ブックの保護": ブック保護} if ブック保護 is not None else {}),
     }, ensure_ascii=False, indent=2) + "\n"
 
 

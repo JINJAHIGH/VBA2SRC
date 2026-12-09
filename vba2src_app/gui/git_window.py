@@ -849,6 +849,7 @@ class Git画面:
         自身.全解除.setEnabled(自身.全選択.isEnabled())
         自身.HTML可否を更新(選択数)
         自身.コミット.setText("マージを確定" if マージ中 else f"{選択数} 件をコミット" if 選択数 else "コミット")
+        自身.コミット.setObjectName("gitAttention" if マージ中 else "accent")
         自身.コミット.setToolTip("マージを確定するには、ステージ済みの全ファイルを選択してください。"
                             if 必須を除外 else "コミット (Ctrl+Enter)")
         自身.件名.setPlaceholderText("マージの件名（任意）" if マージ中 else "コミットの件名")
@@ -919,7 +920,14 @@ class Git画面:
             自身.リポジトリを操作("ブランチを作成しています…", lambda r: r.ブランチを作成(名前.strip()), 取得する=True)
 
     def 同期を描画(自身):
-        _, 名前, 有効 = 同期表示(自身.状態)
+        操作, 名前, 有効 = 同期表示(自身.状態)
+        状態 = 自身.状態
+        注意 = 状態 and (状態.競合 or 状態.マージ中 or 状態.継続操作 or (状態.送信待ち and 状態.取得待ち))
+        強調 = "attention" if 注意 else "pending" if 操作 in ("Pull", "Push") else ""
+        if 自身.同期ボタン.property("syncState") != 強調:
+            自身.同期ボタン.setProperty("syncState", 強調)
+            自身.同期ボタン.style().unpolish(自身.同期ボタン)
+            自身.同期ボタン.style().polish(自身.同期ボタン)
         自身.同期ボタン.setText(自身.同期中 or 名前)
         自身.同期ボタン.setEnabled(有効 and not 自身.同期中)
         if 自身.同期中:
@@ -1514,12 +1522,13 @@ class Git画面:
         リポジトリ = 自身.リポジトリ
         名前 = f"{変更の表示名(変更)}   ·   {分類}"
         Office = Office変更か(変更)
+        シートを含む = 自身.アプリ.設定.シートを含む
         欄 = 自身.Office欄一覧[自身.タブ.currentIndex()]
         自身.差分をクリア("差分を読み込んでいます…", 名前, Officeを保持=Office, 読み込み中=True)
 
         def 処理():
             try:
-                return 変更の差分(リポジトリ, 変更)
+                return 変更の差分(リポジトリ, 変更, シートを含む=シートを含む)
             except (Gitエラー, OSError) as 例外:
                 return Git差分表示(注意=str(例外))
 
@@ -1574,13 +1583,15 @@ class Git画面:
         if 変更タブ and 選択 not in 範囲.ファイル:
             選択, 表示, モジュール = None, None, None
         ブランチ = 自身.状態.ブランチ or "ブランチ未選択"
+        シートを含む = 自身.アプリ.設定.シートを含む
 
         def 完了(_):
             案内 = "HTMLを保存しました。" if パスを開く(パス) else "HTMLを保存しました。ブラウザーで開けませんでした。"
             自身.通知する(f"{案内}{パス}")
 
         自身.処理する("Gitの比較をHTMLに出力しています…",
-                   lambda: Git比較をHTML保存(パス, リポジトリ, 範囲, ブランチ, 選択=選択, モジュール=モジュール, 表示内容=表示),
+                   lambda: Git比較をHTML保存(パス, リポジトリ, 範囲, ブランチ, 選択=選択,
+                                       モジュール=モジュール, 表示内容=表示, シートを含む=シートを含む),
                    完了)
 
     def モジュールを選ぶ(自身, 行):

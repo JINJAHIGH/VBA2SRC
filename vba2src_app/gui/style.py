@@ -105,6 +105,12 @@ def 外観を適用(設定):
         QToolButton#gitMenuButton:hover {{ background: {選択}; }}
         QToolButton#gitMenuButton:focus {{ border-color: {強調}; }}
         QToolButton#gitMenuButton:disabled {{ background: {背景}; color: {補助}; }}
+        QToolButton#gitMenuButton[syncState="pending"]:enabled {{ background: {強調}; border-color: {強調};
+                         color: {'#14171d' if ダーク else 'white'}; }}
+        QToolButton#gitMenuButton[syncState="attention"], QPushButton#gitAttention:enabled {{
+                         background: #b5263a; color: white; border-color: #b5263a; }}
+        QToolButton#gitMenuButton[syncState="attention"]:hover, QPushButton#gitAttention:hover:enabled {{
+                         background: #982033; }}
         QToolButton#codeLanguage {{ color: {補助}; background: transparent; border: 1px solid transparent;
                                    border-radius: 4px; padding: 2px 8px; }}
         QToolButton#codeLanguage:hover {{ color: {文字}; background: {選択}; }}
