@@ -140,6 +140,7 @@ def 外観を適用(設定):
         QListWidget#gitCommitHistory::item {{ border-radius: 6px; }}
         QListWidget#gitCommitHistory::item:selected {{ background: {選択}; }}
         QTableWidget::item:selected {{ background: {選択}; color: {文字}; }}
+        QTableView#worksheetDiff::item:selected {{ background: {選択}; color: {文字}; }}
         QLineEdit {{ min-height: 20px; padding: 4px 8px; }}
         QComboBox, QSpinBox {{ min-height: 26px; }}
         QTabWidget::pane {{ border: none; border-top: 1px solid {枠}; }}
@@ -174,6 +175,8 @@ def 外観を適用(設定):
         QPlainTextEdit#diffCode QScrollBar::add-page:vertical,
         QPlainTextEdit#diffCode QScrollBar::sub-page:vertical {{ background: transparent; }}
         QStatusBar {{ background: {サイド}; }}
+        QPlainTextEdit#runtimeLog {{ background: #111921; color: #d6e3ec; padding: 8px;
+                                     font-family: Consolas, monospace; }}
     """)
     for 部品 in アプリ.allWidgets():
         if isinstance(部品, QPlainTextEdit) and 部品.property("code"):

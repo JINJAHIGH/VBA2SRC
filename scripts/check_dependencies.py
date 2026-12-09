@@ -63,6 +63,7 @@ def メイン():
         "msoffcrypto",
         "pyopenvba.access.database",
         "PySide6.QtWidgets",
+        "pygments.lexers",
         "cryptography.hazmat.bindings._rust",
     ):
         try:

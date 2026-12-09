@@ -18,6 +18,20 @@ def 親を読む(リポジトリ, ID):
     return tuple(リポジトリ.実行("rev-list", "--parents", "-1", ID).decode().split()[1:])
 
 
+def コミット詳細を読む(リポジトリ, コミット):
+    ID = コミットを解決(リポジトリ, コミット.ID)
+    形式 = "%H%x00%P%x00%an%x00%ae%x00%aI%x00%cn%x00%ce%x00%cI%x00%s%x00%b"
+    本文 = リポジトリ.実行("show", "--no-patch", "--no-show-signature", "--encoding=UTF-8",
+                        "--format=" + 形式, ID, "--").decode("utf-8", errors="replace")
+    値 = 本文.split("\0", 9)
+    if len(値) != 10 or 値[0] != ID:
+        raise Gitエラー("コミットの詳細を読み込めませんでした。")
+    見出し = ("コミットID", "親コミット", "作成者", "作成者メール", "作成日時",
+           "コミット実行者", "実行者メール", "コミット日時", "件名", "説明")
+    値[-1] = 値[-1].rstrip("\n")
+    return dict(zip(見出し, 値, strict=True)), リポジトリ.コミットの変更(コミット)
+
+
 def コミットを比較(リポジトリ, 前, 後):
     左, 右 = (コミットを解決(リポジトリ, 指定) for 指定 in (前, 後))
     return 左, 右, リポジトリ.版の変更(左, 右)

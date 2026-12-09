@@ -1,6 +1,6 @@
 """固定表示と左端からの一時表示を、同じサイドバーで切り替える。"""
 
-from PySide6.QtCore import QEasingCurve, QEvent, QTimer, QVariantAnimation
+from PySide6.QtCore import QEasingCurve, QEvent, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import QHBoxLayout, QWidget
 
@@ -51,6 +51,7 @@ class サイドバー(QWidget):
         自身.待機.timeout.connect(自身.一時表示を閉じる)
         自身.欄.installEventFilter(自身)
         自身.端.installEventFilter(自身)
+        自身.余白.installEventFilter(自身)
         自身.寸法を更新()
         自身.配置を更新()
 
@@ -127,6 +128,11 @@ class サイドバー(QWidget):
 
     def eventFilter(自身, 部品, イベント):
         種類 = イベント.type()
+        if (種類 == QEvent.Type.MouseButtonDblClick and 部品 in (自身.欄, 自身.余白, 自身.端)
+                and イベント.button() == Qt.MouseButton.LeftButton
+                and 部品.childAt(イベント.position().toPoint()) is None):
+            自身.固定を切り替える()
+            return True
         if 部品 is 自身.端 and 種類 == QEvent.Type.Enter and not 自身.固定:
             自身.一時表示する()
         elif 自身.一時表示 and 部品 is 自身.window() and 種類 == QEvent.Type.Leave:

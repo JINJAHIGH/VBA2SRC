@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections import defaultdict
 from pathlib import Path
 
 from .paths import 保存名割当器
@@ -9,7 +10,7 @@ from .runtime import 例外を記録
 
 シート一覧パス = Path("Excelシート", "シート一覧.json")
 セル項目 = ("値", "数式", "メモ", "コメント", "リンク")
-範囲項目 = ("結合", "入力規則")
+範囲項目 = ("結合", "入力規則", "条件付き書式")
 取得済み = "取得済み"
 エスケープ文字 = re.compile(r"_x([0-9a-fA-F]{4})_")
 
@@ -123,6 +124,71 @@ def 範囲内容(ルート):
                "項目": "入力規則", "設定": 設定}
 
 
+def 範囲を整列(範囲):
+    return " ".join(sorted(set(範囲.split()), key=lambda 値: (セル順(値.split(":")[0]), 値)))
+
+
+def 書式要素(要素):
+    値 = {"要素": 要素.tag.rsplit("}", 1)[-1]}
+    if 要素.attrib:
+        値["属性"] = dict(要素.attrib)
+    if 要素.text and 要素.text.strip():
+        値["値"] = 要素.text
+    if len(要素):
+        値["子要素"] = [書式要素(子) for 子 in 要素]
+    return 値
+
+
+def 条件付き書式を読む(ルート, 書式一覧, 状態):
+    範囲別 = defaultdict(list)
+    拡張参照 = {}
+    拡張ルール = []
+    for グループ in ルート.findall(".//{*}conditionalFormatting"):
+        範囲 = 範囲を整列(グループ.get("sqref") or グループ.findtext("{*}sqref", ""))
+        if not 範囲:
+            状態["条件付き書式"] = "一部読取失敗"
+            continue
+        for 要素 in グループ.findall("{*}cfRule"):
+            属性 = {キー: 値 for キー, 値 in 要素.attrib.items() if キー not in ("dxfId", "id")}
+            ルール = {"ルール": 属性}
+            if グループ.get("pivot") is not None:
+                ルール["ピボット"] = グループ.get("pivot")
+            数式 = [子.text or "" for 子 in 要素 if 子.tag.rsplit("}", 1)[-1] in ("formula", "f")]
+            if 数式:
+                ルール["数式"] = 数式
+            設定 = [書式要素(子) for 子 in 要素 if 子.tag.rsplit("}", 1)[-1] not in ("formula", "f", "extLst")]
+            if 設定:
+                ルール["書式設定"] = 設定
+            if ID := 要素.get("dxfId"):
+                try:
+                    番号 = int(ID)
+                    if not 0 <= 番号 < len(書式一覧):
+                        raise ValueError
+                    ルール["差分書式"] = 書式一覧[番号]
+                except ValueError:
+                    状態["条件付き書式"] = "一部読取失敗"
+                    ルール["差分書式"] = {"取得状態": "未取得", "dxfId": ID}
+            if ID := 要素.findtext("{*}extLst/{*}ext/{*}id"):
+                拡張参照[ID.strip().casefold()] = (範囲, ルール)
+            if ID := 要素.get("id"):
+                拡張ルール.append((ID.strip().casefold(), 範囲, ルール))
+            else:
+                範囲別[範囲].append(ルール)
+    for ID, 範囲, ルール in 拡張ルール:
+        if ID in 拡張参照:
+            基準範囲, 基本 = 拡張参照[ID]
+            基本["拡張設定"] = ルール if 範囲 == 基準範囲 else {"適用範囲": 範囲, **ルール}
+        elif "priority" in ルール["ルール"]:
+            範囲別[範囲].append(ルール)
+    for 範囲, ルール in 範囲別.items():
+        yield {"範囲": 範囲, "項目": "条件付き書式", "設定": sorted(ルール, key=規則の優先順位)}
+
+
+def 規則の優先順位(ルール):
+    値 = ルール["ルール"].get("priority", "")
+    return (0, int(値)) if re.fullmatch(r"[0-9]+", 値) and len(値) < 12 else (1, 値)
+
+
 def 保護設定(要素, 項目, パスワード項目):
     if 要素 is None:
         return {}
@@ -179,20 +245,22 @@ def シート内容を取得(アーカイブ, メイン):
         raise ValueError("WORKSHEET_WORKBOOK_INVALID")
     関係一覧 = 関連付けを取得(アーカイブ, メイン)
     関係表 = {r["Id"]: r for r in 関係一覧}
-    共有文字列, 投稿者 = [], {}
+    共有文字列, 投稿者, 書式一覧 = [], {}, []
     共有状態 = {}
     for 関係 in 関係一覧:
         種類 = 関係["Type"].rsplit("/", 1)[-1]
-        if 種類 not in {"sharedStrings", "person"}:
+        if 種類 not in {"sharedStrings", "person", "styles"}:
             continue
         try:
             ルート = 関連XML(メイン, 関係)
             if 種類 == "sharedStrings":
                 共有文字列 = [テキスト(項目) for 項目 in ルート.findall("{*}si")]
+            elif 種類 == "styles":
+                書式一覧 = [書式要素(項目) for 項目 in ルート.findall("{*}dxfs/{*}dxf")]
             else:
                 投稿者 = {項目.get("id"): 項目.get("displayName") for 項目 in ルート.findall("{*}person")}
         except Exception:
-            共有状態["値" if 種類 == "sharedStrings" else "コメント"] = "一部読取失敗"
+            共有状態[{"sharedStrings": "値", "person": "コメント", "styles": "条件付き書式"}[種類]] = "一部読取失敗"
             例外を記録("SHEET_SHARED_PART_READ_FAILED")
 
     一覧 = []
@@ -219,7 +287,8 @@ def シート内容を取得(アーカイブ, メイン):
                 if プロパティ is not None:
                     項目["コードネーム"] = プロパティ.get("codeName")
                 セル = セル内容(ルート, 共有文字列, 状態)
-                範囲 = sorted(範囲内容(ルート), key=lambda r: (セル順(r["範囲"].split(":")[0]), JSON行(r)))
+                範囲 = sorted((*範囲内容(ルート), *条件付き書式を読む(ルート, 書式一覧, 状態)),
+                           key=lambda r: (セル順(r["範囲"].split(":")[0]), JSON行(r)))
                 シート関係 = 関連付けを取得(アーカイブ, パーツ)
                 シート関係表 = {r["Id"]: r for r in シート関係}
                 for リンク in ルート.findall("{*}hyperlinks/{*}hyperlink"):

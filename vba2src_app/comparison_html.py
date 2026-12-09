@@ -9,7 +9,17 @@ from itertools import tee
 
 from .comparison_store import コメント範囲を割り当て, ファイルを書き出す, 日本日時を表示, 比較日時を取得
 from .diff_rows import タブ桁数, 変更の種類, 変更ブロック, 差分を整列, 差分一覧を取得
-from .gui.syntax import JSONを色分け, SQLを色分け, VBAを色分け, ダーク, プレーン, ライト, 言語を判定
+from .gui.syntax import (
+    JSONを色分け,
+    SQLを色分け,
+    VBAを色分け,
+    ダーク,
+    プレーン,
+    ライト,
+    言語を判定,
+    追加言語,
+    追加言語の差分を色分け,
+)
 from .paths import 日本時間
 
 状態名 = {"変更": "changed", "追加": "added", "削除": "removed", "同一": "equal", "項目": "field", "空き": "gap"}
@@ -940,6 +950,9 @@ def コードのHTML(本文, コメント範囲, 開始位置, 文字差分, 側
 
 
 def 構文範囲を列挙(行一覧, 言語, 側):
+    if 言語 in 追加言語:
+        yield from 追加言語の差分を色分け(list(行一覧), 言語, 側.lstrip("-") or "diff")
+        return
     左状態 = 右状態 = 0
     for 種類, _, _, 本文 in 行一覧:
         範囲 = ()

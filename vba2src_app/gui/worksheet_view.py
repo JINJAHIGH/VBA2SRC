@@ -4,12 +4,22 @@ import json
 import re
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QSignalBlocker, Qt
-from PySide6.QtWidgets import QComboBox, QLineEdit, QSplitter, QTableView, QTabWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QHeaderView,
+    QLineEdit,
+    QSplitter,
+    QTableView,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
 
 from ..batch import 差分行
 from ..worksheet import JSON行, シート一覧パス, セル値を表示, セル項目, 範囲項目
 from ..worksheet_compare import シート内容を読む, シート項目順, 目次を読む
-from .code_language import 構文強調
+from .code_language import コードの言語
 from .results import 保存パスを取得
 from .widgets import パネル, ボタン, ラベル, 横並び, 読み取り欄
 
@@ -62,23 +72,31 @@ class シート表(QWidget):
         自身.モデル = 行モデル(自身)
         自身.一覧.setModel(自身.モデル)
         自身.一覧.selectionModel().currentRowChanged.connect(自身.詳細を更新)
-        自身.配置.addWidget(自身.一覧, 1)
+        自身.分割 = QSplitter(Qt.Orientation.Vertical)
+        自身.分割.setChildrenCollapsible(False)
+        自身.分割.addWidget(自身.一覧)
         自身.詳細 = 読み取り欄(設定)
-        自身.詳細.構文強調 = 構文強調(自身.詳細)
-        自身.詳細.構文強調.言語 = "JSON"
-        自身.詳細.setMaximumHeight(155)
-        自身.配置.addWidget(自身.詳細)
+        自身.言語 = コードの言語(自身.詳細)
+        自身.詳細.setMinimumHeight(88)
+        自身.分割.addWidget(自身.詳細)
+        自身.分割.setSizes([360, 155])
+        自身.配置.addWidget(自身.分割, 1)
+        自身.配置.addWidget(自身.言語, 0, Qt.AlignmentFlag.AlignRight)
         自身.明細 = []
+
+    def 詳細を表示(自身, 本文):
+        自身.言語.対象を設定("シート詳細.json" if 本文 else None)
+        自身.詳細.setPlainText(本文)
 
     def 行を設定(自身, 列, 行, 明細):
         自身.明細 = 明細
-        自身.詳細.clear()
+        自身.詳細を表示("")
         自身.モデル.更新(列, 行)
         if 行:
             自身.一覧.selectRow(0)
 
     def 詳細を更新(自身, 現在, _以前):
-        自身.詳細.setPlainText(自身.明細[現在.row()]() if 現在.isValid() else "")
+        自身.詳細を表示(自身.明細[現在.row()]() if 現在.isValid() else "")
 
 
 def JSON詳細(値):
@@ -123,7 +141,7 @@ class シートと名前定義(QTabWidget):
         自身.シート.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
         自身.シート.view().setTextElideMode(Qt.TextElideMode.ElideNone)
         自身.種類 = QComboBox()
-        自身.種類.addItems(("セル", "結合", "入力規則", "保護"))
+        自身.種類.addItems(("セル", *範囲項目, "保護"))
         自身.番地 = QLineEdit()
         自身.番地.setPlaceholderText("セル番地")
         自身.番地.returnPressed.connect(自身.番地に移動)
@@ -208,8 +226,14 @@ class シートと名前定義(QTabWidget):
                               [lambda 値=値: JSON詳細(値) for _, 値 in 行一覧])
         else:
             範囲 = [行 for 行 in 自身.範囲 if 行["項目"] == 種類]
-            自身.内容.行を設定(("範囲", "設定"), [(行["範囲"], 短い表示(行.get("設定"))) for 行 in 範囲],
-                              [lambda 行=行: JSON詳細(行) for 行 in 範囲])
+            if 種類 == "条件付き書式":
+                列 = ("適用範囲", "ルール数", "ルールの種類")
+                行一覧 = [(行["範囲"], len(行["設定"]),
+                         "、".join(規則["ルール"].get("type", "不明") for 規則 in 行["設定"])) for 行 in 範囲]
+            else:
+                列 = ("範囲", "設定")
+                行一覧 = [(行["範囲"], 短い表示(行.get("設定"))) for 行 in 範囲]
+            自身.内容.行を設定(列, 行一覧, [lambda 行=行: JSON詳細(行) for 行 in 範囲])
 
     def 番地に移動(自身):
         番地 = 自身.番地.text().strip().upper().replace("$", "")
@@ -223,7 +247,7 @@ class シートと名前定義(QTabWidget):
                 return
         if 自身.種類.currentText() == "セル" and re.fullmatch(r"[A-Z]+[1-9][0-9]*", 番地):
             自身.内容.状態.setText(f"{自身.表示状態}  ・  {番地} に保存されたセルデータはありません。")
-            自身.内容.詳細.setPlainText(自身.セル詳細({"番地": 番地}))
+            自身.内容.詳細を表示(自身.セル詳細({"番地": 番地}))
         else:
             自身.内容.状態.setText(f"{自身.表示状態}  ・  {番地} に対応する行がありません。")
 
@@ -232,24 +256,58 @@ class シート差分表(シート表):
     def __init__(自身, 設定, テキストを表示):
         super().__init__(設定)
         自身.行 = []
+        自身.一覧.setObjectName("worksheetDiff")
+        自身.差分のみ = QCheckBox("差分のみ表示")
         自身.絞り込み = QComboBox()
         自身.絞り込み.addItems(("すべて", *セル項目, *範囲項目, "シート情報"))
         自身.操作.addWidget(自身.絞り込み)
+        自身.操作.addWidget(自身.差分のみ)
         自身.操作.addStretch()
         自身.操作.addWidget(ボタン("テキスト差分", テキストを表示))
         自身.絞り込み.currentIndexChanged.connect(自身.表を表示)
+        自身.差分のみ.toggled.connect(自身.表を表示)
 
     def 設定(自身, 項目):
         自身.状態.setText(項目.注記 or ("同一" if 項目.状態 == "同一" else ""))
         自身.行 = []
-        for _, キー, 旧, _, 新 in sorted(差分行(項目.左 or {}, 項目.右 or {}), key=lambda 行: シート項目順(行[1])):
+        明細 = 差分行(項目.左 or {}, 項目.右 or {}, 同一の項目を含む=True)
+        for 状態, キー, 旧, _, 新 in sorted(明細, key=lambda 行: シート項目順(行[1])):
             番地, _, 種類 = キー.partition(" / ")
-            自身.行.append((番地, 種類, 旧, 新))
+            自身.行.append((番地, 種類, 旧, 新, 状態))
         自身.表を表示()
 
     def 表を表示(自身, *_):
         種類 = 自身.絞り込み.currentText()
-        行一覧 = [行 for 行 in 自身.行 if 種類 in ("すべて", 行[1]) or (種類 == "シート情報" and 行[0] == "シート")]
-        自身.行を設定(("番地・範囲", "項目", "基準", "比較対象"), 行一覧, [
-            lambda 行=行: f"{行[0]}  {行[1]}\n\n基準\n{行[2]}\n\n比較対象\n{行[3]}" for 行 in 行一覧
+        行一覧 = [行 for 行 in 自身.行 if (not 自身.差分のみ.isChecked() or 行[4] != "同一")
+               and (種類 in ("すべて", 行[1]) or 種類 == "シート情報" and 行[0] in ("シート", "ブック"))]
+        表示行 = [(番地, 項目, 状態, *(
+            (条件付き書式の概要(旧), 条件付き書式の概要(新)) if 項目 == "条件付き書式" else (旧, 新)
+        )) for 番地, 項目, 旧, 新, 状態 in 行一覧]
+        自身.行を設定(("番地・範囲", "項目", "状態", "基準", "比較対象"), 表示行, [
+            lambda 行=行: JSON詳細({"番地・範囲": 行[0], "項目": 行[1], "状態": 行[4],
+                                "基準": JSON値(行[2]), "比較対象": JSON値(行[3])}) for 行 in 行一覧
         ])
+        見出し = 自身.一覧.horizontalHeader()
+        見出し.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        見出し.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+
+
+def 条件付き書式の概要(値):
+    内容 = JSON値(値)
+    if not isinstance(内容, list):
+        return 値
+    return " / ".join(
+        " ".join(項目 for 項目 in (
+            規則["ルール"].get("type", "不明"), 規則["ルール"].get("operator", ""),
+            ", ".join(規則.get("数式", [])),
+        ) if 項目) for 規則 in 内容
+    )
+
+
+def JSON値(値):
+    if 値.startswith(("{", "[")):
+        try:
+            return json.loads(値)
+        except ValueError:
+            pass
+    return 値

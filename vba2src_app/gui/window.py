@@ -5,6 +5,7 @@ from dataclasses import replace
 from pathlib import Path
 from queue import SimpleQueue
 from threading import Thread
+from time import monotonic
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
@@ -30,6 +31,7 @@ from .. import __version__, preferences
 from ..paths import 既定の結果フォルダ名, 結果フォルダ名
 from ..preferences import 設定を保存, 設定を読む
 from .icon_button import 丸アイコンボタン
+from .log_view import ログの別窓, 実行ログ
 from .sidebar import サイドバー
 from .style import 外観を適用
 from .widgets import (
@@ -102,7 +104,11 @@ class メイン画面(QMainWindow):
         自身.進捗.hide()
         自身.処理案内.hide()
         自身.処理中 = False
-        自身.状態を表示("ファイルを選択してください。")
+        自身.実行ログ = 実行ログ(自身)
+        自身.ログの窓 = None
+        自身.実行分類 = None
+        自身.完了情報 = None
+        自身.状態を表示("ファイルを選択してください。", 分類="アプリ")
         自身.トレイ = None
         自身.終了予約 = False
         自身.通知 = SimpleQueue()
@@ -281,12 +287,13 @@ class メイン画面(QMainWindow):
         if 実行.メッセージ:
             案内 = 実行.メッセージ + (f"  保存先：{実行.フォルダ}" if 実行.フォルダ else "")
         else:
-            案内 = f"抽出結果：{実行.結果.状態}  ・  {実行.経過秒:.2f} 秒"
+            案内 = f"抽出結果：{実行.結果.状態}"
             if 結果 and 結果.フォルダ is None:
                 案内 += "  ・  閲覧のみ"
             if 実行.終了コード == 3:
                 案内 += "  ・  概要の「事象の詳細」を確認してください。"
-        自身.状態を表示(案内 + (f"  ・  {実行.設定の注意}" if 実行.設定の注意 else ""))
+        水準 = "ERROR" if 実行.メッセージ or 実行.結果.状態 == "失敗" else "WARNING" if 実行.終了コード == 3 else "INFO"
+        自身.状態を表示(案内 + (f"  ・  {実行.設定の注意}" if 実行.設定の注意 else ""), 水準=水準)
 
     def 結果を読む(自身, パス):
         from .results import 結果を読む
@@ -335,17 +342,33 @@ class メイン画面(QMainWindow):
         if フォルダ and not パスを開く(フォルダ):
             自身.状態を表示(f"フォルダを表示できませんでした。{フォルダ}")
 
-    def 状態を表示(自身, メッセージ):
-        概要 = メッセージ.partition("\n")[0]
+    def 現在の処理分類(自身):
+        番号 = 自身.ナビボタン.checkedId()
+        return ("抽出", "比較", "検索", "Git")[番号] if 0 <= 番号 < 4 else "アプリ"
+
+    def 状態を表示(自身, メッセージ, *, 分類=None, 水準=None):
+        概要, 改行, 詳細 = メッセージ.partition("\n")
+        if 自身.完了情報 is not None and not 自身.処理中:
+            処理分類, 経過 = 自身.完了情報
+            分, 秒 = divmod(int(経過), 60)
+            時間 = (f"{分}分" if 分 else "") + f"{秒}秒"
+            概要 += f"（{時間}）"
+            分類 = 分類 or 処理分類
         if 自身.処理中:
             自身.処理案内.setText(概要)
         else:
             自身.statusBar().showMessage(概要)
-        自身.statusBar().setToolTip(メッセージ)
+        自身.statusBar().setToolTip(概要 + 改行 + 詳細)
+        分類 = 分類 or (自身.実行分類 if 自身.処理中 else 自身.現在の処理分類())
+        水準 = 水準 or ("ERROR" if any(語 in 概要 for 語 in ("失敗", "できません")) else "INFO")
+        自身.実行ログ.書く(分類, 概要 + 改行 + 詳細, 水準)
 
-    def 処理を開始(自身, メッセージ, 処理, 完了処理):
+    def 処理を開始(自身, メッセージ, 処理, 完了処理, *, 分類=None):
         if 自身.処理中:
             return False
+        開始 = monotonic()
+        分類 = 分類 or 自身.現在の処理分類()
+        自身.実行分類 = 分類
         自身.処理中 = True
         自身.完了処理 = 完了処理
         自身.statusBar().clearMessage()
@@ -358,9 +381,12 @@ class メイン画面(QMainWindow):
         # ワーカーが触るのは入力値とデータだけ。ウィジェットの変更はタイマー経由で行う。
         def 実行():
             try:
-                自身.通知.put(("完了", 処理()))
+                with 自身.実行ログ.収集(分類):
+                    応答 = 処理()
             except Exception as 例外:
-                自身.通知.put(("失敗", 例外))
+                自身.通知.put(("失敗", (例外, monotonic() - 開始, 分類)))
+            else:
+                自身.通知.put(("完了", (応答, monotonic() - 開始, 分類)))
 
         Thread(target=実行, daemon=True).start()
         自身.タイマー.start()
@@ -381,14 +407,18 @@ class メイン画面(QMainWindow):
             自身.処理案内.hide()
             自身.ページ.setEnabled(True)
             自身.設定ボタン.setEnabled(True)
+            値, 経過, 分類 = 値
+            自身.完了情報 = 分類, 経過
             try:
                 if 種類 == "失敗":
                     raise 値
                 自身.完了処理(値)
             except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError) as 例外:
                 自身.状態を表示(f"処理を完了できませんでした。{例外}")
-            if not 自身.処理中 and not 自身.statusBar().currentMessage():
-                自身.状態を表示("処理が完了しました。")
+            finally:
+                if not 自身.処理中 and not 自身.statusBar().currentMessage():
+                    自身.状態を表示("処理が完了しました。")
+                自身.完了情報 = None
             if 自身.終了予約 and not 自身.処理中:
                 自身.終了する()
             break
@@ -458,6 +488,15 @@ class メイン画面(QMainWindow):
             return
         設定画面(自身, 自身.設定, 自身.設定を反映).exec()
 
+    def ログを開く(自身):
+        if 自身.ログの窓 is None:
+            自身.ログの窓 = ログの別窓(自身, 自身.実行ログ)
+            自身.ログの窓.finished.connect(lambda *_: setattr(自身, "ログの窓", None))
+        else:
+            自身.ログの窓.showNormal()
+            自身.ログの窓.raise_()
+        return 自身.ログの窓
+
     def 設定の復旧を案内(自身):
         _, 問題 = preferences.設定を診断()
         if not 問題:
@@ -509,4 +548,4 @@ class メイン画面(QMainWindow):
             自身.Git.絞り込み.setIcon(絞り込みアイコン(設定.外観 == "dark"))
             if シート設定変更 and not 自身.処理中:
                 自身.Git.タブを切り替える(自身.Git.タブ.currentIndex())
-        自身.状態を表示("設定を保存しました。")
+        自身.状態を表示("設定を保存しました。", 分類="設定")

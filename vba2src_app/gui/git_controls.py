@@ -174,11 +174,19 @@ class Office内ファイル欄(Git分割):
 
 class 履歴の文面(QLabel):
     選択 = Signal()
+    詳細 = Signal()
 
     def mousePressEvent(自身, イベント):
         if イベント.button() == Qt.MouseButton.LeftButton:
             自身.選択.emit()
         super().mousePressEvent(イベント)
+
+    def mouseDoubleClickEvent(自身, イベント):
+        if イベント.button() == Qt.MouseButton.LeftButton:
+            自身.詳細.emit()
+            イベント.accept()
+        else:
+            super().mouseDoubleClickEvent(イベント)
 
 
 class 履歴一覧(QListWidget):
@@ -197,6 +205,7 @@ class 履歴一覧(QListWidget):
         文面.setContentsMargins(8, 6, 8, 6)
         文面.setToolTip(項目.toolTip())
         文面.選択.connect(lambda: 自身.setCurrentItem(項目))
+        文面.詳細.connect(lambda: 自身.itemDoubleClicked.emit(項目))
         項目.setSizeHint(文面.sizeHint())
         項目.setText("")
         項目.setData(Qt.ItemDataRole.AccessibleTextRole, 本文)

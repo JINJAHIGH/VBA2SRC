@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..preferences import GUI設定, 設定を保存
+from .log_view import ログ画面
 from .password_settings import 候補設定
 from .startup import 自動起動の登録を書き込む, 自動起動の登録を読む
 from .style import コード書体, 標準画面書体
@@ -40,6 +41,8 @@ class 設定画面(QDialog):
         タブ.addTab(解析, "ファイル解析")
         自身.保護設定 = 候補設定(設定.VBA候補)
         タブ.addTab(自身.保護設定, "定型パスワード")
+        自身.ログ = ログ画面(親.実行ログ, 別窓を開く=親.ログを開く)
+        タブ.addTab(自身.ログ, "ログ")
         自身.保存先 = パス欄(解析内容, "既定の出力先フォルダ")
         解析内容.addWidget(ラベル("空欄の場合は対象ファイルと同じフォルダ", "hint"))
         自身.シートを含む = QCheckBox("Excelシートの内容を取得する")

@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from difflib import SequenceMatcher
-from itertools import groupby, zip_longest
+from itertools import groupby, takewhile, zip_longest
 from pathlib import Path
 
 from .batch import 差分行, 情報の種類, 比較に使う内容, 比較対象一覧
@@ -20,6 +20,22 @@ def 変更ブロック(行一覧):
         番号 for 番号, 行 in enumerate(行一覧)
         if 行[0] in 変更の種類 and (番号 == 0 or 行一覧[番号 - 1][0] not in 変更の種類)
     ]
+
+
+def 差分のみの行番号(行一覧):
+    見出し = None
+    for 番号, (種類, *_) in enumerate(行一覧):
+        if 種類 == "項目":
+            見出し = 番号
+            if 番号 + 1 == len(行一覧) or 行一覧[番号 + 1][0] == "項目":
+                # 比較不可などの注記には値の行がない。
+                yield 番号
+                見出し = None
+        elif 種類 in 変更の種類:
+            if 見出し is not None:
+                yield 見出し
+                見出し = None
+            yield 番号
 
 
 def 変更文字の範囲(旧, 新):
@@ -124,14 +140,21 @@ class 差分項目:
     def 全文の行(自身, 行一覧):
         左, 右 = 表示内容を取得(自身.左, 自身.右)
         統合番号 = list(range(len(行一覧)))
-        if 自身.種類 == シート差分の種類 or 自身.状態 == "同一" or not (isinstance(左, dict) or isinstance(右, dict)):
+        シート = 自身.種類 == シート差分の種類
+        if (自身.状態 == "同一" and not シート) or not (isinstance(左, dict) or isinstance(右, dict)):
             return 行一覧, 統合番号
-        # 統合表示では変更された項目のみ。左右の表示では同じ値の項目も含める。
         項目番号 = {行[3]: 番号 for 番号, 行 in enumerate(行一覧) if 行[0] == "項目"}
-        全行 = list(明細行を整形(差分行(左, 右, 同一の項目を含む=True), 項目表示=True))
-        対応 = []
+        明細 = 差分行(左, 右, 同一の項目を含む=True)
+        注記 = []
+        if シート:
+            明細 = sorted(明細, key=lambda 行: シート項目順(行[1]))
+            見出し = {キー for _, キー, *_ in 明細}
+            注記 = list(takewhile(lambda 行: 行[0] == "項目" and 行[3] not in 見出し, 行一覧))
+        内容 = list(明細行を整形(明細, 項目表示=True))
+        全行 = [*注記, *内容]
+        対応 = list(range(len(注記)))
         元 = None
-        for 行 in 全行:
+        for 行 in 内容:
             if 行[0] == "項目":
                 元 = 項目番号.get(行[3])
             対応.append(元)

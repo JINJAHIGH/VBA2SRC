@@ -6,7 +6,20 @@ from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QColor, QSyntaxHighlighter, QTextCharFormat
 from PySide6.QtWidgets import QDialog, QLineEdit, QListWidget, QListWidgetItem, QToolButton, QVBoxLayout
 
-from .syntax import JSONを色分け, SQLを色分け, VBAを色分け, ダーク, プレーン, ライト, 言語を判定, 言語一覧
+from .syntax import (
+    JSONを色分け,
+    SQL差分の構文,
+    SQL差分行を色分け,
+    VBAを色分け,
+    コードを色分け,
+    ダーク,
+    プレーン,
+    ライト,
+    言語を判定,
+    言語一覧,
+    追加言語,
+    追加言語の差分を色分け,
+)
 
 補助面文字 = re.compile(r"[\U00010000-\U0010ffff]")
 状態ビット数 = 15
@@ -24,6 +37,8 @@ class 構文強調(QSyntaxHighlighter):
         自身.言語 = プレーン
         自身.ダーク = None
         自身.文字形式 = {}
+        自身.解析キー = None
+        自身.解析済み = []
         自身.配色を反映(コード.palette().base().color().lightness() < 128)
 
     def 配色を反映(自身, 暗い):
@@ -44,7 +59,26 @@ class 構文強調(QSyntaxHighlighter):
         差分 = getattr(自身.コード, "差分行", ())
         番号 = 自身.currentBlock().blockNumber()
         種類 = 差分[番号][0] if 番号 < len(差分) else "同一"
-        if 自身.言語 == "SQL":
+        元の行 = getattr(自身.コード, "構文元", None)
+        SQL絞り込み = 自身.言語 == "SQL" and 元の行 is not None and len(元の行[0]) != len(元の行[1])
+        if 自身.言語 in 追加言語 or SQL絞り込み:
+            文書 = 自身.document()
+            キー = (自身.言語, 文書.revision())
+            if 自身.解析キー != キー:
+                自身.解析キー = キー
+                if 元の行 is not None:
+                    行一覧, 表示番号 = 元の行
+                    if SQL絞り込み:
+                        全体 = list(SQL差分の構文(行一覧, 自身.コード.側))
+                    else:
+                        全体 = 追加言語の差分を色分け(行一覧, 自身.言語, 自身.コード.側)
+                    自身.解析済み = [全体[行番号] for 行番号 in 表示番号]
+                elif 差分:
+                    自身.解析済み = 追加言語の差分を色分け(差分, 自身.言語, 自身.コード.側)
+                else:
+                    自身.解析済み = コードを色分け(自身.言語, 文書.toPlainText().split("\n"))
+            範囲 = 自身.解析済み[番号] if 番号 < len(自身.解析済み) else ()
+        elif 自身.言語 == "SQL":
             範囲 = 自身.SQL行を強調(行, 種類)
         elif 種類 in {"空き", "項目"}:
             return
@@ -63,20 +97,8 @@ class 構文強調(QSyntaxHighlighter):
 
     def SQL行を強調(自身, 行, 種類):
         状態 = max(0, 自身.previousBlockState())
-        if 種類 in {"空き", "項目"}:
-            自身.setCurrentBlockState(状態 if 種類 == "空き" else 0)
-            return ()
-        # 統合差分では両版のブロックコメントや文字列の継続状態を独立して持つ。
         左, 右 = 状態 >> 状態ビット数, 状態 & 状態マスク
-        if 種類 == "削除":
-            範囲, 左 = SQLを色分け(行, 左)
-        else:
-            同じ状態 = 左 == 右
-            範囲, 右 = SQLを色分け(行, 右)
-            if 種類 != "追加":
-                旧範囲, 左 = (範囲, 右) if 同じ状態 else SQLを色分け(行, 左)
-                if getattr(自身.コード, "側", None) == "old":
-                    範囲 = 旧範囲
+        範囲, 左, 右 = SQL差分行を色分け(行, 種類, getattr(自身.コード, "側", "diff"), 左, 右)
         自身.setCurrentBlockState((min(左, 状態マスク) << 状態ビット数) | min(右, 状態マスク))
         return 範囲
 
@@ -111,7 +133,8 @@ class 言語の検索窓(QDialog):
 
     def 絞り込む(自身, 語句):
         検索 = 語句.strip().casefold()
-        別名 = {"VBA": "visual basic", "SQL": "sql server t-sql tsql", プレーン: "plain text plaintext"}
+        別名 = {"VBA": "visual basic", "SQL": "sql server t-sql tsql", プレーン: "plain text plaintext",
+               **{言語: " ".join(値) for 言語, 値 in 追加言語.items()}}
         表示行 = []
         for 行 in range(自身.候補.count()):
             項目 = 自身.候補.item(行)
@@ -148,6 +171,7 @@ class コードの言語(QToolButton):
         自身.setObjectName("codeLanguage")
         自身.setToolTip("構文ハイライトの言語を選択")
         自身.clicked.connect(自身.選択を開く)
+        自身.ボタン一覧 = [自身]
         自身.強調一覧 = []
         for コード in コード一覧:
             コード.構文強調 = 構文強調(コード)
@@ -155,17 +179,28 @@ class コードの言語(QToolButton):
         自身.選択済み = {}
         自身.対象を設定(None)
 
+    def 同じ操作を作る(自身):
+        ボタン = QToolButton()
+        ボタン.setObjectName("codeLanguage")
+        ボタン.setToolTip(自身.toolTip())
+        ボタン.clicked.connect(自身.選択を開く)
+        自身.ボタン一覧.append(ボタン)
+        自身.反映(更新=False)
+        return ボタン
+
     def 対象を設定(自身, パス, 本文="", *, 識別子=None, 既定=None):
         自身.対象 = (識別子, パス) if パス else None
         自身.選択 = 自身.選択済み.get(自身.対象)
         自身.自動 = 既定 or 言語を判定(パス, 本文)
-        自身.setEnabled(bool(パス or 本文))
+        自身.対象あり = bool(パス or 本文)
         自身.反映(更新=False)
 
     def 反映(自身, *, 更新=True):
         言語 = 自身.選択 or 自身.自動
-        自身.setText(言語)
-        自身.setAccessibleName(f"コードの言語を変更（現在は{言語}）")
+        for ボタン in 自身.ボタン一覧:
+            ボタン.setEnabled(自身.対象あり)
+            ボタン.setText(言語)
+            ボタン.setAccessibleName(f"コードの言語を変更（現在は{言語}）")
         for 強調 in 自身.強調一覧:
             if 強調.言語 != 言語:
                 強調.言語 = 言語

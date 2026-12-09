@@ -1,10 +1,29 @@
 """VBAとTransact-SQLを、コード欄の文字位置に合わせて色分けする。"""
 
 import re
+from bisect import bisect_right
+from functools import cache
 from pathlib import Path
 
+from pygments.lexers import get_lexer_by_name
+from pygments.token import Comment, Keyword, Name, Number, Operator, String
+
 プレーン = "プレーンテキスト"
-言語一覧 = ("VBA", "SQL", "JSON", プレーン)
+追加言語 = {
+    "Python": ("python", ".py .pyw .pyi"), "JavaScript": ("javascript", ".js .mjs .cjs"),
+    "JSX": ("jsx", ".jsx"), "TypeScript": ("typescript", ".ts .mts .cts"),
+    "TSX": ("tsx", ".tsx"), "HTML": ("html", ".html .htm .xhtml"),
+    "CSS": ("css", ".css"), "SCSS": ("scss", ".scss"), "XML": ("xml", ".xml .xsd .xsl .svg .xaml"),
+    "YAML": ("yaml", ".yaml .yml"), "Markdown": ("markdown", ".md .markdown"),
+    "PowerShell": ("powershell", ".ps1 .psm1 .psd1"), "Bash": ("bash", ".sh .bash .zsh"),
+    "Windows Batch": ("bat", ".bat .cmd"), "C": ("c", ".c .h"),
+    "C++": ("cpp", ".cpp .cc .cxx .hpp .hh"), "C#": ("csharp", ".cs"),
+    "Java": ("java", ".java"), "Go": ("go", ".go"), "Rust": ("rust", ".rs"),
+    "PHP": ("php", ".php"), "Ruby": ("ruby", ".rb"), "VB.NET": ("vbnet", ".vb"),
+    "INI": ("ini", ".ini .cfg"), "TOML": ("toml", ".toml"), "Dockerfile": ("docker", ".dockerfile"),
+}
+拡張子別言語 = {拡張子: 言語 for 言語, (_, 拡張子一覧) in 追加言語.items() for 拡張子 in 拡張子一覧.split()}
+言語一覧 = ("VBA", "SQL", "JSON", *追加言語, プレーン)
 
 ライト = {
     "keyword": "#0000ff", "comment": "#008000", "string": "#ff0000", "function": "#ff00ff",
@@ -14,6 +33,19 @@ from pathlib import Path
     "keyword": "#85b7ff", "comment": "#8aca7c", "string": "#ff9394", "function": "#ee9cee",
     "system": "#70d6ae", "procedure": "#ffaf83", "operator": "#c4c8d2", "key": "#f0ca8c",
 }
+# VS Code Light+ / Dark+ のトークン色。既存のVBA、SQL、JSONの色は共通パレットを維持する。
+追加色 = {
+    "keyword": ("#0000ff", "#569cd6"), "comment": ("#008000", "#6a9955"),
+    "string": ("#a31515", "#ce9178"), "function": ("#795e26", "#dcdcaa"),
+    "type": ("#267f99", "#4ec9b0"), "number": ("#098658", "#b5cea8"),
+    "variable": ("#001080", "#9cdcfe"), "attribute": ("#e50000", "#9cdcfe"),
+    "operator": ("#000000", "#d4d4d4"), "tag": ("#800000", "#569cd6"),
+}
+for 分類, (明, 暗) in 追加色.items():
+    ライト["vscode-" + 分類] = 明
+    ダーク["vscode-" + 分類] = 暗
+
+
 
 def 言語を判定(パス, 本文):
     if パス:
@@ -27,6 +59,10 @@ def 言語を判定(パス, 本文):
             return "JSON"
         if 拡張子 in {"", ".txt"} and {"VBAソース", "VBAまとめ"}.intersection(パス.parts):
             return "VBA"
+        if 拡張子 in 拡張子別言語:
+            return 拡張子別言語[拡張子]
+        if パス.name.lower() in {"dockerfile", "containerfile"}:
+            return "Dockerfile"
         if 拡張子 not in {"", ".txt"}:
             return プレーン
     if re.search(
@@ -191,3 +227,74 @@ def JSONを色分け(行):
             yield 左, 一致[0].rfind('"') + 左 + 1, "key"
         else:
             yield 左, 右, "string" if 一致[0].startswith('"') else "keyword"
+
+
+@cache
+def 字句解析器(言語):
+    return get_lexer_by_name(追加言語[言語][0])
+
+
+トークン色 = (
+    (Comment, "comment"), (Keyword.Type, "type"), (Keyword, "keyword"),
+    (String, "string"), (Number, "number"), (Name.Function, "function"),
+    (Name.Class, "type"), (Name.Namespace, "type"), (Name.Tag, "tag"),
+    (Name.Attribute, "attribute"), (Name.Variable, "variable"), (Name.Builtin, "type"),
+    (Operator, "operator"),
+)
+
+
+def コードを色分け(言語, 行一覧):
+    """連続する行をまとめて解析し、複数行の文字列やコメントの状態を維持する。"""
+    開始一覧 = [0]
+    for 行 in 行一覧:
+        開始一覧.append(開始一覧[-1] + len(行) + 1)
+    結果 = [[] for _ in 行一覧]
+    for 開始, トークン, 文字列 in 字句解析器(言語).get_tokens_unprocessed("\n".join(行一覧)):
+        色 = next((色 for 種類, 色 in トークン色 if トークン in 種類), None)
+        if 色 is None or not 文字列.strip():
+            continue
+        番号 = bisect_right(開始一覧, 開始) - 1
+        終了 = 開始 + len(文字列)
+        while 番号 < len(行一覧) and 開始一覧[番号] < 終了:
+            基準 = 開始一覧[番号]
+            左, 右 = max(0, 開始 - 基準), min(len(行一覧[番号]), 終了 - 基準)
+            if 左 < 右:
+                結果[番号].append((左, 右, "vscode-" + 色))
+            番号 += 1
+    return 結果
+
+
+def 追加言語の差分を色分け(行一覧, 言語, 側):
+    結果 = [[] for _ in 行一覧]
+    側一覧 = ("old", "new") if 側 == "diff" else (側,)
+    for 列 in 側一覧:
+        除外 = "追加" if 列 == "old" else "削除"
+        対象 = [(番号, 行[3]) for 番号, 行 in enumerate(行一覧) if 行[0] not in (除外, "空き", "項目")]
+        範囲 = コードを色分け(言語, [本文 for _, 本文 in 対象])
+        for (番号, _), 色 in zip(対象, 範囲, strict=True):
+            結果[番号] = 色
+    return 結果
+
+
+def SQL差分行を色分け(本文, 種類, 側, 左, 右):
+    if 種類 == "項目":
+        return (), 0, 0
+    if 種類 == "空き":
+        return (), 左, 右
+    if 種類 == "削除":
+        範囲, 左 = SQLを色分け(本文, 左)
+    else:
+        同じ状態 = 左 == 右
+        範囲, 右 = SQLを色分け(本文, 右)
+        if 種類 != "追加":
+            旧範囲, 左 = (範囲, 右) if 同じ状態 else SQLを色分け(本文, 左)
+            if 側 == "old":
+                範囲 = 旧範囲
+    return 範囲, 左, 右
+
+
+def SQL差分の構文(行一覧, 側):
+    左 = 右 = 0
+    for 種類, _, _, 本文 in 行一覧:
+        範囲, 左, 右 = SQL差分行を色分け(本文, 種類, 側, 左, 右)
+        yield 範囲

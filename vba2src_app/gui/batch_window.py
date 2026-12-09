@@ -342,7 +342,7 @@ class 一括画面(QWidget):
         自身.差分一覧.setMinimumWidth(120)
         自身.差分一覧.currentCellChanged.connect(自身.差分を表示)
         自身.差分領域.addWidget(自身.差分一覧)
-        自身.差分 = 差分ビュー(自身.アプリ.設定, 自身.行コメントを開く)
+        自身.差分 = 差分ビュー(自身.アプリ.設定, 自身.行コメントを開く, 絞り込み=True)
         自身.差分.巡回を設定(lambda: 自身.表示パス, 自身.次のファイルを選ぶ)
         自身.検索表示パス = None
         自身.検索結果 = []
@@ -360,6 +360,8 @@ class 一括画面(QWidget):
         テキスト配置.addWidget(自身.差分, 1)
         自身.差分ページ.addWidget(テキスト画面)
         自身.シート差分 = シート差分表(自身.アプリ.設定, lambda: 自身.差分ページ.setCurrentIndex(0))
+        自身.差分.差分のみ.toggled.connect(自身.シート差分.差分のみ.setChecked)
+        自身.シート差分.差分のみ.toggled.connect(自身.差分.差分のみ.setChecked)
         自身.差分ページ.addWidget(自身.シート差分)
         自身.差分領域.addWidget(自身.差分ページ)
         自身.コメント欄, 内容 = パネル(余白=6, 種類="card")
@@ -450,6 +452,7 @@ class 一括画面(QWidget):
         自身.差分.コード.固定.clear()
         with QSignalBlocker(自身.全件):
             自身.全件.setChecked(False)
+        自身.差分.差分のみ.setChecked(False)
         for 欄 in 自身.比較欄:
             with QSignalBlocker(欄):
                 欄.clear()
@@ -692,7 +695,7 @@ class 一括画面(QWidget):
             for パス in パス一覧:
                 if パス not in 自身.比較ファイル:
                     continue
-                行一覧 = (自身.差分.コード.差分行 if パス == 自身.表示パス
+                行一覧 = (自身.差分.元の行 if パス == 自身.表示パス
                         else 自身.比較ファイル[パス].行を列挙())
                 範囲 = defaultdict(list)
                 for 行, 左, 右 in 一致範囲(行一覧, パターン, 対象):
@@ -718,13 +721,12 @@ class 一括画面(QWidget):
         if 自身.アプリ.処理中 or 自身.表示パス is None:
             return
         記録, パス = 自身.記録, 自身.表示パス
-        コード = 自身.差分.コード
         位置 = 行参照(*自身.比較組, パス.as_posix(), 側, 番号, 開始列, 終了行, 終了列)
         if 側 in ("old", "new") and 位置 not in 記録.コメント and 開始列 == 0 and 終了行 == 番号:
             旧位置 = 行参照(*自身.比較組, パス.as_posix(), 側, 番号)
             if 旧位置 in 記録.コメント:
                 列 = 1 if 側 == "old" else 2
-                行 = next(行 for 行 in コード.差分行 if 行[列] == 番号)
+                行 = next(行 for 行 in 自身.差分.元の行 if 行[列] == 番号)
                 if 終了列 == len(行[3]):
                     位置 = 旧位置
         既存 = 記録.コメント.get(位置)
@@ -735,7 +737,7 @@ class 一括画面(QWidget):
             finally:
                 一覧 = 自身.ファイルのコメント(パス)
                 自身.差分.コメントを表示(一覧)
-                自身.差分.集計を設定(自身.比較ファイル[パス], コード.差分行, 一覧)
+                自身.差分.集計を設定(自身.比較ファイル[パス], 自身.差分.元の行, 一覧)
                 自身.一覧を表示()
             自身.アプリ.状態を表示("コメントを削除しました。" if コメント is None else "コメントを更新しました。")
 

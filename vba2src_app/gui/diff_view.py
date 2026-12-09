@@ -18,6 +18,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QApplication,
+    QCheckBox,
     QDialog,
     QFrame,
     QHBoxLayout,
@@ -32,7 +33,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..comparison_store import コメント範囲を割り当て
-from ..diff_rows import タブ桁数, 変更の種類, 変更ブロック, 差分を整列
+from ..diff_rows import タブ桁数, 変更の種類, 変更ブロック, 差分のみの行番号, 差分を整列
 from .code_language import UTF16長, コードの言語
 from .code_navigation import コード欄
 from .icon_button import 丸アイコンボタン
@@ -155,7 +156,8 @@ class 差分コード(コード欄):
         自身.強調行 = None
         自身.差分枠 = None
         自身.差分枠を表示 = False
-        自身.コピー本文 = lambda: "\n".join(行[3] for 行 in 自身.差分行 if 行[0] != "空き")
+        自身.構文元 = None
+        自身.コピー本文 = 自身.全文
         自身.コメント = {}
         自身.範囲 = {}
         自身.行のコメント = {}
@@ -323,14 +325,19 @@ class 差分コード(コード欄):
         表示数 = max(1, 自身.ミニマップ.終了 - 自身.ミニマップ.開始)
         自身.verticalScrollBar().setValue(行 - 表示数 // 2)
 
-    def 内容を設定(自身, 行一覧, 文字差分=None, 統合行=()):
+    def 全文(自身):
+        行一覧 = 自身.構文元[0] if 自身.構文元 is not None else 自身.差分行
+        return "\n".join(行[3] for 行 in 行一覧 if 行[0] != "空き")
+
+    def 内容を設定(自身, 行一覧, 文字差分=None, 統合行=None, 構文元=None):
         自身.プレビューを片付ける()
         自身.コメント, 自身.範囲, 自身.行のコメント = {}, {}, {}
         自身.ホバー位置 = None
         自身.一時表示 = None
         自身.検索範囲 = {}
         自身.差分行 = 行一覧
-        自身.統合行 = 統合行
+        自身.統合行 = 統合行 if 統合行 is not None else tuple(range(len(行一覧)))
+        自身.構文元 = 構文元
         自身.文字差分 = 文字差分 or {}
         自身.強調行 = None
         自身.差分枠 = None
@@ -435,7 +442,7 @@ class 差分コード(コード欄):
             return None
         if 自身.側 != "diff" and (番号 := 旧 or 新):
             return 自身.側, 番号, 0, 番号, len(本文)
-        番号 = 行 if 自身.側 == "diff" else 自身.統合行[行]
+        番号 = 自身.統合行[行]
         return ("diff", 番号 + 1, 0, 番号 + 1, len(本文)) if 番号 is not None else None
 
     def 選択範囲(自身, 側=None):
@@ -447,7 +454,10 @@ class 差分コード(コード欄):
         最後 = 自身.document().findBlock(終点)
         側 = 側 or 自身.側
         if 側 == "diff":
-            開始行, 終了行 = 最初.blockNumber() + 1, 最後.blockNumber() + 1
+            開始, 終了 = (自身.統合行[行.blockNumber()] for 行 in (最初, 最後))
+            if 開始 is None or 終了 is None:
+                return None
+            開始行, 終了行 = 開始 + 1, 終了 + 1
         else:
             列 = 1 if 側 == "old" else 2
             開始行, 終了行 = (自身.差分行[行.blockNumber()][列] for 行 in (最初, 最後))
@@ -491,7 +501,7 @@ class 差分コード(コード欄):
 
 
 class 差分ビュー(QWidget):
-    def __init__(自身, 設定, コメントを開く, *, 数を着色=False, ミニマップ分割=None):
+    def __init__(自身, 設定, コメントを開く, *, 数を着色=False, ミニマップ分割=None, 絞り込み=False):
         super().__init__()
         配置 = QVBoxLayout(自身)
         配置.setContentsMargins(0, 0, 0, 0)
@@ -529,6 +539,10 @@ class 差分ビュー(QWidget):
             説明="変更前と変更後を並べて表示します。",
         )
         操作.addWidget(自身.表示モードボタン)
+        自身.絞り込み = 絞り込み
+        自身.差分のみ = QCheckBox("差分のみ表示")
+        自身.差分のみ.setVisible(絞り込み)
+        操作.addWidget(自身.差分のみ)
         操作.addStretch()
         自身.巡回案内 = ラベル("差分は以上です", "muted")
         自身.巡回案内.hide()
@@ -564,6 +578,7 @@ class 差分ビュー(QWidget):
         左右 = QSplitter(Qt.Orientation.Horizontal)
         左右.setChildrenCollapsible(False)
         自身.左右コード = tuple(差分コード(設定, コメントを開く, 側) for 側 in ("old", "new"))
+        自身.言語 = コードの言語(自身.コード, *自身.左右コード)
         for 元 in (自身.コード, *自身.左右コード):
             元.固定 = 自身.コード.固定
             for 先 in (自身.コード, *自身.左右コード):
@@ -579,16 +594,22 @@ class 差分ビュー(QWidget):
             ペイン配置 = QVBoxLayout(ペイン)
             ペイン配置.setContentsMargins(0, 0, 0, 0)
             ペイン配置.addWidget(ラベル(見出し, "muted"))
-            ペイン配置.addWidget(自身.コードとマップ(コード))
+            ペイン配置.addWidget(自身.コードとマップ(コード), 1)
+            ペイン配置.addWidget(自身.言語.同じ操作を作る(), 0, Qt.AlignmentFlag.AlignRight)
             左右.addWidget(ペイン)
         左右.setSizes([1, 1])
         左バー, 右バー = (コード.verticalScrollBar() for コード in 自身.左右コード)
         左バー.valueChanged.connect(右バー.setValue)
         右バー.valueChanged.connect(左バー.setValue)
         自身.コード領域.addWidget(左右)
-        自身.言語 = コードの言語(自身.コード, *自身.左右コード)
         操作領域配置.addWidget(自身.言語, 0, Qt.AlignmentFlag.AlignRight)
         自身.行対応 = ({}, {})
+        自身.統合行対応 = {}
+        自身.元の行 = ()
+        自身.表示中の項目 = None
+        自身.表示コメント = {}
+        自身.表示検索 = {}
+        自身.差分のみ.toggled.connect(自身.行を描画)
         自身.変更位置 = []
         自身.移動先 = -1
         自身.読み込み中 = False
@@ -646,6 +667,7 @@ class 差分ビュー(QWidget):
                       for 対応 in (自身.左右コード[0].統合行, 自身.左右コード[1].統合行)
                       if 対応[番号] is not None), 0)
         自身.コード領域.setCurrentIndex(番号)
+        自身.言語.setVisible(番号 == 0)
         アイコン, 名前, 説明 = (
             ("window", "統合表示に切り替える", "変更前と変更後を1つのコード欄に表示します。")
             if 番号 == 1 else ("split-window", "分割表示に切り替える", "変更前と変更後を並べて表示します。")
@@ -653,7 +675,10 @@ class 差分ビュー(QWidget):
         自身.表示モードボタン.表示を設定(アイコン, 名前, 説明=説明)
         表示 = 自身.表示中のコード()[0]
         if 番号 == 1:
-            行 = 自身.行対応[0].get(行, 自身.行対応[1].get(行, 0))
+            元 = 自身.コード.統合行[行] if 行 < len(自身.コード.統合行) else None
+            行 = 自身.行対応[0].get(元, 自身.行対応[1].get(元, 0))
+        else:
+            行 = 自身.統合行対応.get(行, 0)
         表示.verticalScrollBar().setValue(行)
 
     def 表示中のコード(自身):
@@ -721,6 +746,8 @@ class 差分ビュー(QWidget):
             if 自身.コード領域.currentIndex() == 1:
                 左, 右 = 自身.行対応
                 候補 = [左.get(行, 右.get(行)) for 行 in 候補]
+            else:
+                候補 = [自身.統合行対応[行] for 行 in 候補]
             次 = bisect_right(候補, 先頭 - 1)
         自身.巡回を続ける(次)
 
@@ -763,10 +790,11 @@ class 差分ビュー(QWidget):
         自身.次ボタンを更新()
         自身.移動先 = 番号
         終了 = 行 + 1
-        while 終了 < len(自身.コード.差分行) and 自身.コード.差分行[終了][0] in 変更の種類:
+        while 終了 < len(自身.元の行) and 自身.元の行[終了][0] in 変更の種類:
             終了 += 1
-        自身.コード.差分枠 = 行, 終了 - 1
-        自身.コード.強調行 = 行
+        統合位置 = 自身.統合行対応[行]
+        自身.コード.差分枠 = 統合位置, 自身.統合行対応[終了 - 1]
+        自身.コード.強調行 = 統合位置
         自身.コード.番号欄.update()
         左, 右 = 自身.行対応
         左右の行 = 左.get(行, 右.get(行))
@@ -778,7 +806,7 @@ class 差分ビュー(QWidget):
         自身.差分枠固定 = True
         自身.差分枠を更新()
         for コード in 自身.表示中のコード():
-            コード.検索位置へ移動(行 if コード.側 == "diff" else 左右の行, 0)
+            コード.検索位置へ移動(統合位置 if コード.側 == "diff" else 左右の行, 0)
 
     def 案内を表示(自身, 案内, *, 読み込み中=False):
         自身.名前.setText("差分")
@@ -799,42 +827,70 @@ class 差分ビュー(QWidget):
         自身.行を表示(行一覧, コメント, 項目)
 
     def 行を表示(自身, 行一覧, コメント, 項目=None, *, 読み込み中=False):
-        整列 = 差分を整列(行一覧, 項目)
-        自身.変更位置 = 変更ブロック(行一覧)
-        自身.移動先 = -1
+        自身.元の行 = 行一覧
+        自身.表示中の項目 = 項目
+        自身.表示コメント = コメント
+        自身.表示検索 = {}
         自身.読み込み中 = 読み込み中
-        自身.次ボタンを更新()
-        自身.表示モードボタン.setEnabled(bool(行一覧))
-        自身.別窓ボタン.setEnabled(bool(行一覧) or 自身.別窓.isVisible())
-        自身.コード.内容を設定(行一覧, 整列.文字差分)
-        対応 = []
-        for 列, コード in enumerate(自身.左右コード):
-            統合行 = 整列.元の行(列)
-            対応.append({元: 行 for 行, 元 in enumerate(統合行) if 元 is not None})
-            文字差分 = {行: 整列.文字差分[元] for 行, 元 in enumerate(統合行) if 元 in 整列.文字差分}
-            コード.内容を設定(list(整列.側の行(列)), 文字差分, 統合行)
-        自身.行対応 = tuple(対応)
-        自身.コメントを表示(コメント)
+        自身.行を描画()
         if not 読み込み中 and 自身.巡回経由 is not None:
             自身.巡回タイマー.start(0)
 
+    def 行を描画(自身, *_):
+        行一覧 = 自身.元の行
+        整列 = 差分を整列(行一覧, 自身.表示中の項目)
+        自身.変更位置 = 変更ブロック(行一覧)
+        自身.移動先 = -1
+        自身.次ボタンを更新()
+        自身.表示モードボタン.setEnabled(bool(整列.全行))
+        自身.別窓ボタン.setEnabled(bool(整列.全行) or 自身.別窓.isVisible())
+        自身.差分枠固定 = 自身.差分枠ホバー = False
+        自身.差分枠を更新()
+        絞る = 自身.絞り込み and 自身.差分のみ.isChecked()
+        番号一覧 = list(差分のみの行番号(整列.全行)) if 絞る else range(len(整列.全行))
+        if 自身.絞り込み:
+            統合行 = [整列.統合番号[番号] for 番号 in 番号一覧]
+            文字差分 = {行: 整列.文字差分[元] for 行, 元 in enumerate(統合行) if 元 in 整列.文字差分}
+            自身.コード.内容を設定([整列.全行[番号] for 番号 in 番号一覧], 文字差分, 統合行,
+                            (整列.全行, 番号一覧))
+        else:
+            自身.コード.内容を設定(行一覧, 整列.文字差分)
+        自身.統合行対応 = {元: 行 for 行, 元 in enumerate(自身.コード.統合行) if 元 is not None}
+        残す行 = set(番号一覧) if 絞る else 番号一覧
+        左右番号 = [番号 for 番号, 組 in enumerate(整列.左右) if any(元 in 残す行 for 元 in 組)]
+        対応 = []
+        for 列, コード in enumerate(自身.左右コード):
+            元の統合 = 整列.元の行(列)
+            統合行 = [元の統合[番号] for 番号 in 左右番号]
+            対応.append({元: 行 for 行, 元 in enumerate(統合行) if 元 is not None})
+            文字差分 = {行: 整列.文字差分[元] for 行, 元 in enumerate(統合行) if 元 in 整列.文字差分}
+            全行 = list(整列.側の行(列))
+            コード.内容を設定([全行[番号] for 番号 in 左右番号], 文字差分, 統合行, (全行, 左右番号))
+        自身.行対応 = tuple(対応)
+        自身.コメントを表示(自身.表示コメント)
+        自身.検索結果を表示(自身.表示検索)
+
     def コメントを表示(自身, コメント):
-        自身.コード.コメントを表示(コメント)
-        対応 = list(コメント範囲を割り当て(自身.コード.差分行, コメント))
-        for コード, 行対応 in zip(自身.左右コード, 自身.行対応, strict=True):
+        自身.表示コメント = コメント
+        対応 = list(コメント範囲を割り当て(自身.元の行, コメント))
+        for コード, 行対応 in zip((自身.コード, *自身.左右コード), (自身.統合行対応, *自身.行対応), strict=True):
             コード.コメントを表示(コメント, (
                 (位置, 行対応[行 - 1], 左, 右)
-                for 位置, 行, 左, 右 in 対応 if 位置.side in ("diff", コード.側) and 行 - 1 in 行対応
+                for 位置, 行, 左, 右 in 対応
+                if (コード.側 == "diff" or 位置.side in ("diff", コード.側)) and 行 - 1 in 行対応
             ))
 
     def 検索結果を表示(自身, 範囲):
-        自身.コード.検索結果を表示(範囲)
-        for コード, 行対応 in zip(自身.左右コード, 自身.行対応, strict=True):
+        自身.表示検索 = 範囲
+        for コード, 行対応 in zip((自身.コード, *自身.左右コード), (自身.統合行対応, *自身.行対応), strict=True):
             コード.検索結果を表示({行対応[行]: 一致 for 行, 一致 in 範囲.items() if 行 in 行対応})
 
     def 検索位置へ移動(自身, 行, 列):
+        if 行 not in 自身.統合行対応 and 自身.差分のみ.isChecked():
+            自身.差分のみ.setChecked(False)
         if 自身.コード領域.currentIndex() == 0:
-            自身.コード.検索位置へ移動(行, 列)
+            if 行 in 自身.統合行対応:
+                自身.コード.検索位置へ移動(自身.統合行対応[行], 列)
         else:
             for コード, 行対応 in zip(自身.左右コード, 自身.行対応, strict=True):
                 if 行 in 行対応:
