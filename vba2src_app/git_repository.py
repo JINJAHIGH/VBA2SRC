@@ -349,7 +349,7 @@ class Gitリポジトリ:
         マージ中, 継続操作 = 自身.進行中の操作を読む()
         return Git状態(*状態, (), (), (), マージ中, (), 継続操作)
 
-    def 状態(自身):
+    def 状態(自身, *, リモート一覧=None, 退避を含む=True):
         状態 = 自身.変更状態(追跡を数える=True)
         形式 = "%(refname)%00%(objectname)%00%(symref)%00%(upstream:remotename)%00%(if)%(worktreepath)%(then)1%(end)"
         参照 = 自身.実行("for-each-ref", f"--format={形式}",
@@ -358,8 +358,11 @@ class Gitリポジトリ:
         参照一覧 = tuple(ブランチ参照(名前, ID, bool(使用中)) for 名前, ID, 別名, _, 使用中 in 参照行 if not 別名)
         追跡リモート = next((遠隔 for 名前, _, _, 遠隔, _ in 参照行 if 名前 == f"refs/heads/{状態.ブランチ}"), "")
         ブランチ一覧 = tuple(枝.参照.removeprefix("refs/heads/") for 枝 in 参照一覧 if 枝.参照.startswith("refs/heads/"))
-        return replace(状態, ブランチ一覧=ブランチ一覧, リモート一覧=自身.リモートを読む(), 参照一覧=参照一覧,
-                       退避一覧=自身.退避一覧を読む(), 追跡リモート=追跡リモート)
+        return replace(
+            状態, ブランチ一覧=ブランチ一覧, 参照一覧=参照一覧, 追跡リモート=追跡リモート,
+            リモート一覧=自身.リモートを読む() if リモート一覧 is None else リモート一覧,
+            退避一覧=自身.退避一覧を読む() if 退避を含む else (),
+        )
 
     def リモートを読む(自身):
         return tuple(自身.実行("remote").decode().splitlines())
