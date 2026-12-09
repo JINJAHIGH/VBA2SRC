@@ -11,7 +11,7 @@ from .formats import 対応拡張子 as 対応拡張子
 from .output import 抽出出力を列挙
 from .paths import 安全な保存名, 日本時間
 from .run import 抽出を実行
-from .vba_compare import VBAソースを整列, モジュール情報を整列
+from .vba_compare import VBAソースを比較用に整える, モジュール情報を比較用に整える
 
 状態名 = {"insert": "追加", "delete": "削除", "replace": "変更", "equal": "同一"}
 
@@ -115,8 +115,8 @@ def 出力を分類(出力, *, VBA保存差分を無視=False):
         elif 相対.suffix.lower() == ".json":
             情報 = json.loads(本文)
             項目 = 検索[相対] = dict(JSON項目を列挙(情報))
-            if VBA保存差分を無視 and 相対.name == "モジュール一覧.json":
-                モジュール情報を整列(情報)
+            if 相対.name == "モジュール一覧.json":
+                モジュール情報を比較用に整える(情報, 整列=VBA保存差分を無視)
                 項目 = dict(JSON項目を列挙(情報))
             比較[相対] = {
                 場所: 値
@@ -129,8 +129,8 @@ def 出力を分類(出力, *, VBA保存差分を無視=False):
             if VBA保存差分を無視:
                 if 相対 == Path("SHA256.txt") or 相対.parts[0] == "VBAまとめ":
                     continue
-                if "VBAソース" in 相対.parts and 相対.suffix in {".bas", ".cls", ".vba", ".txt"}:
-                    本文 = VBAソースを整列(本文)
+            if ("VBAソース" in 相対.parts or 相対.parts[0] == "VBAまとめ") and 相対.suffix in {".bas", ".cls", ".vba", ".txt"}:
+                本文 = VBAソースを比較用に整える(本文, 整列=VBA保存差分を無視)
             比較[相対] = 本文
     return 比較, 検索
 
