@@ -32,7 +32,7 @@ def Office変更か(変更):
     )
 
 
-def 変更の差分(リポジトリ, 変更, *, シートを含む=True):
+def 変更の差分(リポジトリ, 変更, *, シートを含む=True, VBA保存差分を無視=True):
     版一覧 = (変更.前, 変更.後)
     パス = Path(変更.パス)
     Office = Office変更か(変更)
@@ -48,7 +48,7 @@ def 変更の差分(リポジトリ, 変更, *, シートを含む=True):
             リポジトリ.ファイルを保存(版, 保存先, 上限)
             取得.append(保存先)
         if Office:
-            return Office差分(取得, シートを含む=シートを含む)
+            return Office差分(取得, シートを含む=シートを含む, VBA保存差分を無視=VBA保存差分を無視)
         左, 右 = (内容を読む(場所) if 場所 else None for 場所 in 取得)
     種別 = "バイナリファイル" if any(内容 and 内容.本文 is None for 内容 in (左, 右)) else "テキストファイル"
     案内 = ""
@@ -58,10 +58,13 @@ def 変更の差分(リポジトリ, 変更, *, シートを含む=True):
     return Git差分表示((差分項目(パス, 状態, 種別, 左, 右),), 案内)
 
 
-def Office差分(取得, *, シートを含む=True):
+def Office差分(取得, *, シートを含む=True, VBA保存差分を無視=True):
     内容一覧, 注意, 形式 = [], [], []
     for 側, 場所 in zip(("変更前", "変更後"), 取得, strict=True):
-        結果 = Officeを抽出(場所, None, シートを含む=シートを含む and 場所.suffix.lower().startswith(".xl")) if 場所 else None
+        結果 = Officeを抽出(
+            場所, None, シートを含む=シートを含む and 場所.suffix.lower().startswith(".xl"),
+            VBA保存差分を無視=VBA保存差分を無視,
+        ) if 場所 else None
         内容 = dict(結果.比較内容) if 結果 else {}
         if 場所:
             形式.append(Officeアプリ名(場所, 内容.get(Path("入力情報.json"), {}).get("ファイル形式", "")))

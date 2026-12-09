@@ -11,6 +11,7 @@ from .formats import 対応拡張子 as 対応拡張子
 from .output import 抽出出力を列挙
 from .paths import 安全な保存名, 日本時間
 from .run import 抽出を実行
+from .vba_compare import VBAソースを整列, モジュール情報を整列
 
 状態名 = {"insert": "追加", "delete": "削除", "replace": "変更", "equal": "同一"}
 
@@ -90,10 +91,10 @@ def JSON項目を列挙(値, 場所=""):
         yield 場所, 値 if isinstance(値, str) else json.dumps(値, ensure_ascii=False)
 
 
-def 出力内容を読む(フォルダ):
+def 出力内容を読む(フォルダ, *, VBA保存差分を無視=False):
     if フォルダ is None:
         return {}, {}
-    return 出力を分類(出力ファイルを列挙(フォルダ))
+    return 出力を分類(出力ファイルを列挙(フォルダ), VBA保存差分を無視=VBA保存差分を無視)
 
 
 def 出力ファイルを列挙(フォルダ):
@@ -106,14 +107,17 @@ def 出力ファイルを列挙(フォルダ):
             yield パス.relative_to(フォルダ), パス.read_text(encoding="utf-8-sig")
 
 
-def 出力を分類(出力):
+def 出力を分類(出力, *, VBA保存差分を無視=False):
     比較, 検索 = {}, {}
     for 相対, 本文 in 出力:
         if 相対.parts[0] == "Excelシート":
             比較[相対] = 本文
         elif 相対.suffix.lower() == ".json":
-            項目 = dict(JSON項目を列挙(json.loads(本文)))
-            検索[相対] = 項目
+            情報 = json.loads(本文)
+            項目 = 検索[相対] = dict(JSON項目を列挙(情報))
+            if VBA保存差分を無視 and 相対.name == "モジュール一覧.json":
+                モジュール情報を整列(情報)
+                項目 = dict(JSON項目を列挙(情報))
             比較[相対] = {
                 場所: 値
                 for 場所, 値 in 項目.items()
@@ -121,19 +125,26 @@ def 出力を分類(出力):
                 and 場所.rsplit(" / ", 1)[-1] != "保存先接頭辞"
             }
         else:
-            検索[相対] = 比較[相対] = 本文
+            検索[相対] = 本文
+            if VBA保存差分を無視:
+                if 相対 == Path("SHA256.txt") or 相対.parts[0] == "VBAまとめ":
+                    continue
+                if "VBAソース" in 相対.parts and 相対.suffix in {".bas", ".cls", ".vba", ".txt"}:
+                    本文 = VBAソースを整列(本文)
+            比較[相対] = 本文
     return 比較, 検索
 
 
-def 一括抽出(パス一覧, フォルダ, 進捗, *, まとめ=False, 詳細ログ=False, シートを含む=False):
+def 一括抽出(パス一覧, フォルダ, 進捗, *, まとめ=False, 詳細ログ=False, シートを含む=False, VBA保存差分を無視=False):
     結果一覧 = []
     for 番号, パス in enumerate(パス一覧, 1):
         進捗(f"抽出中  {番号 - 1} / {len(パス一覧)} 件  ・  {パス.name}")
-        結果一覧.append(Officeを抽出(パス, フォルダ, まとめ=まとめ, 詳細ログ=詳細ログ, シートを含む=シートを含む))
+        結果一覧.append(Officeを抽出(パス, フォルダ, まとめ=まとめ, 詳細ログ=詳細ログ,
+                              シートを含む=シートを含む, VBA保存差分を無視=VBA保存差分を無視))
     return 結果一覧
 
 
-def Officeを抽出(パス, フォルダ, *, まとめ=False, 詳細ログ=False, シートを含む=False):
+def Officeを抽出(パス, フォルダ, *, まとめ=False, 詳細ログ=False, シートを含む=False, VBA保存差分を無視=False):
     実行 = 抽出を実行(パス, フォルダ, 種類別出力=まとめ, 詳細ログ=詳細ログ, 保存=フォルダ is not None,
                  シートを含む=シートを含む)
     診断 = 実行.メッセージ
@@ -145,9 +156,10 @@ def Officeを抽出(パス, フォルダ, *, まとめ=False, 詳細ログ=False
     状態 = 実行.結果.状態 if 実行.結果 and not 実行.メッセージ else "失敗"
     try:
         if フォルダ is None and 実行.結果 is not None:
-            比較, 検索 = 出力を分類(抽出出力を列挙(実行.結果, 種類別出力=まとめ))
+            比較, 検索 = 出力を分類(抽出出力を列挙(実行.結果, 種類別出力=まとめ),
+                              VBA保存差分を無視=VBA保存差分を無視)
         else:
-            比較, 検索 = 出力内容を読む(実行.フォルダ)
+            比較, 検索 = 出力内容を読む(実行.フォルダ, VBA保存差分を無視=VBA保存差分を無視)
     except (OSError, ValueError) as 例外:
         比較, 検索 = {}, {}
         状態, 診断 = "失敗", f"抽出内容を読み込めませんでした。{例外}"

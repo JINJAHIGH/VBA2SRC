@@ -47,6 +47,8 @@ class 設定画面(QDialog):
         解析内容.addWidget(ラベル("空欄の場合は対象ファイルと同じフォルダ", "hint"))
         自身.シートを含む = QCheckBox("Excelシートの内容を取得する")
         解析内容.addWidget(自身.シートを含む)
+        自身.VBA保存差分を無視 = QCheckBox("ビルド毎に変わるVBA項目を無視する")
+        解析内容.addWidget(自身.VBA保存差分を無視)
         解析内容.addStretch()
         自身.外観 = QCheckBox("ダークモード")
         横並び(内容, ラベル("外観"), 自身.外観, None)
@@ -86,6 +88,7 @@ class 設定画面(QDialog):
 
     def 設定を表示(自身, 設定):
         自身.シートを含む.setChecked(設定.シートを含む)
+        自身.VBA保存差分を無視.setChecked(設定.VBA保存差分を無視)
         自身.保存先.setText(設定.保存先)
         自身.出力フォルダ名 = 設定.出力フォルダ名
         with QSignalBlocker(自身.外観):
@@ -150,6 +153,7 @@ class 設定画面(QDialog):
             コードフォント=コード書体, コードサイズ=コードサイズ,
             VBA候補=自身.保護設定.設定値(),
             シートを含む=自身.シートを含む.isChecked(),
+            VBA保存差分を無視=自身.VBA保存差分を無視.isChecked(),
             出力フォルダ名=自身.出力フォルダ名,
         )
 
