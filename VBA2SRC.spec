@@ -2,6 +2,7 @@
 import ast
 import sys
 from pathlib import Path
+from runpy import run_path
 
 from PyInstaller.config import CONF
 from PyInstaller.utils.hooks import collect_data_files, copy_metadata
@@ -32,7 +33,11 @@ for ディレクトリ in (Path(sys.base_prefix), Path(sys.base_prefix) / "abi3t
         for DLLファイル in sorted(ディレクトリ.glob("python3*.dll")):
             if not any(Path(抽出元).name.lower() == DLLファイル.name.lower() for 抽出元, 未使用 in 同梱バイナリ):
                 同梱バイナリ.append((str(DLLファイル), "."))
-同梱データ = collect_data_files("oletools")
+MinGitを展開 = run_path(str(Path(SPECPATH) / "scripts" / "bundle_mingit.py"))["MinGitを展開"]
+MinGit展開先 = Path(CONF["workpath"]) / "embedded-mingit"
+MinGitを展開(MinGit展開先)
+同梱データ = [(str(MinGit展開先), "git")]
+同梱データ += collect_data_files("oletools")
 for 名前 in ("oletools", "olefile", "msoffcrypto-tool", "cryptography", "pyOpenVBA", "Pygments"):
     同梱データ += copy_metadata(名前)
 同梱データ += [("vba2src_app/assets/fontawesome/app.ico", "vba2src_app/assets/fontawesome")]
