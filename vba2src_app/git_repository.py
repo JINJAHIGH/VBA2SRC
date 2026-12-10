@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass, replace
 from functools import partial
 from itertools import batched
@@ -94,6 +95,10 @@ def Gitの場所():
         if 指定.is_file():
             return str(指定)
         raise Gitエラー(f"設定されたGit実行ファイルが見つかりません。{指定}")
+    if os.name == "nt" and getattr(sys, "frozen", False):
+        同梱Git = Path(sys.executable).resolve().parent / "git" / "cmd" / "git.exe"
+        if 同梱Git.is_file():
+            return str(同梱Git)
     名前 = "git.exe" if os.name == "nt" else "git"
     for 項目 in os.get_exec_path():
         フォルダ = Path(項目.strip('"'))
