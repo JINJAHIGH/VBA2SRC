@@ -1,10 +1,11 @@
 """固定表示と左端からの一時表示を、同じサイドバーで切り替える。"""
 
-from PySide6.QtCore import QEasingCurve, QEvent, Qt, QTimer, QVariantAnimation
+from PySide6.QtCore import QEasingCurve, QEvent, QPropertyAnimation, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import QCursor
-from PySide6.QtWidgets import QHBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QWidget
 
 from .icon_button import 丸アイコンボタン
+from .motion import 動きを開始
 from .widgets import パネル, ラベル, 横並び
 
 
@@ -12,7 +13,7 @@ class サイドバー(QWidget):
     幅 = 188
     折りたたみ幅 = 36
 
-    def __init__(自身, ページ):
+    def __init__(自身, ページ, 外観切替):
         super().__init__()
         自身.固定 = True
         自身.一時表示 = False
@@ -25,21 +26,31 @@ class サイドバー(QWidget):
 
         自身.欄, 自身.ナビ = パネル(余白=12, 種類="sidebar")
         自身.欄.setParent(自身)
+        自身.選択中 = None
+        自身.選択背景 = QFrame(自身.欄)
+        自身.選択背景.setObjectName("navigationIndicator")
+        自身.選択背景.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        自身.選択背景.hide()
+        自身.選択移動 = QPropertyAnimation(自身.選択背景, b"geometry", 自身, duration=200)
+        自身.選択移動.setEasingCurve(QEasingCurve.Type.OutCubic)
+        自身.外観 = 丸アイコンボタン(
+            "sun", "ダークモードに切り替える", 外観切替, アイコンサイズ=16, ボタンサイズ=30,
+        )
         自身.閉じる = 丸アイコンボタン(
             "angles-left", "サイドバーを折りたたむ", 自身.固定を切り替える,
-            白背景=True, アイコンサイズ=13, ボタンサイズ=24,
+            アイコンサイズ=13, ボタンサイズ=24,
         )
         横並び(自身.ナビ, ラベル("VBA2SRC", "brand"), None, 自身.閉じる)
 
         自身.開く = 丸アイコンボタン(
             "table-columns", "サイドバーを表示する", 自身.ボタンから表示する,
-            白背景=True, アイコンサイズ=13, ボタンサイズ=24,
+            アイコンサイズ=13, ボタンサイズ=24,
         )
         自身.開く.setParent(自身.余白)
         自身.開く.move(6, 9)
         自身.端 = QWidget(自身)
         自身.動き = QVariantAnimation(自身)
-        自身.動き.setDuration(180)
+        自身.動き.setDuration(250)
         自身.動き.setEasingCurve(QEasingCurve.Type.InOutCubic)
         自身.動き.setStartValue(0.0)
         自身.動き.setEndValue(1.0)
@@ -68,7 +79,27 @@ class サイドバー(QWidget):
         自身.端.hide()
         自身.欄.show()
         自身.欄.raise_()
-        自身.動き.start()
+        動きを開始(自身.動き)
+
+    def 外観を表示(自身, ダーク, *, アニメーション=True):
+        アイコン, 名前 = ("moon", "ライトモードに切り替える") if ダーク else ("sun", "ダークモードに切り替える")
+        自身.外観.表示を設定(アイコン, 名前, 交換時間=300 if アニメーション else 0, 回転=90)
+
+    def ナビ選択を表示(自身, ボタン):
+        if 自身.選択中 is not None:
+            自身.選択中.removeEventFilter(自身)
+        自身.選択中 = ボタン
+        ボタン.installEventFilter(自身)
+        自身.選択移動.stop()
+        位置 = ボタン.geometry()
+        if 自身.選択背景.isVisible():
+            自身.選択移動.setStartValue(自身.選択背景.geometry())
+            自身.選択移動.setEndValue(位置)
+            動きを開始(自身.選択移動)
+        else:
+            自身.選択背景.setGeometry(位置)
+            自身.選択背景.show()
+            自身.選択背景.lower()
 
     def 途中の位置を表示(自身, 進み具合):
         開始X, 開始幅 = 自身.開始位置
@@ -128,6 +159,9 @@ class サイドバー(QWidget):
 
     def eventFilter(自身, 部品, イベント):
         種類 = イベント.type()
+        if 部品 is 自身.選択中 and 種類 in (QEvent.Type.Move, QEvent.Type.Resize):
+            自身.選択移動.stop()
+            自身.選択背景.setGeometry(部品.geometry())
         if (種類 == QEvent.Type.MouseButtonDblClick and 部品 in (自身.欄, 自身.余白, 自身.端)
                 and イベント.button() == Qt.MouseButton.LeftButton
                 and 部品.childAt(イベント.position().toPoint()) is None):

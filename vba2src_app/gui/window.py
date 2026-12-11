@@ -12,7 +12,6 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
-    QCheckBox,
     QHBoxLayout,
     QLineEdit,
     QMainWindow,
@@ -22,7 +21,6 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QStackedWidget,
     QSystemTrayIcon,
-    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -30,10 +28,13 @@ from PySide6.QtWidgets import (
 from .. import __version__, preferences
 from ..paths import 既定の結果フォルダ名, 結果フォルダ名
 from ..preferences import 設定を保存, 設定を読む
+from .animated_widgets import タブウィジェット, チェックボックス, 進行ラベル
 from .icon_button import 丸アイコンボタン
 from .log_view import ログの別窓, 実行ログ
+from .motion import 画面の動き
 from .sidebar import サイドバー
 from .style import 外観を適用
+from .toast import 画面通知
 from .widgets import (
     ドロップ枠,
     パスを開く,
@@ -63,8 +64,9 @@ class メイン画面(QMainWindow):
         自身.resize(min(1190, 幅), min(770, 高さ))
 
         自身.ページ = QStackedWidget()
-        本体 = サイドバー(自身.ページ)
+        本体 = サイドバー(自身.ページ, 自身.外観を切り替える)
         自身.サイドバー = 本体
+        本体.外観を表示(自身.設定.外観 == "dark", アニメーション=False)
         自身.setCentralWidget(本体)
         ナビ = 本体.ナビ
         自身.一括 = [None, None]
@@ -88,16 +90,20 @@ class メイン画面(QMainWindow):
                 バッジ配置.addWidget(バッジ, alignment=Qt.AlignmentFlag.AlignVCenter)
             自身.ナビボタン.addButton(選択, 番号)
             ナビ.addWidget(選択)
+        本体.ナビ選択を表示(自身.ナビボタン.checkedButton())
         ナビ.addStretch()
         自身.設定ボタン = ボタン("設定", 自身.設定を開く)
-        ナビ.addWidget(自身.設定ボタン)
+        設定行 = QHBoxLayout()
+        設定行.addWidget(自身.設定ボタン, 1)
+        設定行.addWidget(本体.外観)
+        ナビ.addLayout(設定行)
         ナビ.addWidget(ボタン("使い方・CLI", 自身.使い方を開く))
 
         自身.進捗 = QProgressBar()
         自身.進捗.setRange(0, 0)
         自身.進捗.setFixedWidth(96)
         自身.進捗.setAccessibleName("処理の進捗")
-        自身.処理案内 = ラベル("")
+        自身.処理案内 = 進行ラベル()
         自身.処理案内.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         自身.statusBar().addWidget(自身.進捗)
         自身.statusBar().addWidget(自身.処理案内, 1)
@@ -108,6 +114,8 @@ class メイン画面(QMainWindow):
         自身.ログの窓 = None
         自身.実行分類 = None
         自身.完了情報 = None
+        自身.完了通知 = None
+        自身.画面通知 = 画面通知(自身, lambda: 自身.設定を開く(ログ=True), ステータスバー=自身.statusBar())
         自身.状態を表示("ファイルを選択してください。", 分類="アプリ")
         自身.トレイ = None
         自身.終了予約 = False
@@ -130,6 +138,10 @@ class メイン画面(QMainWindow):
             自身.一括[番号 - 1] = 画面
             自身.空欄を置き換える(番号, 画面)
         自身.ページ.setCurrentIndex(番号)
+        選択 = 自身.ナビボタン.button(番号)
+        if 選択 is not None and 選択 is not 自身.サイドバー.選択中:
+            選択.setChecked(True)
+            自身.サイドバー.ナビ選択を表示(選択)
 
     def 空欄を置き換える(自身, 番号, 画面):
         空欄 = 自身.ページ.widget(番号)
@@ -145,7 +157,7 @@ class メイン画面(QMainWindow):
     def 抽出画面(自身):
         画面, 配置 = パネル(余白=22)
         配置.addWidget(ラベル("Officeファイル抽出", "heading"))
-        タブ = 自身.抽出タブ = QTabWidget()
+        タブ = 自身.抽出タブ = タブウィジェット()
         配置.addWidget(タブ, 1)
 
         抽出, 内容 = パネル(余白=18)
@@ -165,7 +177,7 @@ class メイン画面(QMainWindow):
         内容.addWidget(ドロップ)
 
         オプション, 設定配置 = パネル(余白=18, 種類="card")
-        自身.ファイル出力 = QCheckBox("ファイル出力")
+        自身.ファイル出力 = チェックボックス("ファイル出力", 青=True)
         設定配置.addWidget(自身.ファイル出力)
         保存欄, 保存配置 = パネル(余白=0)
         自身.保存先 = パス欄(保存配置, "出力先フォルダ", 自身.設定.保存先)
@@ -187,8 +199,8 @@ class メイン画面(QMainWindow):
         自身.出力フォルダ名.textChanged.connect(自身.出力名を更新)
         自身.対象.textChanged.connect(自身.出力名を更新)
         自身.出力名を更新()
-        自身.まとめ = QCheckBox("モジュール別テキストファイル生成")
-        自身.ログ = QCheckBox("詳細ログを保存する")
+        自身.まとめ = チェックボックス("モジュール別テキストファイル生成")
+        自身.ログ = チェックボックス("詳細ログを保存する")
         出力オプションを配置(保存配置, 自身.まとめ, 自身.ログ)
         設定配置.addWidget(保存欄)
         保存欄.hide()
@@ -346,8 +358,9 @@ class メイン画面(QMainWindow):
         番号 = 自身.ナビボタン.checkedId()
         return ("抽出", "比較", "検索", "Git")[番号] if 0 <= 番号 < 4 else "アプリ"
 
-    def 状態を表示(自身, メッセージ, *, 分類=None, 水準=None):
+    def 状態を表示(自身, メッセージ, *, 分類=None, 水準=None, 通知=None):
         概要, 改行, 詳細 = メッセージ.partition("\n")
+        水準 = 水準 or ("ERROR" if any(語 in 概要 for 語 in ("失敗", "できません", "読み込めません")) else "INFO")
         if 自身.完了情報 is not None and not 自身.処理中:
             処理分類, 経過 = 自身.完了情報
             分, 秒 = divmod(int(経過), 60)
@@ -355,13 +368,22 @@ class メイン画面(QMainWindow):
             概要 += f"（{時間}）"
             分類 = 分類 or 処理分類
         if 自身.処理中:
-            自身.処理案内.setText(概要)
+            if 水準 == "INFO" and not 通知:
+                自身.処理案内.setText(概要)
         else:
             自身.statusBar().showMessage(概要)
         自身.statusBar().setToolTip(概要 + 改行 + 詳細)
         分類 = 分類 or (自身.実行分類 if 自身.処理中 else 自身.現在の処理分類())
-        水準 = 水準 or ("ERROR" if any(語 in 概要 for 語 in ("失敗", "できません")) else "INFO")
-        自身.実行ログ.書く(分類, 概要 + 改行 + 詳細, 水準)
+        本文 = 概要 + 改行 + 詳細
+        自身.実行ログ.書く(分類, 本文, 水準)
+        if 通知 is False:
+            return
+        if 自身.完了情報 is not None and not 自身.処理中:
+            優先度 = {"INFO": 0, "WARNING": 1, "ERROR": 2}
+            if 自身.完了通知 is None or 優先度.get(水準, 0) >= 優先度.get(自身.完了通知[1], 0):
+                自身.完了通知 = (本文, 水準)
+        elif 通知 or 水準 in ("ERROR", "WARNING"):
+            自身.画面通知.表示(本文, 水準)
 
     def 処理を開始(自身, メッセージ, 処理, 完了処理, *, 分類=None):
         if 自身.処理中:
@@ -372,8 +394,9 @@ class メイン画面(QMainWindow):
         自身.処理中 = True
         自身.完了処理 = 完了処理
         自身.statusBar().clearMessage()
-        自身.状態を表示(メッセージ)
-        自身.進捗.show()
+        自身.状態を表示(メッセージ, 水準="INFO", 通知=False)
+        自身.進捗.setVisible(自身.設定.アニメーション)
+        自身.処理案内.進行を設定(True)
         自身.処理案内.show()
         自身.ページ.setEnabled(False)
         自身.設定ボタン.setEnabled(False)
@@ -399,25 +422,30 @@ class メイン画面(QMainWindow):
         while not 自身.通知.empty():
             種類, 値 = 自身.通知.get_nowait()
             if 種類 == "進捗":
-                自身.状態を表示(値)
+                自身.状態を表示(値, 水準="INFO", 通知=False)
                 continue
             自身.処理中 = False
             自身.タイマー.stop()
             自身.進捗.hide()
+            自身.処理案内.進行を設定(False)
             自身.処理案内.hide()
             自身.ページ.setEnabled(True)
             自身.設定ボタン.setEnabled(True)
             値, 経過, 分類 = 値
             自身.完了情報 = 分類, 経過
+            自身.完了通知 = None
             try:
                 if 種類 == "失敗":
                     raise 値
                 自身.完了処理(値)
-            except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError) as 例外:
-                自身.状態を表示(f"処理を完了できませんでした。{例外}")
+            except Exception as 例外:
+                自身.状態を表示(f"処理を完了できませんでした。\n{type(例外).__name__}: {例外}", 水準="ERROR")
             finally:
-                if not 自身.処理中 and not 自身.statusBar().currentMessage():
+                if not 自身.処理中 and 自身.完了通知 is None and not 自身.statusBar().currentMessage():
                     自身.状態を表示("処理が完了しました。")
+                if 自身.完了通知 is not None:
+                    自身.画面通知.表示(*自身.完了通知)
+                自身.完了通知 = None
                 自身.完了情報 = None
             if 自身.終了予約 and not 自身.処理中:
                 自身.終了する()
@@ -480,13 +508,26 @@ class メイン画面(QMainWindow):
         else:
             super().closeEvent(イベント)
 
-    def 設定を開く(自身):
+    def 設定を開く(自身, *, ログ=False):
         from .settings_dialog import 設定画面
 
         _, 問題 = preferences.設定を診断()
-        if (自身.設定の問題 or 問題) and not 自身.設定の復旧を案内():
+        if not ログ and (自身.設定の問題 or 問題) and not 自身.設定の復旧を案内():
             return
-        設定画面(自身, 自身.設定, 自身.設定を反映).exec()
+        ダイアログ = 設定画面(自身, 自身.設定, 自身.設定を反映)
+        if ログ:
+            ダイアログ.ログを選ぶ()
+        ダイアログ.exec()
+        ダイアログ.deleteLater()
+
+    def 外観を切り替える(自身):
+        設定 = replace(自身.設定, 外観="light" if 自身.設定.外観 == "dark" else "dark")
+        try:
+            設定を保存(設定)
+        except OSError as 例外:
+            自身.状態を表示(f"外観を保存できませんでした。\n{例外}", 分類="設定", 水準="ERROR")
+            return
+        自身.設定を反映(設定, 通知=False)
 
     def ログを開く(自身):
         if 自身.ログの窓 is None:
@@ -525,10 +566,10 @@ class メイン画面(QMainWindow):
             return False
         自身.設定の問題 = ""
         自身.設定を反映(設定を読む())
-        自身.状態を表示(f"元の設定を退避しました。{保存先}")
+        自身.状態を表示(f"元の設定を退避しました。{保存先}", 分類="設定", 通知=True)
         return True
 
-    def 設定を反映(自身, 設定):
+    def 設定を反映(自身, 設定, *, 通知=True):
         for 欄 in (自身.保存先, *(画面.出力先 for 画面 in 自身.一括 if 画面 is not None)):
             if パス入力値(欄) == 自身.設定.保存先:
                 欄.setText(設定.保存先)
@@ -538,8 +579,16 @@ class メイン画面(QMainWindow):
             自身.設定.シートを含む != 設定.シートを含む
             or 自身.設定.VBA保存差分を無視 != 設定.VBA保存差分を無視
         )
+        前の設定 = 自身.設定
         自身.設定 = 設定
-        外観を適用(設定)
+        if any(getattr(前の設定, 項目) != getattr(設定, 項目) for 項目 in (
+            "外観", "画面フォント", "画面サイズ", "コードフォント", "コードサイズ",
+        )):
+            外観を適用(設定)
+        else:
+            画面の動き().設定する(設定.アニメーション)
+        自身.サイドバー.外観を表示(設定.外観 == "dark")
+        自身.進捗.setVisible(自身.処理中 and 設定.アニメーション)
         if 自身.一括[0] is not None and 自身.一括[0].差分 is not None:
             自身.一括[0].差分.配色を反映(設定.外観 == "dark")
         if 自身.Git is not None:
@@ -551,4 +600,4 @@ class メイン画面(QMainWindow):
             自身.Git.絞り込み.setIcon(絞り込みアイコン(設定.外観 == "dark"))
             if 解析設定変更 and not 自身.処理中:
                 自身.Git.タブを切り替える(自身.Git.タブ.currentIndex())
-        自身.状態を表示("設定を保存しました。", 分類="設定")
+        自身.状態を表示("設定を保存しました。", 分類="設定", 通知=通知)

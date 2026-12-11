@@ -4,6 +4,8 @@ from PySide6.QtCore import QLibraryInfo, Qt, QTranslator
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QPalette
 from PySide6.QtWidgets import QApplication, QPlainTextEdit, QStyleFactory
 
+from .motion import 画面の動き
+
 
 def 標準画面書体():
     for 名前 in ("BIZ UDPゴシック", "BIZ UDPGothic"):
@@ -13,7 +15,7 @@ def 標準画面書体():
 
 
 def 基本スタイル(アプリ):
-    # WindowsではQtのWindows 11スタイルでメニュー、チェックボックスなどを描画する。
+    # WindowsではQtのWindows 11スタイルを使う。
     アプリ.setStyle("windows11" if "windows11" in QStyleFactory.keys() else "Fusion")
     if not hasattr(アプリ, "Qt日本語訳"):
         翻訳 = QTranslator(アプリ)
@@ -39,6 +41,7 @@ def コード書体(設定):
 
 def 外観を適用(設定):
     アプリ = QApplication.instance()
+    画面の動き().設定する(設定.アニメーション)
     ダーク = 設定.外観 == "dark"
     色合い = Qt.ColorScheme.Dark if ダーク else Qt.ColorScheme.Light
     if アプリ.styleHints().colorScheme() != 色合い:
@@ -52,7 +55,7 @@ def 外観を適用(設定):
     for 役割, 値 in {
         "Window": 背景, "WindowText": 文字, "Base": 面, "AlternateBase": 背景,
         "Text": 文字, "Button": 面, "ButtonText": 文字, "Highlight": 選択,
-        "HighlightedText": 文字, "ToolTipBase": 面, "ToolTipText": 文字,
+        "HighlightedText": 文字, "ToolTipBase": 面, "ToolTipText": 文字, "Accent": 強調,
     }.items():
         色.setColor(getattr(QPalette.ColorRole, 役割), QColor(値))
     for 役割 in ("WindowText", "Text", "ButtonText"):
@@ -64,9 +67,10 @@ def 外観を適用(設定):
     リンク = "#ffda75" if ダーク else "#825500"
     コメント面 = "rgba(55, 49, 33, 216)" if ダーク else "rgba(255, 249, 233, 211)"
     コメント枠 = "#7f6738" if ダーク else "#d8b75b"
+    成功, 注意, エラー = ("#81d7a2", "#ffda75", "#ff9298") if ダーク else ("#20723b", "#8a5d00", "#ad2730")
     アプリ.setStyleSheet(f"""
-        QWidget#sidebar {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-                                     stop:0 {サイド}, stop:1 {背景}); border-right: 1px solid {枠}; }}
+        QWidget#sidebar {{ background: {サイド}; border-right: 1px solid {枠}; }}
+        QFrame#navigationIndicator {{ background: {選択}; border-radius: 8px; }}
         QLabel#brand {{ font-size: 15pt; font-weight: 700; }}
         QLabel#heading {{ font-size: 22pt; font-weight: 700; }}
         QLabel#dropTitle {{ font-size: 13pt; font-weight: 650; }}
@@ -128,7 +132,7 @@ def 外観を適用(設定):
         QPushButton#navigation {{ text-align: left; padding: 9px 14px; border: 1px solid transparent;
                                   background: transparent; }}
         QPushButton#navigation:hover:!checked {{ background: {'#414349' if ダーク else '#e1e1e7'}; color: {文字}; }}
-        QPushButton#navigation:checked {{ background: {選択}; color: {強調}; }}
+        QPushButton#navigation:checked {{ color: {強調}; font-weight: 700; }}
         QPushButton#resetDefaults:hover {{ background: {'#a83242' if ダーク else '#bc2938'}; color: white; }}
         QPushButton#navigation:focus {{ border-color: {強調}; }}
         QLineEdit, QPlainTextEdit, QTableView, QListView {{
@@ -147,7 +151,7 @@ def 外観を適用(設定):
         QTabBar::tab {{ color: {補助}; background: transparent; border: none;
                         border-bottom: 2px solid transparent; padding: 7px 12px; }}
         QTabBar::tab:hover {{ background: {選択}; }}
-        QTabBar::tab:selected {{ color: {強調}; border-bottom-color: {強調}; font-weight: 700; }}
+        QTabBar::tab:selected {{ color: {強調}; }}
         QTabBar::tab:disabled {{ color: {補助}; background: transparent; }}
         QFrame#commentCard {{ background: {コメント面}; border: 1px solid {コメント枠}; border-radius: 10px; }}
         QFrame#commentCard QPlainTextEdit {{ background: transparent; padding: 0; border: none; }}
@@ -175,6 +179,15 @@ def 外観を適用(設定):
         QPlainTextEdit#diffCode QScrollBar::add-page:vertical,
         QPlainTextEdit#diffCode QScrollBar::sub-page:vertical {{ background: transparent; }}
         QStatusBar {{ background: {サイド}; }}
+        QFrame#toast {{ background: {面}; border: 1px solid {枠}; border-radius: 11px; }}
+        QFrame#toast QLabel {{ background: transparent; }}
+        QLabel#toastTitle, QLabel#toastMark {{ font-weight: 700; }}
+        QLabel#toastBody {{ color: {補助}; }}
+        QFrame#toast QLabel#toastMark {{ background: {背景}; color: {成功}; border-radius: 10px; }}
+        QFrame#toast QLabel#toastMark[level="WARNING"] {{ color: {注意}; }}
+        QFrame#toast QLabel#toastMark[level="ERROR"] {{ color: {エラー}; }}
+        QFrame#toast QPushButton {{ padding: 3px 7px; min-height: 16px; }}
+        QFrame#toast QPushButton#toastClose {{ padding: 2px 5px; }}
         QPlainTextEdit#runtimeLog {{ background: #111921; color: #d6e3ec; padding: 8px;
                                      font-family: Consolas, monospace; }}
     """)

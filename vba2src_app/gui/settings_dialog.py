@@ -7,21 +7,21 @@ from subprocess import SubprocessError
 from PySide6.QtCore import QSignalBlocker
 from PySide6.QtGui import QFont, QFontInfo
 from PySide6.QtWidgets import (
-    QCheckBox,
     QDialog,
     QFontComboBox,
     QMessageBox,
     QSpinBox,
-    QTabWidget,
     QVBoxLayout,
 )
 
 from ..preferences import GUI設定, 設定を保存
+from .animated_widgets import タブウィジェット, チェックボックス
 from .log_view import ログ画面
 from .password_settings import 候補設定
 from .startup import 自動起動の登録を書き込む, 自動起動の登録を読む
 from .style import コード書体, 標準画面書体
 from .taskbar import 通知領域設定を開く
+from .toast import 画面通知
 from .widgets import パス入力値, パス欄, パネル, ボタン, ラベル, 横並び
 
 
@@ -33,7 +33,7 @@ class 設定画面(QDialog):
         自身.確定 = 確定
         自身.保存済み = 設定
         配置 = QVBoxLayout(自身)
-        タブ = QTabWidget()
+        タブ = 自身.タブ = タブウィジェット()
         配置.addWidget(タブ, 1)
         基本, 内容 = パネル(余白=18)
         タブ.addTab(基本, "基本")
@@ -45,13 +45,15 @@ class 設定画面(QDialog):
         タブ.addTab(自身.ログ, "ログ")
         自身.保存先 = パス欄(解析内容, "既定の出力先フォルダ")
         解析内容.addWidget(ラベル("空欄の場合は対象ファイルと同じフォルダ", "hint"))
-        自身.シートを含む = QCheckBox("Excelシートの内容を取得する")
+        自身.シートを含む = チェックボックス("Excelシートの内容を取得する")
         解析内容.addWidget(自身.シートを含む)
-        自身.VBA保存差分を無視 = QCheckBox("ビルド毎に変わるVBA項目を無視する")
+        自身.VBA保存差分を無視 = チェックボックス("ビルド毎に変わるVBA項目を無視する")
         解析内容.addWidget(自身.VBA保存差分を無視)
         解析内容.addStretch()
-        自身.外観 = QCheckBox("ダークモード")
+        自身.外観 = チェックボックス("ダークモード", 青=True)
         横並び(内容, ラベル("外観"), 自身.外観, None)
+        自身.アニメーション = チェックボックス("アニメーションを有効にする", 青=True)
+        内容.addWidget(自身.アニメーション)
         自身.書体欄 = []
         for 名前, 最小, 最大 in (("画面", 9, 14), ("コード", 8, 24)):
             書体 = QFontComboBox()
@@ -64,7 +66,7 @@ class 設定画面(QDialog):
         横並び(内容, ボタン("フォントを既定値に戻す", 自身.フォントを初期化), None)
         自身.自動起動 = None
         if os.name == "nt":
-            自身.自動起動 = QCheckBox("PC立ち上げ時に起動")
+            自身.自動起動 = チェックボックス("PC立ち上げ時に起動")
             自身.自動起動.setToolTip("現在のユーザーがWindowsにサインインするとVBA2SRCを起動します。")
             内容.addWidget(自身.自動起動)
             try:
@@ -85,10 +87,20 @@ class 設定画面(QDialog):
              ボタン("キャンセル", 自身.reject), ボタン("保存", 自身.保存, 強調=True))
         自身.設定を表示(設定)
         自身.外観.toggled.connect(自身.外観を変更)
+        自身.通知 = 画面通知(自身, 自身.ログを選ぶ)
+
+    def ログを選ぶ(自身):
+        自身.タブ.setCurrentWidget(自身.ログ)
+
+    def エラーを表示(自身, 本文):
+        自身.案内.setText(本文)
+        自身.parent().状態を表示(本文, 分類="設定", 水準="ERROR", 通知=False)
+        自身.通知.表示(本文, "ERROR")
 
     def 設定を表示(自身, 設定):
         自身.シートを含む.setChecked(設定.シートを含む)
         自身.VBA保存差分を無視.setChecked(設定.VBA保存差分を無視)
+        自身.アニメーション.setChecked(設定.アニメーション)
         自身.保存先.setText(設定.保存先)
         自身.出力フォルダ名 = 設定.出力フォルダ名
         with QSignalBlocker(自身.外観):
@@ -104,7 +116,7 @@ class 設定画面(QDialog):
         except OSError as 例外:
             with QSignalBlocker(自身.外観):
                 自身.外観.setChecked(自身.保存済み.外観 == "dark")
-            自身.案内.setText(f"外観を保存できませんでした。{例外}")
+            自身.エラーを表示(f"外観を保存できませんでした。{例外}")
             return
         自身.保存済み = 設定
         自身.案内.clear()
@@ -154,6 +166,7 @@ class 設定画面(QDialog):
             VBA候補=自身.保護設定.設定値(),
             シートを含む=自身.シートを含む.isChecked(),
             VBA保存差分を無視=自身.VBA保存差分を無視.isChecked(),
+            アニメーション=自身.アニメーション.isChecked(),
             出力フォルダ名=自身.出力フォルダ名,
         )
 
@@ -162,7 +175,7 @@ class 設定画面(QDialog):
         try:
             設定を保存(設定)
         except OSError as 例外:
-            自身.案内.setText(f"設定を保存できませんでした。{例外}")
+            自身.エラーを表示(f"設定を保存できませんでした。{例外}")
             return
         try:
             if 自身.自動起動 is not None and 自身.自動起動.isEnabled():
@@ -173,7 +186,7 @@ class 設定画面(QDialog):
                 設定を保存(自身.保存済み)
             except OSError:
                 注意 = " その他の設定は保存されています。"
-            自身.案内.setText(f"Windowsの自動起動設定を保存できませんでした。{例外}{注意}")
+            自身.エラーを表示(f"Windowsの自動起動設定を保存できませんでした。{例外}{注意}")
             return
         自身.accept()
         自身.確定(設定)
@@ -182,7 +195,7 @@ class 設定画面(QDialog):
         try:
             通知領域設定を開く()
         except OSError:
-            自身.案内.setText("Windowsのタスクバー設定を開けませんでした。")
+            自身.エラーを表示("Windowsのタスクバー設定を開けませんでした。")
 
     def タスクバーへ追加(自身):
         from .taskbar import ショートカットを用意
@@ -190,7 +203,7 @@ class 設定画面(QDialog):
         try:
             ショートカットを用意()
         except (OSError, SubprocessError) as 例外:
-            自身.案内.setText(f"ショートカットを用意できませんでした。{type(例外).__name__}")
+            自身.エラーを表示(f"ショートカットを用意できませんでした。{type(例外).__name__}")
             return
         QMessageBox.information(
             自身, "タスクバーに追加",

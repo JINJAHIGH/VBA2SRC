@@ -5,13 +5,11 @@ import re
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QSignalBlocker, Qt
 from PySide6.QtWidgets import (
-    QCheckBox,
     QComboBox,
     QHeaderView,
     QLineEdit,
     QSplitter,
     QTableView,
-    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -19,6 +17,7 @@ from PySide6.QtWidgets import (
 from ..batch import 差分行
 from ..worksheet import JSON行, シート一覧パス, セル値を表示, セル項目, 範囲項目
 from ..worksheet_compare import シート内容を読む, シート項目順, 目次を読む
+from .animated_widgets import タブウィジェット, チェックボックス
 from .code_language import コードの言語
 from .results import 保存パスを取得
 from .widgets import パネル, ボタン, ラベル, 横並び, 読み取り欄
@@ -129,7 +128,7 @@ def 範囲に含まれる(番地, 範囲):
     return False
 
 
-class シートと名前定義(QTabWidget):
+class シートと名前定義(タブウィジェット):
     def __init__(自身, 名前定義画面, 設定):
         super().__init__()
         自身.名前定義画面 = 名前定義画面
@@ -257,7 +256,7 @@ class シート差分表(シート表):
         super().__init__(設定)
         自身.行 = []
         自身.一覧.setObjectName("worksheetDiff")
-        自身.差分のみ = QCheckBox("差分のみ表示")
+        自身.差分のみ = チェックボックス("差分のみ表示")
         自身.絞り込み = QComboBox()
         自身.絞り込み.addItems(("すべて", *セル項目, *範囲項目, "シート情報"))
         自身.操作.addWidget(自身.絞り込み)

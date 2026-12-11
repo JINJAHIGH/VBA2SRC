@@ -2,8 +2,9 @@
 
 import re
 
-from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QLineEdit, QVBoxLayout
+from PySide6.QtWidgets import QComboBox, QDialog, QLineEdit, QVBoxLayout
 
+from .animated_widgets import チェックボックス
 from .widgets import パネル, ボタン, ラベル, 横並び
 
 
@@ -48,13 +49,13 @@ class 比較検索(QDialog):
         自身.範囲.setCurrentIndex(1)
         自身.対象 = QComboBox()
         自身.対象.addItems(("すべて", "変更前", "変更後"))
-        詳細 = QCheckBox("詳細モード")
+        詳細 = チェックボックス("詳細モード")
         横並び(配置, ラベル("範囲"), 自身.範囲, None, 詳細)
         設定, 欄 = パネル(余白=0)
-        自身.ワイルドカード = QCheckBox("ワイルドカード（*、?）")
+        自身.ワイルドカード = チェックボックス("ワイルドカード（*、?）")
         自身.ワイルドカード.setChecked(True)
-        自身.大小文字 = QCheckBox("大文字と小文字を区別")
-        自身.単語 = QCheckBox("単語単位")
+        自身.大小文字 = チェックボックス("大文字と小文字を区別")
+        自身.単語 = チェックボックス("単語単位")
         if 比較:
             横並び(欄, ラベル("対象"), 自身.対象, None, 自身.ワイルドカード)
         else:

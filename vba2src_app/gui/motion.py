@@ -1,0 +1,76 @@
+"""Qtの画面効果を設定に合わせて再生する。"""
+
+from weakref import WeakSet
+
+from PySide6.QtCore import QAbstractAnimation, QEasingCurve, QEvent, QObject, QPropertyAnimation, Qt, Signal
+from PySide6.QtWidgets import QApplication, QComboBox, QMenu
+from shiboken6 import isValid
+
+
+class 動きの設定(QObject):
+    変更 = Signal()
+
+    def __init__(自身, アプリ):
+        super().__init__(アプリ)
+        自身.有効 = True
+        自身.短い動き = WeakSet()
+        # ポップアップの効果を二重にかけないよう、Qt標準の効果を止める。
+        for 効果 in (Qt.UIEffect.UI_AnimateMenu, Qt.UIEffect.UI_FadeMenu, Qt.UIEffect.UI_AnimateCombo,
+                   Qt.UIEffect.UI_AnimateTooltip, Qt.UIEffect.UI_FadeTooltip):
+            アプリ.setEffectEnabled(効果, False)
+        アプリ.installEventFilter(自身)
+
+    def 設定する(自身, 有効):
+        if 自身.有効 == 有効:
+            return
+        自身.有効 = 有効
+        if not 有効:
+            for 動き in tuple(自身.短い動き):
+                if isValid(動き) and 動き.state() == QAbstractAnimation.State.Running:
+                    動き.setCurrentTime(動き.duration())
+        自身.変更.emit()
+
+    def eventFilter(自身, 部品, イベント):
+        種類 = イベント.type()
+        if 種類 not in (QEvent.Type.Show, QEvent.Type.Hide) or not 部品.isWidgetType() or not 部品.isWindow():
+            return False
+        if not (isinstance(部品, QMenu) or (
+            部品.windowType() == Qt.WindowType.Popup and isinstance(部品.parent(), QComboBox)
+        )):
+            return False
+        動き = 部品.findChild(QPropertyAnimation, "popupMotion", Qt.FindChildOption.FindDirectChildrenOnly)
+        if 種類 == QEvent.Type.Hide:
+            if 動き is not None:
+                動き.stop()
+                部品.setWindowOpacity(1.0)
+            return False
+        if not 自身.有効:
+            return False
+        if 動き is None:
+            動き = QPropertyAnimation(部品, b"windowOpacity", 部品)
+            動き.setObjectName("popupMotion")
+            動き.setDuration(175)
+            動き.setEasingCurve(QEasingCurve.Type.OutCubic)
+            動き.setStartValue(0.0)
+            動き.setEndValue(1.0)
+        部品.setWindowOpacity(0.0)
+        動きを開始(動き)
+        return False
+
+
+def 画面の動き():
+    アプリ = QApplication.instance()
+    設定 = getattr(アプリ, "動き", None)
+    if 設定 is None:
+        設定 = アプリ.動き = 動きの設定(アプリ)
+    return 設定
+
+
+def 動きを開始(動き):
+    設定 = 画面の動き()
+    if 設定.有効:
+        設定.短い動き.add(動き)
+    動き.start()
+    if not 設定.有効:
+        # 同じイベント内で、補間と終了処理を完了する。
+        動き.setCurrentTime(動き.duration())

@@ -3,9 +3,11 @@
 from functools import cache
 from html import escape
 
-from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPalette, QTransform
-from PySide6.QtWidgets import QPushButton
+from PySide6.QtCore import QEasingCurve, QRectF, Qt, QTimer, QVariantAnimation
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPainterPathStroker, QPalette, QTransform
+from PySide6.QtWidgets import QApplication, QPushButton
+
+from .motion import 動きを開始, 画面の動き
 
 
 def アイコンのヒント(ボタン, 名前, 説明=""):
@@ -170,6 +172,29 @@ def アイコンのヒント(ボタン, 名前, 説明=""):
 
 @cache
 def 描画パス(名前):
+    if 名前 in {"sun", "moon", "check"}:
+        パス = QPainterPath()
+        if 名前 == "moon":
+            パス.addEllipse(QRectF(1.5, 1.0, 13, 13))
+            光 = QPainterPath()
+            光.addEllipse(QRectF(6, -1.2, 11, 11))
+            return パス.subtracted(光)
+        if 名前 == "sun":
+            パス.addEllipse(QRectF(4.7, 4.7, 6.6, 6.6))
+            for 角 in range(0, 360, 45):
+                線 = QPainterPath()
+                線.moveTo(8, 1)
+                線.lineTo(8, 2.5)
+                パス.addPath(QTransform().translate(8, 8).rotate(角).translate(-8, -8).map(線))
+        else:
+            パス.moveTo(2.8, 8.1)
+            パス.lineTo(6.2, 11.4)
+            パス.lineTo(13.2, 4.6)
+        線幅 = QPainterPathStroker()
+        線幅.setWidth(1.6 if 名前 == "sun" else 2.1)
+        線幅.setCapStyle(Qt.PenCapStyle.RoundCap)
+        線幅.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        return 線幅.createStroke(パス)
     if 名前 in {"window", "split-window", "picture-in-picture"}:
         パス = QPainterPath()
         パス.addRoundedRect(QRectF(1, 2, 14, 12), 1.5, 1.5)
@@ -193,12 +218,26 @@ class 丸アイコンボタン(QPushButton):
         super().__init__()
         自身.白背景 = 白背景
         自身.アイコンサイズ = アイコンサイズ
+        自身.交換 = None
         自身.表示を設定(アイコン, 名前, 説明=説明)
         自身.setFixedSize(ボタンサイズ, ボタンサイズ)
         自身.clicked.connect(処理)
 
-    def 表示を設定(自身, アイコン, 名前, *, 傾き=0, 説明=""):
+    def 表示を設定(自身, アイコン, 名前, *, 傾き=0, 説明="", 交換時間=0, 回転=0):
         パス = 描画パス(アイコン)
+        if 自身.交換 is not None:
+            自身.交換.stop()
+        if 交換時間 and 自身.isVisible() and 画面の動き().有効 and 自身.アイコン != アイコン:
+            if 自身.交換 is None:
+                自身.交換 = QVariantAnimation(自身)
+                自身.交換.setStartValue(0.0)
+                自身.交換.setEndValue(1.0)
+                自身.交換.setEasingCurve(QEasingCurve.Type.OutCubic)
+                自身.交換.valueChanged.connect(自身.update)
+            自身.前のパス, 自身.回転 = 自身.パス, 回転
+            自身.交換.setDuration(交換時間)
+            動きを開始(自身.交換)
+        自身.アイコン = アイコン
         自身.パス = QTransform().translate(8, 8).rotate(傾き).translate(-8, -8).map(パス) if 傾き else パス
         アイコンのヒント(自身, 名前, 説明)
         自身.update()
@@ -231,4 +270,42 @@ class 丸アイコンボタン(QPushButton):
         筆.translate((幅 - 自身.アイコンサイズ) / 2, (高さ - 自身.アイコンサイズ) / 2)
         倍率 = 自身.アイコンサイズ / 16
         筆.scale(倍率, 倍率)
-        筆.fillPath(自身.パス, 色)
+        if 自身.交換 is None or 自身.交換.state() != QVariantAnimation.State.Running:
+            筆.fillPath(自身.パス, 色)
+            return
+        進み = 自身.交換.currentValue()
+        for パス, 表示率, 角 in ((自身.前のパス, 1 - 進み, 自身.回転 * 進み),
+                             (自身.パス, 進み, -自身.回転 * (1 - 進み))):
+            筆.save()
+            筆.setOpacity(表示率)
+            筆.translate(8, 8)
+            筆.rotate(角)
+            拡大 = 0.55 + 0.45 * 表示率
+            筆.scale(拡大, 拡大)
+            筆.translate(-8, -8)
+            筆.fillPath(パス, 色)
+            筆.restore()
+
+
+class コピーボタン(丸アイコンボタン):
+    def __init__(自身, 名前, 本文を取得, **設定):
+        super().__init__("copy", 名前, 自身.コピーする, **設定)
+        自身.名前 = 名前
+        自身.本文を取得 = 本文を取得
+        自身.戻す = QTimer(自身, singleShot=True, interval=2300)
+        自身.戻す.timeout.connect(自身.元に戻す)
+
+    def コピーする(自身):
+        本文 = 自身.本文を取得()
+        if not 本文:
+            return False
+        クリップボード = QApplication.clipboard()
+        クリップボード.setText(本文)
+        if クリップボード.text() != 本文:
+            return False
+        自身.表示を設定("check", "コピーしました", 交換時間=150)
+        自身.戻す.start()
+        return True
+
+    def 元に戻す(自身):
+        自身.表示を設定("copy", 自身.名前, 交換時間=150)

@@ -25,7 +25,6 @@ from PySide6.QtGui import QIcon, QPalette
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
-    QCheckBox,
     QComboBox,
     QFileDialog,
     QHeaderView,
@@ -38,7 +37,6 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QSizePolicy,
     QStackedLayout,
-    QTabWidget,
     QToolButton,
     QTreeWidgetItem,
     QWidget,
@@ -52,6 +50,7 @@ from ..git_preview import Git差分表示, Office変更か, 変更の差分, 変
 from ..git_report import Git比較をHTML保存, Git比較範囲
 from ..git_repository import Gitエラー, Gitリポジトリ, Git変更, Git状態, 競合情報
 from ..paths import 日本時間
+from .animated_widgets import タブウィジェット, チェックボックス, 進行ラベル
 from .diff_view import 差分ビュー
 from .git_actions import Git追加操作
 from .git_clone import クローン画面
@@ -73,6 +72,7 @@ from .git_controls import (
     絞り込みアイコン,
 )
 from .git_history import Git履歴
+from .motion import 動きを開始
 from .style import 差分数を着色
 from .widgets import 比較HTML保存先を選ぶ, パスを開く, パネル, ボタン, ラベル, 全形式, 横並び
 
@@ -195,7 +195,7 @@ class Git画面:
         自身.同期ボタン.setObjectName("gitMenuButton")
         自身.同期ボタン.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         自身.同期ボタン.clicked.connect(自身.同期する)
-        自身.取得時刻 = ラベル("", "gitFetchTime")
+        自身.取得時刻 = 進行ラベル("gitFetchTime")
         同期配置.addWidget(自身.同期ボタン)
         同期配置.addWidget(自身.取得時刻)
         自身.同期タイマー = QTimer(自身.画面, interval=85)
@@ -226,7 +226,7 @@ class Git画面:
         下段.setStretch(0, 1)
         配置.addWidget(ツールバー)
 
-        自身.タブ = QTabWidget()
+        自身.タブ = タブウィジェット()
         自身.Office欄一覧 = []
         自身.表示中の差分項目 = None
         自身.タブ.currentChanged.connect(自身.タブを切り替える)
@@ -316,7 +316,7 @@ class Git画面:
         絞込.setObjectName("gitCompact")
         自身.絞込条件 = {}
         for 条件 in ("コミット対象", "コミット対象外", "新規ファイル", "変更ファイル", "削除ファイル"):
-            操作 = QCheckBox(条件)
+            操作 = チェックボックス(条件)
             操作.setContentsMargins(5, 2, 6, 2)
             操作.toggled.connect(自身.絞り込む)
             行 = QWidgetAction(メニュー)
@@ -451,7 +451,7 @@ class Git画面:
         自身.復元.setToolTip("選択した退避を現在のブランチに復元する")
         自身.退避削除 = ボタン("削除…", 自身.退避を削除)
         横並び(配置, 自身.復元, 自身.退避削除, None)
-        自身.ステージも復元 = QCheckBox("ステージ状態も復元")
+        自身.ステージも復元 = チェックボックス("ステージ状態も復元")
         自身.ステージも復元.setChecked(True)
         配置.addWidget(自身.ステージも復元)
         配置.addSpacing(12)
@@ -459,7 +459,7 @@ class Git画面:
         自身.退避名.setPlaceholderText("退避の名前（任意）")
         自身.退避名.setAccessibleName("退避の名前")
         配置.addWidget(自身.退避名)
-        自身.未追跡も退避 = QCheckBox("未追跡ファイルも含める")
+        自身.未追跡も退避 = チェックボックス("未追跡ファイルも含める")
         自身.未追跡も退避.toggled.connect(自身.操作を更新)
         配置.addWidget(自身.未追跡も退避)
         自身.退避 = ボタン("変更を退避", 自身.変更を退避, 強調=True)
@@ -536,7 +536,7 @@ class Git画面:
             自身.操作を更新()
         自身.履歴設定.削除(パス)
         自身.最近を表示()
-        自身.通知する("最近のリポジトリから設定を削除しました。")
+        自身.通知する("最近のリポジトリから設定を削除しました。", 通知=True)
 
     def リポジトリを選ぶ(自身, *, 置換=None):
         パス = QFileDialog.getExistingDirectory(自身.画面, "ローカルリポジトリを開く")
@@ -578,7 +578,8 @@ class Git画面:
             自身.退避一覧を表示(())
             自身.状態を表示(更新)
             完了案内 = "をクローンしました。" if クローン先 else "を開きました。"
-            自身.通知する(更新.エラー or f"{自身.リポジトリ.パス.name} {完了案内}")
+            自身.通知する(更新.エラー or f"{自身.リポジトリ.パス.name} {完了案内}",
+                      水準="ERROR" if 更新.エラー else None)
 
         自身.処理する(メッセージ, 処理, 完了, 同期見出し="リポジトリを更新中…",
                     失敗案内="クローンに失敗しました。" if クローン先 else "")
@@ -675,7 +676,8 @@ class Git画面:
                 エラー = f"競合が {len(状態.競合)} 件あります。「変更」で確認できます。\n{エラー}"
             if エラー and 失敗案内:
                 エラー = f"{失敗案内}\n{エラー}"
-            自身.通知する(エラー or 更新.エラー or 成功案内 or 結果案内 or "リポジトリの状態を更新しました。")
+            自身.通知する(エラー or 更新.エラー or 成功案内 or 結果案内 or "リポジトリの状態を更新しました。",
+                      水準="ERROR" if エラー or 更新.エラー else None)
 
         自身.処理する(メッセージ, 処理, 完了, 同期見出し=同期見出し, 失敗案内=失敗案内)
 
@@ -816,7 +818,7 @@ class Git画面:
         欄.show()
         動き.setStartValue(高さ)
         動き.setEndValue(欄.sizeHint().height() if オン else 0)
-        動き.start()
+        動きを開始(動き)
         自身.絞り込む()
 
     def 絞り込みアニメを終了(自身):
@@ -1011,6 +1013,7 @@ class Git画面:
         if 自身.同期中:
             表示 = "処理中…"
         自身.取得時刻.setText(表示)
+        自身.取得時刻.進行を設定(自身.同期中)
 
     def 同期する(自身):
         状態 = 自身.状態
@@ -1673,7 +1676,7 @@ class Git画面:
         except (RuntimeError, OSError, ValueError) as 例外:
             自身.Office欄一覧[自身.タブ.currentIndex()].一覧を表示(())
             自身.差分.案内を表示(str(例外))
-            自身.通知する(str(例外))
+            自身.通知する(str(例外), 水準="ERROR")
 
     def 差分を開く(自身, 変更, 分類, 追加案内="", *, 範囲=None, プレビュー=False):
         リポジトリ = 自身.リポジトリ
@@ -1780,5 +1783,5 @@ class Git画面:
             自身.処理する("差分を整形しています…", lambda: 表示用の行(項目), 完了,
                        失敗時=自身.差分.案内を表示)
 
-    def 通知する(自身, メッセージ):
-        自身.アプリ.状態を表示(メッセージ, 分類="Git")
+    def 通知する(自身, メッセージ, *, 水準=None, 通知=None):
+        自身.アプリ.状態を表示(メッセージ, 分類="Git", 水準=水準, 通知=通知)

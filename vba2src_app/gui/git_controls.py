@@ -17,7 +17,6 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
-    QCheckBox,
     QHeaderView,
     QLabel,
     QListWidget,
@@ -30,6 +29,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .animated_widgets import チェックボックス
+from .motion import 動きを開始
 from .widgets import パネル, ラベル
 
 
@@ -148,7 +149,7 @@ class Office内ファイル欄(Git分割):
         自身.handle(1).setEnabled(False)
         自身.動き.setStartValue(開始幅)
         自身.動き.setEndValue(round(自身.列の領域() * 自身.比率) if 開く else 0)
-        自身.動き.start()
+        動きを開始(自身.動き)
 
     def 列の領域(自身):
         return max(0, 自身.width() - 自身.handleWidth())
@@ -249,7 +250,7 @@ class Gitドロップ(QObject):
         return True
 
 
-class ファイルのチェック(QCheckBox):
+class ファイルのチェック(チェックボックス):
     def nextCheckState(自身):
         自身.setCheckState(
             Qt.CheckState.Unchecked if 自身.checkState() == Qt.CheckState.Checked else Qt.CheckState.Checked
@@ -259,7 +260,7 @@ class ファイルのチェック(QCheckBox):
 class ファイル名の描画(QStyledItemDelegate):
     def initStyleOption(自身, オプション, 位置):
         super().initStyleOption(オプション, 位置)
-        # チェック状態は一覧のモデルで保持し、見た目は隣のQCheckBoxが描画する。
+        # チェック状態は一覧のモデルで保持し、見た目は隣のチェックボックスが描画する。
         オプション.features &= ~QStyleOptionViewItem.ViewItemFeature.HasCheckIndicator
 
 

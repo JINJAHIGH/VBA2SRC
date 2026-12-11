@@ -1,7 +1,9 @@
 """画面操作とコピーできるCLI例を表示する。"""
 
-from PySide6.QtWidgets import QApplication, QDialog, QLineEdit, QTabWidget, QVBoxLayout
+from PySide6.QtWidgets import QDialog, QLineEdit, QVBoxLayout
 
+from .animated_widgets import タブウィジェット
+from .icon_button import コピーボタン
 from .widgets import パネル, ボタン, ラベル, 横並び
 
 
@@ -11,7 +13,7 @@ class 使い方画面(QDialog):
         自身.setWindowTitle("VBA2SRC | 使い方・CLI")
         自身.resize(760, 460)
         配置 = QVBoxLayout(自身)
-        タブ = QTabWidget()
+        タブ = タブウィジェット()
         配置.addWidget(タブ, 1)
         操作, 手順 = パネル(余白=18)
         タブ.addTab(操作, "画面で操作する")
@@ -37,7 +39,7 @@ class 使い方画面(QDialog):
             例欄.addWidget(ラベル(説明, "section"))
             欄 = QLineEdit(例)
             欄.setReadOnly(True)
-            横並び(例欄, 欄, ボタン("コピー", lambda _, 値=例: QApplication.clipboard().setText(値)))
+            横並び(例欄, 欄, コピーボタン("コマンドをコピー", 欄.text))
         本文 = ラベル("引数の一覧は VBA2SRC.exe --help、各コマンドの引数は VBA2SRC.exe compare --help のように確認できます。")
         本文.setWordWrap(True)
         例欄.addWidget(本文)

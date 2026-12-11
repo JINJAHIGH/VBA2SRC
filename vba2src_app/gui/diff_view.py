@@ -18,7 +18,6 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QApplication,
-    QCheckBox,
     QDialog,
     QFrame,
     QHBoxLayout,
@@ -34,6 +33,7 @@ from PySide6.QtWidgets import (
 
 from ..comparison_store import コメント範囲を割り当て
 from ..diff_rows import タブ桁数, 変更の種類, 変更ブロック, 差分のみの行番号, 差分を整列
+from .animated_widgets import チェックボックス, 進行ラベル
 from .code_language import UTF16長, コードの言語
 from .code_navigation import コード欄
 from .icon_button import 丸アイコンボタン
@@ -82,10 +82,8 @@ class 行番号欄(QWidget):
             記号位置 = 自身.番号の左端() - 16 if コード.側 == "old" else 番号右端
             筆.drawText(QRect(記号位置, 上, 16, 高さ), Qt.AlignmentFlag.AlignCenter, 記号)
             if コード.行のコメント.get(行) and not コード.印を隠す:
-                筆.setPen(QColor("#8c6000"))
-                筆.setBrush(QColor("#ffdc36"))
-                印位置 = 記号位置 - 14 if コード.側 == "old" else 番号右端 + 22
-                筆.drawEllipse(印位置, 上 + (高さ - 8) // 2, 8, 8)
+                印位置 = 記号位置 - 16 if コード.側 == "old" else 番号右端 + 19
+                コメント印().paint(筆, QRect(印位置, 上 + (高さ - 14) // 2, 14, 14))
 
     def 位置(自身, イベント):
         y = イベント.position().y()
@@ -508,7 +506,7 @@ class 差分ビュー(QWidget):
         自身.名前 = ラベル("差分", "section")
         自身.名前.setWordWrap(True)
         配置.addWidget(自身.名前)
-        自身.集計 = ラベル("", "muted")
+        自身.集計 = 進行ラベル("muted")
         自身.数を着色 = 数を着色
         自身.ダーク = 設定.外観 == "dark"
         自身.集計内容 = ("", None, "")
@@ -540,7 +538,7 @@ class 差分ビュー(QWidget):
         )
         操作.addWidget(自身.表示モードボタン)
         自身.絞り込み = 絞り込み
-        自身.差分のみ = QCheckBox("差分のみ表示")
+        自身.差分のみ = チェックボックス("差分のみ表示")
         自身.差分のみ.setVisible(絞り込み)
         操作.addWidget(自身.差分のみ)
         操作.addStretch()
@@ -832,6 +830,7 @@ class 差分ビュー(QWidget):
         自身.表示コメント = コメント
         自身.表示検索 = {}
         自身.読み込み中 = 読み込み中
+        自身.集計.進行を設定(読み込み中)
         自身.行を描画()
         if not 読み込み中 and 自身.巡回経由 is not None:
             自身.巡回タイマー.start(0)

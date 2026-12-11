@@ -24,6 +24,7 @@ class GUI設定:
     シートを含む: bool = True
     出力フォルダ名: str = 既定の結果フォルダ名
     VBA保存差分を無視: bool = True
+    アニメーション: bool = True
 
 
 def 設定を読む():

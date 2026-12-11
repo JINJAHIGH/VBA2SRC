@@ -9,8 +9,9 @@ from threading import get_ident
 
 from PySide6.QtCore import QObject, QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QColor, QTextCharFormat, QTextCursor
-from PySide6.QtWidgets import QCheckBox, QDialog, QFileDialog, QPlainTextEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDialog, QFileDialog, QPlainTextEdit, QVBoxLayout, QWidget
 
+from .animated_widgets import チェックボックス
 from .widgets import ボタン, ラベル, 横並び
 
 ログ分類 = ("アプリ", "抽出", "比較", "検索", "Git", "設定")
@@ -67,9 +68,9 @@ class ログ画面(QWidget):
         super().__init__()
         自身.ログ = ログ
         配置 = QVBoxLayout(自身)
-        自身.すべて = QCheckBox("すべて")
+        自身.すべて = チェックボックス("すべて")
         自身.すべて.setChecked(True)
-        自身.分類 = {名前: QCheckBox(名前) for 名前 in ログ分類}
+        自身.分類 = {名前: チェックボックス(名前) for 名前 in ログ分類}
         横並び(配置, 自身.すべて, *自身.分類.values(), None)
         for チェック in 自身.分類.values():
             チェック.setChecked(True)

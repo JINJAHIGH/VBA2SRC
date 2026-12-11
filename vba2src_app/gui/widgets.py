@@ -1,9 +1,10 @@
 """ファイル選択、表、ページ配置を各画面で共有する。"""
 
+from functools import cache
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, Qt, QUrl, Signal
-from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPixmap
+from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QFileDialog,
@@ -31,6 +32,7 @@ from .style import コード書体
 全形式 = "すべてのファイル (*)"
 
 
+@cache
 def コメント印():
     画像 = QPixmap(32, 32)
     画像.setDevicePixelRatio(2)
@@ -39,7 +41,20 @@ def コメント印():
     筆.setRenderHint(QPainter.RenderHint.Antialiasing)
     筆.setPen(QColor("#8c6000"))
     筆.setBrush(QColor("#ffdc36"))
-    筆.drawEllipse(3, 3, 10, 10)
+    吹き出し = QPainterPath()
+    吹き出し.moveTo(5, 2.5)
+    吹き出し.lineTo(11, 2.5)
+    吹き出し.quadTo(13.5, 2.5, 13.5, 5)
+    吹き出し.lineTo(13.5, 8.5)
+    吹き出し.quadTo(13.5, 11, 11, 11)
+    吹き出し.lineTo(7.5, 11)
+    吹き出し.lineTo(4, 13.5)
+    吹き出し.lineTo(4, 11)
+    吹き出し.quadTo(2, 10.5, 2, 8.5)
+    吹き出し.lineTo(2, 5)
+    吹き出し.quadTo(2, 2.5, 5, 2.5)
+    吹き出し.closeSubpath()
+    筆.drawPath(吹き出し)
     筆.end()
     return QIcon(画像)
 

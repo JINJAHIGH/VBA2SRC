@@ -8,7 +8,6 @@ from PySide6.QtCore import QEasingCurve, QEvent, QSignalBlocker, Qt, QVariantAni
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
-    QCheckBox,
     QComboBox,
     QFileDialog,
     QLineEdit,
@@ -17,7 +16,6 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QSplitter,
     QStackedWidget,
-    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -26,9 +24,11 @@ from ..console import 表示値
 from ..formats import 対応拡張子, 比較モード一覧
 from ..paths import 日本時間
 from ..worksheet_compare import シート差分の種類
+from .animated_widgets import タブウィジェット, チェックボックス
 from .code_language import コードの言語
 from .comparison_list import 差分状態役割, 比較パスの描画
 from .icon_button import アイコンのヒント, 丸アイコンボタン
+from .motion import 動きを開始
 from .widgets import (
     比較HTML保存先を選ぶ,
     コメント印,
@@ -68,7 +68,7 @@ class 一括画面(QWidget):
             横並び(配置, ラベル("検索", "heading"), ラベル("BETA", "beta"), None)
         else:
             配置.addWidget(ラベル("比較", "heading"))
-        自身.タブ = QTabWidget()
+        自身.タブ = タブウィジェット()
         配置.addWidget(自身.タブ, 1)
         自身.タブ.addTab(スクロール欄(自身.条件画面()), "条件" if 自身.検索 else "比較設定")
         自身.結果プレースホルダー = QWidget()
@@ -93,7 +93,7 @@ class 一括画面(QWidget):
         else:
             自身.比較モード = QComboBox()
             自身.比較モード.addItems(比較モード一覧)
-            自身.ファイル出力 = QCheckBox("ファイル出力")
+            自身.ファイル出力 = チェックボックス("ファイル出力", 青=True)
             モードヘルプ = ヘルプボタン("比較モード",
                 "自動\nすべてのファイルを対象にし、OfficeファイルはVBAや設定を抽出して比較します。\n\n"
                 "Officeファイル\n対応するOfficeファイルのVBAや設定を抽出して比較します。ほかの拡張子は対象外です。\n\n"
@@ -117,7 +117,7 @@ class 一括画面(QWidget):
         if 自身.検索:
             フォルダ枠, フォルダ配置 = パネル(余白=0)
             自身.入力フォルダ = パス欄(フォルダ配置, "検索フォルダ")
-            自身.再帰 = QCheckBox("サブフォルダを含める")
+            自身.再帰 = チェックボックス("サブフォルダを含める")
             フォルダ配置.addWidget(自身.再帰)
             自身.除外 = []
             除外行 = 横並び(フォルダ配置)
@@ -159,8 +159,8 @@ class 一括画面(QWidget):
             出力配置.addWidget(自身.出力名)
         オプション, オプション配置 = パネル(余白=0)
         出力配置.addWidget(オプション)
-        自身.まとめ = QCheckBox("モジュール別テキストファイル生成")
-        自身.ログ = QCheckBox("詳細ログを保存する")
+        自身.まとめ = チェックボックス("モジュール別テキストファイル生成")
+        自身.ログ = チェックボックス("詳細ログを保存する")
         if 自身.検索:
             横並び(オプション配置, 自身.まとめ, 自身.ログ, None)
         else:
@@ -266,7 +266,7 @@ class 一括画面(QWidget):
         if not 自身.検索:
             自身.クリアボタン = ボタン("クリア", 自身.比較結果をクリア)
             操作.addWidget(自身.クリアボタン)
-        自身.結果タブ = QTabWidget()
+        自身.結果タブ = タブウィジェット()
         配置.addWidget(自身.結果タブ, 1)
         内容, 欄 = パネル()
         自身.結果タブ.addTab(内容, "一致箇所" if 自身.検索 else "差分")
@@ -320,7 +320,7 @@ class 一括画面(QWidget):
         自身.入替ボタン.setEnabled(False)
         選択行.insertWidget(1, 自身.入替ボタン, alignment=Qt.AlignmentFlag.AlignTop)
 
-        自身.全件 = QCheckBox("すべてのファイルを表示")
+        自身.全件 = チェックボックス("すべてのファイルを表示")
         自身.全件.toggled.connect(自身.一覧を表示)
         コメント設定 = 自身.コメント設定ボタン = ボタン("コメント設定", lambda: None)
         メニュー = QMenu(コメント設定)
@@ -440,7 +440,8 @@ class 一括画面(QWidget):
                     欄.setEnabled(bool(候補) and (not 旧版 or 番号 == 1))
             自身.比較を表示()
         失敗 = sum(項目.状態 != "成功" for 項目 in 自身.結果)
-        自身.アプリ.状態を表示(f"処理完了  {len(自身.結果)} 件  ・  確認が必要な対象 {失敗} 件")
+        自身.アプリ.状態を表示(f"処理完了  {len(自身.結果)} 件  ・  確認が必要な対象 {失敗} 件",
+                       水準="WARNING" if 失敗 else "INFO")
 
     def 比較結果をクリア(自身):
         if 自身.アプリ.処理中:
@@ -616,7 +617,7 @@ class 一括画面(QWidget):
         自身.コメント欄.show()
         自身.コメント動作.setStartValue(現在幅)
         自身.コメント動作.setEndValue(自身.コメント欄の幅 if 開く else 0)
-        自身.コメント動作.start()
+        動きを開始(自身.コメント動作)
 
     def コメント欄を広げる(自身, 幅):
         # ファイル一覧の幅を維持し、コード欄とコメント欄の境界だけを動かす。
@@ -741,7 +742,7 @@ class 一括画面(QWidget):
                 自身.差分.コメントを表示(一覧)
                 自身.差分.集計を設定(自身.比較ファイル[パス], 自身.差分.元の行, 一覧)
                 自身.一覧を表示()
-            自身.アプリ.状態を表示("コメントを削除しました。" if コメント is None else "コメントを更新しました。")
+            自身.アプリ.状態を表示("コメントを削除しました。" if コメント is None else "コメントを更新しました。", 通知=True)
 
         親 = 自身.差分.別窓 if 自身.差分.別窓.isVisible() else 自身
         コメント画面(親, 位置, 既存, 確定).exec()
@@ -758,7 +759,7 @@ class 一括画面(QWidget):
 
         def 完了(_):
             案内 = "HTMLを保存しました。" if パスを開く(パス) else "HTMLを保存しました。ブラウザーで開けませんでした。"
-            自身.アプリ.状態を表示(f"{案内}{パス}")
+            自身.アプリ.状態を表示(f"{案内}{パス}", 通知=True)
 
         自身.アプリ.処理を開始(
             "現在の比較をHTMLに出力しています…",

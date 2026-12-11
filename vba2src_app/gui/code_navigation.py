@@ -1,9 +1,10 @@
 """コード欄のコピーと先頭移動を提供する。"""
 
 from PySide6.QtCore import QEasingCurve, QEvent, QPoint, QPropertyAnimation
-from PySide6.QtWidgets import QApplication, QPlainTextEdit
+from PySide6.QtWidgets import QPlainTextEdit
 
-from .icon_button import 丸アイコンボタン
+from .icon_button import コピーボタン, 丸アイコンボタン
+from .motion import 動きを開始, 画面の動き
 
 
 class コード欄(QPlainTextEdit):
@@ -11,8 +12,8 @@ class コード欄(QPlainTextEdit):
         super().__init__()
         自身.setReadOnly(True)
         自身.コピー本文 = 自身.toPlainText
-        自身.コピーボタン = 丸アイコンボタン(
-            "copy", "コード全体をコピー", 自身.全文をコピー, 白背景=True,
+        自身.コピーボタン = コピーボタン(
+            "コード全体をコピー", lambda: 自身.コピー本文(), 白背景=True,
         )
         自身.コピーボタン.setParent(自身)
         自身.先頭ボタン = コード先頭ボタン(自身)
@@ -33,7 +34,7 @@ class コード欄(QPlainTextEdit):
         ボタン.raise_()
 
     def 全文をコピー(自身):
-        QApplication.clipboard().setText(自身.コピー本文())
+        return 自身.コピーボタン.コピーする()
 
 
 class コード先頭ボタン(丸アイコンボタン):
@@ -68,11 +69,11 @@ class コード先頭ボタン(丸アイコンボタン):
         差 = 位置 - 自身.前位置
         自身.前位置 = 位置
         自身.位置を更新()
-        if not 差 or 自身.isHidden():
+        if not 差 or not 自身.isVisible() or not 画面の動き().有効:
             return
         # 行送りにもページ送りにも同じ上限を設け、小さな揺れに留める。
         基準 = 自身.基準位置()
         自身.raise_()
         自身.動き.setStartValue(基準 + QPoint(0, max(-4, min(4, 差))))
         自身.動き.setEndValue(基準)
-        自身.動き.start()
+        動きを開始(自身.動き)
