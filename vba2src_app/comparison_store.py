@@ -122,6 +122,7 @@ def 入力を保存形式に変換(項目):
     return {
         "source_path": str(項目.パス),
         "source_modified_at": 項目.更新日時,
+        "source_files": [[パス.as_posix(), 日時, サイズ] for パス, (日時, サイズ) in 項目.元ファイル情報.items()],
         "status": 項目.状態,
         "diagnostic": 項目.診断,
         "files": {
@@ -227,7 +228,17 @@ def 入力を読む(行):
     更新日時 = 行.get("source_modified_at")
     if 更新日時 is not None:
         日時を確認(更新日時)
-    return 抽出項目(Path(元パス), None, 状態, 診断, 比較内容, {}, tuple(明細), 除外, 更新日時)
+    元情報 = {}
+    保存情報 = 行.get("source_files", [])
+    値を確認(isinstance(保存情報, list))
+    for 情報 in 保存情報:
+        値を確認(isinstance(情報, list) and len(情報) == 3)
+        名前, 日時, サイズ = 情報
+        パス = 相対パスを読む(名前)
+        日時を確認(日時)
+        値を確認(type(サイズ) is int and サイズ >= 0 and パス not in 元情報)
+        元情報[パス] = (日時, サイズ)
+    return 抽出項目(Path(元パス), None, 状態, 診断, 比較内容, {}, tuple(明細), 除外, 更新日時, 元情報)
 
 
 def 比較記録を読む(フォルダ):

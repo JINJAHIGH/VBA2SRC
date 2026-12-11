@@ -1,7 +1,7 @@
 """通常の抽出結果を使った比較と検索。"""
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -27,6 +27,7 @@ class 抽出項目:
     処理明細: tuple = ()
     比較対象外: frozenset = frozenset()
     更新日時: str | None = None
+    元ファイル情報: dict[Path, tuple[str, int]] = field(default_factory=dict)
 
 
 def パス一覧を読む(本文, *, フォルダを許可=False):

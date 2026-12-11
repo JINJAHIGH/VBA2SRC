@@ -34,7 +34,7 @@ def コード書体(設定):
     書体 = QFont(設定.コードフォント)
     if not 設定.コードフォント:
         固定幅 = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont).family()
-        書体.setFamilies(["Cascadia Mono", "Consolas", 固定幅])
+        書体.setFamilies(["ＭＳ Ｐゴシック", "MS PGothic", 固定幅])
     書体.setPointSize(設定.コードサイズ)
     return 書体
 
@@ -72,6 +72,8 @@ def 外観を適用(設定):
         QWidget#sidebar {{ background: {サイド}; border-right: 1px solid {枠}; }}
         QFrame#navigationIndicator {{ background: {選択}; border-radius: 8px; }}
         QLabel#brand {{ font-size: 12pt; font-weight: 700; }}
+        QLabel#sidebarVersion {{ color: {補助}; font-size: 8pt; }}
+        QFrame#comparisonFileFilter {{ background: {サイド}; border: 1px solid {枠}; border-radius: 8px; }}
         QLabel#heading {{ font-size: 22pt; font-weight: 700; }}
         QLabel#dropTitle {{ font-size: 13pt; font-weight: 650; }}
         QLabel#beta {{ background: {選択}; color: {強調}; border-radius: 9px;

@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QSplitter,
     QStackedWidget,
+    QStyle,
     QVBoxLayout,
     QWidget,
 )
@@ -26,6 +27,7 @@ from ..paths import 日本時間
 from ..worksheet_compare import シート差分の種類
 from .animated_widgets import タブウィジェット, チェックボックス
 from .code_language import コードの言語
+from .comparison_filter import ファイル絞り込み, ファイル順, 並び順一覧, 元ファイルの一覧
 from .comparison_list import 差分状態役割, 比較パスの描画
 from .icon_button import アイコンのヒント, 丸アイコンボタン
 from .motion import 動きを開始
@@ -336,6 +338,20 @@ class 一括画面(QWidget):
         コメント設定.hide()
         自身.検索ボタン = 丸アイコンボタン("magnifying-glass", "比較内を検索 (Ctrl+F)", 自身.検索を開く, 白背景=True)
         横並び(配置, 自身.全件, None, 自身.検索ボタン, 自身.コメント一覧ボタン, コメント設定, 自身.HTMLボタン)
+        自身.元ファイル = {}
+        自身.並び順 = QComboBox()
+        自身.並び順.setAccessibleName("ファイルの並び順")
+        自身.並び順.setToolTip("元ファイルの並び順を変更します")
+        for 番号, 名前 in enumerate(並び順一覧):
+            上下 = QStyle.StandardPixmap.SP_ArrowUp if 番号 in (0, 3, 5) else QStyle.StandardPixmap.SP_ArrowDown
+            自身.並び順.addItem(自身.style().standardIcon(上下), 名前)
+        自身.並び順.currentIndexChanged.connect(自身.一覧を表示)
+        絞り込みボタン = 自身.絞り込みボタン = ボタン("絞り込み", lambda: 自身.ファイル絞り込み.開閉())
+        絞り込みボタン.setIcon(自身.style().standardIcon(QStyle.StandardPixmap.SP_FileDialogDetailedView))
+        絞り込みボタン.setToolTip("種類や元ファイル名で絞り込みます")
+        自身.ファイル絞り込み = ファイル絞り込み(絞り込みボタン)
+        自身.ファイル絞り込み.変更.connect(自身.ファイル条件を変更)
+        横並び(配置, 自身.並び順, 絞り込みボタン, None)
         自身.差分領域 = QSplitter()
         自身.差分領域.setChildrenCollapsible(False)
         配置.addWidget(自身.差分領域, 1)
@@ -502,6 +518,7 @@ class 一括画面(QWidget):
             日時 = datetime.fromisoformat(値).astimezone(日本時間).strftime("%Y/%m/%d %H:%M") if 値 else "—"
             欄.setText(f"最終更新日：{日時}")
         自身.比較ファイル = {}
+        自身.元ファイル = {}
         自身.表示パス = None
         自身.HTMLボタン.setEnabled(基準 >= 0 and 対象 >= 0)
         自身.入替ボタン.setEnabled(基準 >= 0 and 対象 >= 0 and 基準 != 対象
@@ -519,17 +536,33 @@ class 一括画面(QWidget):
                 自身.案内.setText("比較できません。「ファイル別の処理結果」を確認してください。")
             else:
                 自身.比較ファイル = 差分一覧を取得(自身.記録, *自身.比較組)
+                左, 右 = (自身.結果[番号] for 番号 in 自身.比較組)
+                自身.元ファイル = 元ファイルの一覧(自身.比較ファイル, 左, 右, 自身.記録.モード)
                 件数 = sum(項目.状態 != "同一" for 項目 in 自身.比較ファイル.values())
                 案内 = "旧版の保存済み差分  ・  " if 旧版 else "閲覧のみ  ・  " if 自身.ルート is None else ""
                 自身.案内.setText(f"{案内}差分のあるファイル {件数} 件 / 全 {len(自身.比較ファイル)} 件")
         自身.検索ボタン.setEnabled(bool(自身.比較ファイル))
+        自身.並び順.setEnabled(bool(自身.元ファイル))
+        自身.絞り込みボタン.setEnabled(bool(自身.元ファイル))
+        自身.ファイル絞り込み.対象を設定(自身.元ファイル)
+        自身.一覧を表示()
+
+    def ファイル条件を変更(自身):
+        自身.検索表示パス = None
+        自身.検索窓.条件変更()
         自身.一覧を表示()
 
     def 一覧を表示(自身, *_):
         自身.差分.巡回をリセット()
         自身.表示ファイル = []
         行一覧 = []
-        for パス, 項目 in 自身.比較ファイル.items():
+        並び順 = 自身.並び順.currentIndex()
+        順序 = sorted(自身.比較ファイル, key=lambda パス: ファイル順(パス, 自身.元ファイル, 並び順),
+                    reverse=並び順 == 1)
+        for パス in 順序:
+            if 自身.元ファイル[パス][0] not in 自身.ファイル絞り込み.選択 and パス != 自身.検索表示パス:
+                continue
+            項目 = 自身.比較ファイル[パス]
             コメントあり = bool(自身.ファイルのコメント(パス))
             if 自身.全件.isChecked() or 項目.状態 != "同一" or コメントあり or パス == 自身.検索表示パス:
                 自身.表示ファイル.append(パス)
@@ -694,7 +727,8 @@ class 一括画面(QWidget):
             パターン, 全件, 対象 = 条件
             自身.検索結果.clear()
             自身.検索強調.clear()
-            パス一覧 = 自身.比較ファイル if 全件 else (自身.表示パス,)
+            パス一覧 = (パス for パス in 自身.比較ファイル
+                      if 自身.元ファイル[パス][0] in 自身.ファイル絞り込み.選択) if 全件 else (自身.表示パス,)
             for パス in パス一覧:
                 if パス not in 自身.比較ファイル:
                     continue

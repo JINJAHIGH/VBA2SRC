@@ -99,7 +99,7 @@ class メイン画面(QMainWindow):
         設定行.addWidget(本体.外観)
         ナビ.addLayout(設定行)
         ナビ.addWidget(ボタン("使い方・CLI", 自身.使い方を開く))
-        ナビ.addWidget(本体.バージョン, alignment=Qt.AlignmentFlag.AlignHCenter)
+        ナビ.addWidget(本体.バージョン, alignment=Qt.AlignmentFlag.AlignLeft)
 
         自身.進捗 = QProgressBar()
         自身.進捗.setRange(0, 0)

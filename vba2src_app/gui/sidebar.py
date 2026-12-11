@@ -46,7 +46,7 @@ class サイドバー(QWidget):
         アイコン.setPixmap(QApplication.windowIcon().pixmap(30, 30))
         自身.ナビ.addWidget(アイコン, alignment=Qt.AlignmentFlag.AlignHCenter)
         自身.ナビ.addWidget(ラベル("VBA2SRC", "brand"), alignment=Qt.AlignmentFlag.AlignHCenter)
-        自身.バージョン = ラベル(f"v{__version__}", "muted")
+        自身.バージョン = ラベル(f"v{__version__}", "sidebarVersion")
 
         自身.開く = 丸アイコンボタン(
             "table-columns", "サイドバーを表示する", 自身.ボタンから表示する,

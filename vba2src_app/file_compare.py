@@ -100,10 +100,12 @@ def 比較を実行(本文, モード, 出力先, 出力名, 進捗, *, まと�
     if モード not in 比較モード一覧:
         raise ValueError("比較モードを選択してください。")
     対象 = 比較対象を準備(本文, モード)
-    更新日時 = {}
-    for パス in 対象:
+    元情報 = {}
+    for パス in dict.fromkeys(パス for 親, 子 in 対象.items() for パス in (親, *(子 or ()))):
         try:
-            更新日時[パス] = datetime.fromtimestamp(パス.stat().st_mtime, 日本時間).isoformat(timespec="seconds")
+            状態 = パス.stat()
+            日時 = datetime.fromtimestamp(状態.st_mtime, 日本時間).isoformat(timespec="microseconds")
+            元情報[パス] = (日時, 状態.st_size)
         except (OSError, OverflowError, ValueError):
             pass
     フォルダ = 作業フォルダを作成(出力先, 出力名, "比較結果") if 出力先 is not None else None
@@ -119,7 +121,14 @@ def 比較を実行(本文, モード, 出力先, 出力名, 進捗, *, まと�
             シートを含む=シートを含む, VBA保存差分を無視=VBA保存差分を無視,
         )
     for 項目 in 結果:
-        項目.更新日時 = 更新日時.get(項目.パス)
+        親 = 項目.パス
+        if 親 in 元情報:
+            項目.更新日時 = 元情報[親][0]
+        子一覧 = 対象[親]
+        項目.元ファイル情報 = (
+            {子.relative_to(親): 元情報[子] for 子 in 子一覧 if 子 in 元情報}
+            if 子一覧 is not None else {Path(親.name): 元情報[親]} if 親 in 元情報 else {}
+        )
     記録 = 比較記録(フォルダ, 日時, モード, 結果)
     if フォルダ is not None:
         if モード != "Officeファイル":
