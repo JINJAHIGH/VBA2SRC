@@ -127,25 +127,47 @@ class メイン画面(QMainWindow):
         自身.タイマー = QTimer(自身)
         自身.タイマー.setInterval(50)
         自身.タイマー.timeout.connect(自身.通知を処理)
+        自身.ページ準備タイマー = QTimer(自身, singleShot=True)
+        自身.ページ準備タイマー.timeout.connect(自身.次のページを準備)
 
     def 画面を切り替える(自身, 番号):
+        自身.ページを準備(番号)
+        自身.ページ.setCurrentIndex(番号)
+        選択 = 自身.ナビボタン.button(番号)
+        if 選択 is not None and 選択 is not 自身.サイドバー.選択中:
+            選択.setChecked(True)
+            自身.サイドバー.ナビ選択を表示(選択)
+
+    def showEvent(自身, イベント):
+        super().showEvent(イベント)
+        自身.ページ準備を予約()
+
+    def ページ準備を予約(自身):
+        if any(画面 is None for 画面 in 自身.一括):
+            自身.ページ準備タイマー.start(120)
+        elif 自身.Git is None:
+            自身.ページ準備タイマー.start(900)
+
+    def 次のページを準備(自身):
+        if not 自身.isVisible():
+            return
+        if not (自身.処理中 or 自身.isMinimized() or QApplication.activeModalWidget()):
+            番号 = next((番号 for 番号, 画面 in enumerate(自身.一括, 1) if 画面 is None), 3)
+            自身.ページを準備(番号)
+        自身.ページ準備を予約()
+
+    def ページを準備(自身, 番号):
         if 番号 == 3 and 自身.Git is None:
             from .git_window import Git画面
 
             自身.Git = Git画面(自身)
             自身.空欄を置き換える(番号, 自身.Git.画面)
         elif 番号 in (1, 2) and 自身.一括[番号 - 1] is None:
-            # 比較と検索のテーブル、メニュー、検索窓は最初に開いたときに生成する。
             from .batch_window import 一括画面
 
             画面 = 一括画面(自身, 番号 == 2)
             自身.一括[番号 - 1] = 画面
             自身.空欄を置き換える(番号, 画面)
-        自身.ページ.setCurrentIndex(番号)
-        選択 = 自身.ナビボタン.button(番号)
-        if 選択 is not None and 選択 is not 自身.サイドバー.選択中:
-            選択.setChecked(True)
-            自身.サイドバー.ナビ選択を表示(選択)
 
     def 空欄を置き換える(自身, 番号, 画面):
         空欄 = 自身.ページ.widget(番号)

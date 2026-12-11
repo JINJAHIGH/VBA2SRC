@@ -55,7 +55,7 @@ def 外観を適用(設定):
     for 役割, 値 in {
         "Window": 背景, "WindowText": 文字, "Base": 面, "AlternateBase": 背景,
         "Text": 文字, "Button": 面, "ButtonText": 文字, "Highlight": 選択,
-        "HighlightedText": 文字, "ToolTipBase": 面, "ToolTipText": 文字, "Accent": 強調,
+        "HighlightedText": 文字, "ToolTipBase": 面, "ToolTipText": 文字, "Accent": 強調, "Midlight": サイド,
     }.items():
         色.setColor(getattr(QPalette.ColorRole, 役割), QColor(値))
     for 役割 in ("WindowText", "Text", "ButtonText"):
@@ -71,7 +71,7 @@ def 外観を適用(設定):
     アプリ.setStyleSheet(f"""
         QWidget#sidebar {{ background: {サイド}; border-right: 1px solid {枠}; }}
         QFrame#navigationIndicator {{ background: {選択}; border-radius: 8px; }}
-        QLabel#brand {{ font-size: 15pt; font-weight: 700; }}
+        QLabel#brand {{ font-size: 12pt; font-weight: 700; }}
         QLabel#heading {{ font-size: 22pt; font-weight: 700; }}
         QLabel#dropTitle {{ font-size: 13pt; font-weight: 650; }}
         QLabel#beta {{ background: {選択}; color: {強調}; border-radius: 9px;
@@ -148,12 +148,11 @@ def 外観を適用(設定):
         QLineEdit {{ min-height: 20px; padding: 4px 8px; }}
         QComboBox, QSpinBox {{ min-height: 26px; }}
         QTabWidget::pane {{ border: none; background: transparent; }}
-        QTabBar {{ background: transparent; }}
-        QTabBar::tab {{ color: {補助}; background: {サイド}; border: 1px solid transparent;
-                        border-radius: 9px; margin: 2px 3px 5px 0; padding: 6px 12px; }}
-        QTabBar::tab:hover {{ background: {選択}; }}
-        QTabBar::tab:selected {{ color: {強調}; background: {選択}; border-color: {枠}; }}
-        QTabBar::tab:disabled {{ color: {補助}; background: transparent; }}
+        QTabBar {{ background: transparent; border: none; }}
+        QTabBar::tab {{ color: {補助}; background: transparent; border: none; padding: 8px 15px; }}
+        QTabBar::tab:hover {{ color: {文字}; }}
+        QTabBar::tab:selected {{ color: {文字}; font-weight: 700; }}
+        QTabBar::tab:disabled {{ color: {補助}; }}
         QFrame#commentCard {{ background: {コメント面}; border: 1px solid {コメント枠}; border-radius: 10px; }}
         QFrame#commentCard QPlainTextEdit {{ background: transparent; padding: 0; border: none; }}
         QFrame#commentRow {{ border-bottom: 1px solid {枠}; }}

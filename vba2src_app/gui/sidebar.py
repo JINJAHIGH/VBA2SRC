@@ -43,7 +43,7 @@ class サイドバー(QWidget):
         )
         横並び(自身.ナビ, None, 自身.閉じる)
         アイコン = ラベル("")
-        アイコン.setPixmap(QApplication.windowIcon().pixmap(44, 44))
+        アイコン.setPixmap(QApplication.windowIcon().pixmap(30, 30))
         自身.ナビ.addWidget(アイコン, alignment=Qt.AlignmentFlag.AlignHCenter)
         自身.ナビ.addWidget(ラベル("VBA2SRC", "brand"), alignment=Qt.AlignmentFlag.AlignHCenter)
         自身.バージョン = ラベル(f"v{__version__}", "muted")
