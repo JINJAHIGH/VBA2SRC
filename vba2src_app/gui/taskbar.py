@@ -60,8 +60,8 @@ def 起動先を取得():
     return 実行先, 引数, 作業先
 
 
-def ショートカットを作成(作成先, 保存先):
-    実行先, 引数, 作業先 = 起動先を取得()
+def ショートカットを作成(作成先, 保存先, *, 起動先=None):
+    実行先, 引数, 作業先 = 起動先 or 起動先を取得()
     システム = Path(os.environ["SystemRoot"]) / "System32"
     PowerShell = システム / "WindowsPowerShell/v1.0/powershell.exe"
     結果 = subprocess.run(

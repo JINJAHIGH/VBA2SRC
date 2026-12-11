@@ -121,8 +121,10 @@ class タブバー(QTabBar):
         枠 = 自身.下線位置(自身.currentIndex())
         if 枠.isValid():
             筆 = QPainter(自身)
-            筆.fillRect(QRectF(枠.left(), 枠.bottom() - 2, 枠.width(), 2),
-                      自身.palette().color(QPalette.ColorRole.Accent))
+            筆.setRenderHint(QPainter.RenderHint.Antialiasing)
+            筆.setPen(Qt.PenStyle.NoPen)
+            筆.setBrush(自身.palette().color(QPalette.ColorRole.Accent))
+            筆.drawRoundedRect(QRectF(枠.left() + 9, 枠.bottom() - 7, max(0, 枠.width() - 21), 2), 1, 1)
 
 
 class タブウィジェット(QTabWidget):

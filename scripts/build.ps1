@@ -165,6 +165,11 @@ Write-Host '  依存確認の後、Windows用EXEを作成します。'
 Write-Host '  不足している依存ライブラリは一件ずつ導入を確認します。' -ForegroundColor DarkGray
 Write-Host '  ビルドに進むとdist内の同名成果物を更新します。' -ForegroundColor DarkGray
 Write-Host ''
+$モード = Read-Host '0 リリースモード / 1 開発モード'
+if ($モード -notin @('0', '1')) {
+    結果を表示 '中止' '0または1を指定してください。'
+    exit 130
+}
 $回答 = Read-Host 'ビルドを実行しますか？ 続行する場合は yes を入力'
 if (([string]$回答).Trim() -ne 'yes') {
     結果を表示 '中止' '成果物は更新していません。'
@@ -195,6 +200,9 @@ try {
         $Python引数 = @("-$Python指定")
     }
     外部コマンドを実行 $Pythonコマンド ($Python引数 + @('scripts/check_dependencies.py', '--environment-only')) 'Python環境確認' 0 2
+    if ($モード -eq '0') {
+        外部コマンドを実行 $Pythonコマンド ($Python引数 + @('-m', 'vba2src_app.release', 'check')) '配布先の確認' 2 2
+    }
 
     $Pip引数 = $Python引数 + @('-m', 'pip', '--disable-pip-version-check', '--no-input')
     $計画パス = [System.IO.Path]::ChangeExtension($ログ保存先, '.pip.json')
@@ -225,6 +233,9 @@ try {
     $配布先 = Join-Path $script:ルート 'dist'
     $実行ファイル = Join-Path $配布先 'VBA2SRC.exe'
     外部コマンドを実行 $実行ファイル @('--version') 'EXE起動確認' 88 96
+    if ($モード -eq '0') {
+        外部コマンドを実行 $Pythonコマンド ($Python引数 + @('-m', 'vba2src_app.release', 'publish', $実行ファイル)) 'リリースの配置' 96 100
+    }
     進捗を表示 100 '完了'
     Write-Progress -Id 1 -Activity 'VBA2SRC EXEビルド' -Completed
     結果を表示 '完了' 'EXEの作成と起動確認が完了しました。' @(

@@ -1,0 +1,120 @@
+"""リリースの構成、配布バージョンの検出、成果物の配置。"""
+
+import re
+import shutil
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+from . import __version__
+from .candidate_config import リテラル定義, 設定を読む
+
+ランチャー名 = "VBA2SRC_START.cmd"
+版の書式 = r"\d+\.\d+\.\d+"
+
+
+def リリース設定を読む():
+    設定 = 設定を読む()
+    結果 = []
+    for 名前 in ("リリース先フォルダ", "配布用フォルダ"):
+        定義 = リテラル定義(設定, 名前) if 設定 else []
+        if not 定義 or (len(定義) == 1 and getattr(定義[0], "value", None) == ""):
+            結果.append(None)
+            continue
+        値 = getattr(定義[0], "value", None)
+        if (len(定義) != 1 or not isinstance(値, str) or not Path(値).is_absolute()
+                or any(ord(字) < 32 or 字 == '"' for 字 in 値)):
+            raise ValueError(f"{名前}には絶対パスを指定してください。")
+        結果.append(Path(値))
+    return tuple(結果)
+
+
+@dataclass(frozen=True)
+class リリース版:
+    パス: Path
+    バージョン: str
+    作成時刻: float
+
+
+def 配布状況(フォルダ):
+    if フォルダ is None:
+        return None, None
+    現在 = tuple(map(int, __version__.split(".")))
+    現在版, 最新版 = None, None
+    最新番号 = 現在
+    for パス in フォルダ.iterdir():
+        一致 = re.fullmatch(rf"VBA2SRC_v({版の書式})\.exe", パス.name, re.IGNORECASE)
+        if not 一致 or not パス.is_file():
+            continue
+        バージョン = 一致[1]
+        番号 = tuple(map(int, バージョン.split(".")))
+        if 番号 == 現在 or 番号 > 最新番号:
+            try:
+                情報 = パス.stat()
+            except FileNotFoundError:
+                continue
+            版 = リリース版(パス, バージョン, getattr(情報, "st_birthtime", 情報.st_mtime))
+            if 番号 == 現在:
+                現在版 = 版
+            else:
+                最新版, 最新番号 = 版, 番号
+    return 現在版, 最新版
+
+
+def ランチャー本文(実行先):
+    # UTF-8への切り替えを先に行い、空白、Unicode、%を含む共有パスをそのまま渡す。
+    パス = str(実行先).replace("%", "%%")
+    return f'@echo off\r\nsetlocal DisableDelayedExpansion\r\nchcp 65001 >nul\r\nstart "" "{パス}"\r\n'
+
+
+def 配布する(元, リリース先, 配布先):
+    版 = リリース先 / f"VBA2SRC_v{__version__}.exe"
+    ランチャー = 配布先 / ランチャー名
+    リリース先.mkdir(parents=True, exist_ok=True)
+    配布先.mkdir(parents=True, exist_ok=True)
+    一時EXE = 一時CMD = None
+    try:
+        with NamedTemporaryFile(dir=リリース先, suffix=".tmp", delete=False) as 一時:
+            一時EXE = Path(一時.name)
+            with 元.open("rb") as 入力:
+                shutil.copyfileobj(入力, 一時)
+        with NamedTemporaryFile(dir=配布先, suffix=".tmp", delete=False) as 一時:
+            一時CMD = Path(一時.name)
+            一時.write(ランチャー本文(版).encode("utf-8"))
+        # Windowsのrenameは既存の同名EXEを上書きしない。
+        一時EXE.rename(版)
+        try:
+            一時CMD.replace(ランチャー)
+        except OSError:
+            版.unlink(missing_ok=True)
+            raise
+    finally:
+        for パス in (一時EXE, 一時CMD):
+            if パス:
+                パス.unlink(missing_ok=True)
+    return 版, ランチャー
+
+
+def メイン(処理, *引数):
+    リリース先, 配布先 = リリース設定を読む()
+    if リリース先 is None or 配布先 is None:
+        raise ValueError("リリースモードでは、リリース先フォルダと配布用フォルダを設定してください。")
+    版 = リリース先 / f"VBA2SRC_v{__version__}.exe"
+    if 版.exists():
+        raise FileExistsError(f"{版.name} は配布済みです。新しいバージョンでビルドしてください。")
+    if 処理 == "publish":
+        版, ランチャー = 配布する(Path(引数[0]), リリース先, 配布先)
+        print(f"リリース：{版}\nランチャー：{ランチャー}")
+        from .gui.startup import 自動起動の登録を書き込む, 自動起動の登録を読む
+
+        if 自動起動の登録を読む():
+            自動起動の登録を書き込む(True)
+
+
+if __name__ == "__main__":
+    try:
+        メイン(*sys.argv[1:])
+    except (OSError, ValueError) as 例外:
+        print(例外, file=sys.stderr)
+        raise SystemExit(1) from None

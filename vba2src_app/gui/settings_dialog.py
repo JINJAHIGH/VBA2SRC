@@ -2,11 +2,13 @@
 
 import os
 from dataclasses import replace
+from datetime import datetime
 from subprocess import SubprocessError
 
-from PySide6.QtCore import QSignalBlocker
+from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtGui import QFont, QFontInfo
 from PySide6.QtWidgets import (
+    QApplication,
     QDialog,
     QFontComboBox,
     QMessageBox,
@@ -14,6 +16,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from .. import __version__
+from ..paths import 日本時間
 from ..preferences import GUI設定, 設定を保存
 from .animated_widgets import タブウィジェット, チェックボックス
 from .log_view import ログ画面
@@ -88,6 +92,27 @@ class 設定画面(QDialog):
         自身.設定を表示(設定)
         自身.外観.toggled.connect(自身.外観を変更)
         自身.通知 = 画面通知(自身, 自身.ログを選ぶ)
+        自身.情報通知 = 自身.通知
+        情報, 情報欄 = パネル(余白=26)
+        情報欄.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        アイコン = ラベル("")
+        アイコン.setPixmap(QApplication.windowIcon().pixmap(68, 68))
+        中央 = Qt.AlignmentFlag.AlignHCenter
+        情報欄.addWidget(アイコン, alignment=中央)
+        情報欄.addWidget(ラベル("VBA2SRC", "heading"), alignment=中央)
+        情報欄.addWidget(ラベル(f"バージョン {__version__}", "muted"), alignment=中央)
+        自身.リリース日時 = ラベル("")
+        情報欄.addWidget(自身.リリース日時, alignment=中央)
+        確認 = ボタン("アップデートを確認", lambda: 親.更新.確認する(手動=True), 強調=True)
+        情報欄.addWidget(確認, alignment=中央)
+        タブ.addTab(情報, "情報")
+        自身.リリース日時を表示(親.更新.現在版)
+        親.更新.リリース日時を取得.connect(自身.リリース日時を表示)
+        タブ.currentChanged.connect(lambda _: 親.更新.確認する() if タブ.currentWidget() is 情報 else None)
+
+    def リリース日時を表示(自身, 版):
+        日時 = datetime.fromtimestamp(版.作成時刻, 日本時間).strftime("%Y/%m/%d %H:%M") if 版 else "取得できません"
+        自身.リリース日時.setText(f"リリース日時  {日時}")
 
     def ログを選ぶ(自身):
         自身.タブ.setCurrentWidget(自身.ログ)
@@ -180,7 +205,7 @@ class 設定画面(QDialog):
         try:
             if 自身.自動起動 is not None and 自身.自動起動.isEnabled():
                 自動起動の登録を書き込む(自身.自動起動.isChecked())
-        except (OSError, SubprocessError) as 例外:
+        except (OSError, SubprocessError, ValueError) as 例外:
             注意 = ""
             try:
                 設定を保存(自身.保存済み)

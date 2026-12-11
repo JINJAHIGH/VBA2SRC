@@ -2,8 +2,17 @@
 
 from weakref import WeakSet
 
-from PySide6.QtCore import QAbstractAnimation, QEasingCurve, QEvent, QObject, QPropertyAnimation, Qt, Signal
-from PySide6.QtWidgets import QApplication, QComboBox, QMenu
+from PySide6.QtCore import (
+    QAbstractAnimation,
+    QEasingCurve,
+    QEvent,
+    QObject,
+    QPropertyAnimation,
+    Qt,
+    QVariantAnimation,
+    Signal,
+)
+from PySide6.QtWidgets import QApplication, QComboBox, QGraphicsEffect, QMenu, QPushButton, QToolButton
 from shiboken6 import isValid
 
 
@@ -32,6 +41,12 @@ class 動きの設定(QObject):
 
     def eventFilter(自身, 部品, イベント):
         種類 = イベント.type()
+        if (自身.有効 and 種類 in (QEvent.Type.MouseButtonRelease, QEvent.Type.KeyRelease)
+                and isinstance(部品, (QPushButton, QToolButton)) and 部品.isDown()
+                and 部品.graphicsEffect() is None):
+            効果 = ボタンのバウンド(部品)
+            部品.setGraphicsEffect(効果)
+            動きを開始(効果.動き)
         if 種類 not in (QEvent.Type.Show, QEvent.Type.Hide) or not 部品.isWidgetType() or not 部品.isWindow():
             return False
         if not (isinstance(部品, QMenu) or (
@@ -56,6 +71,31 @@ class 動きの設定(QObject):
         部品.setWindowOpacity(0.0)
         動きを開始(動き)
         return False
+
+
+class ボタンのバウンド(QGraphicsEffect):
+    def __init__(自身, ボタン):
+        super().__init__(ボタン)
+        自身.倍率 = 0.96
+        自身.動き = QVariantAnimation(自身, duration=210)
+        自身.動き.setStartValue(自身.倍率)
+        自身.動き.setEndValue(1.0)
+        自身.動き.setEasingCurve(QEasingCurve.Type.OutBack)
+        自身.動き.valueChanged.connect(自身.倍率を更新)
+        自身.動き.finished.connect(lambda: ボタン.setGraphicsEffect(None))
+
+    def 倍率を更新(自身, 値):
+        自身.倍率 = 値
+        自身.update()
+
+    def draw(自身, 筆):
+        中央 = 自身.sourceBoundingRect().center()
+        筆.save()
+        筆.translate(中央)
+        筆.scale(自身.倍率, 自身.倍率)
+        筆.translate(-中央)
+        自身.drawSource(筆)
+        筆.restore()
 
 
 def 画面の動き():

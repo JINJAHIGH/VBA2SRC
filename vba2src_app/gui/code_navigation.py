@@ -40,13 +40,17 @@ class コード欄(QPlainTextEdit):
 class コード先頭ボタン(丸アイコンボタン):
     def __init__(自身, コード):
         バー = コード.verticalScrollBar()
-        super().__init__("arrow-up", "コードの先頭へ戻る", lambda: バー.setValue(バー.minimum()), 白背景=True)
+        super().__init__("arrow-up", "コードの先頭へ戻る", 自身.先頭へ戻る, 白背景=True)
         自身.setParent(コード)
         自身.コード = コード
         自身.前位置 = バー.value()
         自身.動き = QPropertyAnimation(自身, b"pos", 自身)
         自身.動き.setDuration(230)
         自身.動き.setEasingCurve(QEasingCurve.Type.OutCubic)
+        自身.先頭移動 = QPropertyAnimation(バー, b"value", 自身, duration=410)
+        自身.先頭移動.setEasingCurve(QEasingCurve.Type.InOutCubic)
+        バー.sliderPressed.connect(自身.先頭移動.stop)
+        コード.textChanged.connect(自身.先頭移動.stop)
         コード.viewport().installEventFilter(自身)
         バー.valueChanged.connect(自身.スクロール)
         自身.位置を更新()
@@ -54,7 +58,16 @@ class コード先頭ボタン(丸アイコンボタン):
     def eventFilter(自身, 対象, イベント):
         if イベント.type() == QEvent.Type.Resize:
             自身.位置を更新()
+        elif イベント.type() == QEvent.Type.Wheel:
+            自身.先頭移動.stop()
         return super().eventFilter(対象, イベント)
+
+    def 先頭へ戻る(自身):
+        バー = 自身.コード.verticalScrollBar()
+        自身.先頭移動.stop()
+        自身.先頭移動.setStartValue(バー.value())
+        自身.先頭移動.setEndValue(バー.minimum())
+        動きを開始(自身.先頭移動)
 
     def 基準位置(自身):
         範囲 = 自身.コード.viewport().geometry()
@@ -69,7 +82,8 @@ class コード先頭ボタン(丸アイコンボタン):
         差 = 位置 - 自身.前位置
         自身.前位置 = 位置
         自身.位置を更新()
-        if not 差 or not 自身.isVisible() or not 画面の動き().有効:
+        if (not 差 or not 自身.isVisible() or not 画面の動き().有効
+                or 自身.先頭移動.state() == QPropertyAnimation.State.Running):
             return
         # 行送りにもページ送りにも同じ上限を設け、小さな揺れに留める。
         基準 = 自身.基準位置()

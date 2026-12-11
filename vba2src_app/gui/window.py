@@ -35,6 +35,7 @@ from .motion import 画面の動き
 from .sidebar import サイドバー
 from .style import 外観を適用
 from .toast import 画面通知
+from .update import 更新確認
 from .widgets import (
     ドロップ枠,
     パスを開く,
@@ -98,6 +99,7 @@ class メイン画面(QMainWindow):
         設定行.addWidget(本体.外観)
         ナビ.addLayout(設定行)
         ナビ.addWidget(ボタン("使い方・CLI", 自身.使い方を開く))
+        ナビ.addWidget(本体.バージョン, alignment=Qt.AlignmentFlag.AlignHCenter)
 
         自身.進捗 = QProgressBar()
         自身.進捗.setRange(0, 0)
@@ -119,6 +121,8 @@ class メイン画面(QMainWindow):
         自身.状態を表示("ファイルを選択してください。", 分類="アプリ")
         自身.トレイ = None
         自身.終了予約 = False
+        自身.更新先 = None
+        自身.更新 = 更新確認(自身)
         自身.通知 = SimpleQueue()
         自身.タイマー = QTimer(自身)
         自身.タイマー.setInterval(50)
@@ -494,6 +498,11 @@ class メイン画面(QMainWindow):
             if 自身.トレイ is not None and not 自身.isVisible():
                 自身.トレイ.showMessage("VBA2SRC", 案内)
             return
+        if 自身.更新先 is not None:
+            パス, 自身.更新先 = 自身.更新先, None
+            if not 自身.更新.最新版を起動(パス):
+                自身.終了予約 = False
+                return
         if 自身.トレイ is not None:
             自身.トレイ.hide()
         QApplication.instance().quit()

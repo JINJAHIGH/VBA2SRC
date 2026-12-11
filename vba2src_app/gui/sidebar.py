@@ -2,8 +2,9 @@
 
 from PySide6.QtCore import QEasingCurve, QEvent, QPropertyAnimation, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import QCursor
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QWidget
 
+from .. import __version__
 from .icon_button import 丸アイコンボタン
 from .motion import 動きを開始
 from .widgets import パネル, ラベル, 横並び
@@ -40,7 +41,12 @@ class サイドバー(QWidget):
             "angles-left", "サイドバーを折りたたむ", 自身.固定を切り替える,
             アイコンサイズ=13, ボタンサイズ=24,
         )
-        横並び(自身.ナビ, ラベル("VBA2SRC", "brand"), None, 自身.閉じる)
+        横並び(自身.ナビ, None, 自身.閉じる)
+        アイコン = ラベル("")
+        アイコン.setPixmap(QApplication.windowIcon().pixmap(44, 44))
+        自身.ナビ.addWidget(アイコン, alignment=Qt.AlignmentFlag.AlignHCenter)
+        自身.ナビ.addWidget(ラベル("VBA2SRC", "brand"), alignment=Qt.AlignmentFlag.AlignHCenter)
+        自身.バージョン = ラベル(f"v{__version__}", "muted")
 
         自身.開く = 丸アイコンボタン(
             "table-columns", "サイドバーを表示する", 自身.ボタンから表示する,
@@ -49,6 +55,11 @@ class サイドバー(QWidget):
         自身.開く.setParent(自身.余白)
         自身.開く.move(6, 9)
         自身.端 = QWidget(自身)
+        自身.幅ハンドル = QWidget(自身.欄)
+        自身.幅ハンドル.setCursor(Qt.CursorShape.SplitHCursor)
+        自身.幅ハンドル.setToolTip("ドラッグしてサイドバーの幅を調整")
+        自身.幅ハンドル.installEventFilter(自身)
+        自身.ドラッグ開始 = None
         自身.動き = QVariantAnimation(自身)
         自身.動き.setDuration(250)
         自身.動き.setEasingCurve(QEasingCurve.Type.InOutCubic)
@@ -116,6 +127,8 @@ class サイドバー(QWidget):
 
     def 寸法を更新(自身):
         自身.欄.resize(自身.幅, 自身.height())
+        自身.幅ハンドル.setGeometry(自身.幅 - 6, 0, 6, 自身.height())
+        自身.幅ハンドル.raise_()
         自身.端.setGeometry(0, 0, 5, 自身.height())
 
     def 固定を切り替える(自身):
@@ -159,6 +172,19 @@ class サイドバー(QWidget):
 
     def eventFilter(自身, 部品, イベント):
         種類 = イベント.type()
+        if 部品 is 自身.幅ハンドル:
+            if 種類 == QEvent.Type.MouseButtonPress and イベント.button() == Qt.MouseButton.LeftButton:
+                自身.動き.stop()
+                自身.ドラッグ開始 = イベント.globalPosition().x(), 自身.幅
+                return True
+            if 種類 == QEvent.Type.MouseMove and 自身.ドラッグ開始 is not None:
+                位置, 幅 = 自身.ドラッグ開始
+                自身.幅 = max(165, min(360, round(幅 + イベント.globalPosition().x() - 位置)))
+                自身.寸法を更新()
+                自身.余白.setFixedWidth(自身.幅 if 自身.固定 else 自身.折りたたみ幅)
+                return True
+            if 種類 in (QEvent.Type.MouseButtonRelease, QEvent.Type.UngrabMouse):
+                自身.ドラッグ開始 = None
         if 部品 is 自身.選択中 and 種類 in (QEvent.Type.Move, QEvent.Type.Resize):
             自身.選択移動.stop()
             自身.選択背景.setGeometry(部品.geometry())

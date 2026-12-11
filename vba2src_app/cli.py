@@ -51,11 +51,11 @@ def 引数解析器を作成():
 def メイン(起動引数=None):
     """実行単位のログを開始し、入力・保存の失敗を固定の終了コードへ変換する。"""
     起動引数 = list(sys.argv[1:] if 起動引数 is None else 起動引数)
-    if not 起動引数:
+    if not 起動引数 or 起動引数 == ["--after-update"]:
         標準ストリームを補完()
         from .gui import GUIを起動
 
-        return GUIを起動()
+        return GUIを起動(再起動=bool(起動引数))
     コンソールを準備()
     標準ストリームを補完()
     try:

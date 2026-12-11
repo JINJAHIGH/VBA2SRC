@@ -10,13 +10,15 @@ from .widgets import ボタン, ラベル
 
 
 class 通知カード(QFrame):
-    def __init__(自身, 一覧, 本文, 水準):
+    def __init__(自身, 一覧, 本文, 水準, 操作):
         super().__init__(一覧.画面)
         自身.一覧 = 一覧
         自身.水準 = 水準
         自身.退場中 = False
         自身.setObjectName("toast")
-        見出し, 印 = {"ERROR": ("エラー", "!"), "WARNING": ("要確認", "!"), "INFO": ("完了", "✓")}[水準]
+        自身.setProperty("level", 水準)
+        見出し, 印 = {"ERROR": ("エラー", "!"), "WARNING": ("要確認", "!"), "INFO": ("完了", "✓"),
+                  "UPDATE": ("アップデート", "↑")}[水準]
         自身.setAccessibleName(f"{見出し}。{本文}")
         自身.setToolTip(f"<p>{escape(本文).replace(chr(10), '<br>')}</p>")
         配置 = QHBoxLayout(自身)
@@ -36,13 +38,16 @@ class 通知カード(QFrame):
         説明.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         内容.addWidget(説明)
         配置.addLayout(内容, 1)
-        if 水準 != "INFO":
+        if 操作:
+            名前, 処理 = 操作
+            配置.addWidget(ボタン(名前, lambda: (自身.閉じる(), 処理()), 強調=True), alignment=Qt.AlignmentFlag.AlignTop)
+        elif 水準 in ("ERROR", "WARNING"):
             配置.addWidget(ボタン("ログ", 自身.ログを開く), alignment=Qt.AlignmentFlag.AlignTop)
         閉じる = ボタン("×", 自身.閉じる)
         閉じる.setObjectName("toastClose")
         閉じる.setAccessibleName("通知を閉じる")
         配置.addWidget(閉じる, alignment=Qt.AlignmentFlag.AlignTop)
-        自身.寿命 = QTimer(自身, singleShot=True, interval=6500 if 水準 == "WARNING" else 4500)
+        自身.寿命 = QTimer(自身, singleShot=True, interval={"UPDATE": 12000, "WARNING": 6500}.get(水準, 4500))
         自身.寿命.timeout.connect(自身.閉じる)
         自身.動き = QVariantAnimation(自身, duration=215)
         自身.動き.setEasingCurve(QEasingCurve.Type.OutCubic)
@@ -113,13 +118,13 @@ class 画面通知(QObject):
         自身.カード = []
         画面.installEventFilter(自身)
 
-    def 表示(自身, 本文, 水準):
-        if 水準 not in ("ERROR", "WARNING"):
+    def 表示(自身, 本文, 水準, *, 操作=None):
+        if 水準 not in ("ERROR", "WARNING", "UPDATE"):
             水準 = "INFO"
         if len(自身.カード) == 3:
             最古 = next((カード for カード in 自身.カード if カード.水準 != "ERROR"), 自身.カード[0])
             自身.取り除く(最古)
-        カード = 通知カード(自身, 本文, 水準)
+        カード = 通知カード(自身, 本文, 水準, 操作)
         自身.カード.append(カード)
         自身.配置する()
         カード.表示する()

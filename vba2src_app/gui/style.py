@@ -147,11 +147,12 @@ def 外観を適用(設定):
         QTableView#worksheetDiff::item:selected {{ background: {選択}; color: {文字}; }}
         QLineEdit {{ min-height: 20px; padding: 4px 8px; }}
         QComboBox, QSpinBox {{ min-height: 26px; }}
-        QTabWidget::pane {{ border: none; border-top: 1px solid {枠}; }}
-        QTabBar::tab {{ color: {補助}; background: transparent; border: none;
-                        border-bottom: 2px solid transparent; padding: 7px 12px; }}
+        QTabWidget::pane {{ border: none; background: transparent; }}
+        QTabBar {{ background: transparent; }}
+        QTabBar::tab {{ color: {補助}; background: {サイド}; border: 1px solid transparent;
+                        border-radius: 9px; margin: 2px 3px 5px 0; padding: 6px 12px; }}
         QTabBar::tab:hover {{ background: {選択}; }}
-        QTabBar::tab:selected {{ color: {強調}; }}
+        QTabBar::tab:selected {{ color: {強調}; background: {選択}; border-color: {枠}; }}
         QTabBar::tab:disabled {{ color: {補助}; background: transparent; }}
         QFrame#commentCard {{ background: {コメント面}; border: 1px solid {コメント枠}; border-radius: 10px; }}
         QFrame#commentCard QPlainTextEdit {{ background: transparent; padding: 0; border: none; }}
@@ -186,6 +187,8 @@ def 外観を適用(設定):
         QFrame#toast QLabel#toastMark {{ background: {背景}; color: {成功}; border-radius: 10px; }}
         QFrame#toast QLabel#toastMark[level="WARNING"] {{ color: {注意}; }}
         QFrame#toast QLabel#toastMark[level="ERROR"] {{ color: {エラー}; }}
+        QFrame#toast[level="UPDATE"] {{ background: {選択}; border-color: {強調}; }}
+        QFrame#toast QLabel#toastMark[level="UPDATE"] {{ color: {強調}; }}
         QFrame#toast QPushButton {{ padding: 3px 7px; min-height: 16px; }}
         QFrame#toast QPushButton#toastClose {{ padding: 2px 5px; }}
         QPlainTextEdit#runtimeLog {{ background: #111921; color: #d6e3ec; padding: 8px;

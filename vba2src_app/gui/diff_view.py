@@ -499,7 +499,7 @@ class 差分コード(コード欄):
 
 
 class 差分ビュー(QWidget):
-    def __init__(自身, 設定, コメントを開く, *, 数を着色=False, ミニマップ分割=None, 絞り込み=False):
+    def __init__(自身, 設定, コメントを開く, *, ミニマップ分割=None, 絞り込み=False):
         super().__init__()
         配置 = QVBoxLayout(自身)
         配置.setContentsMargins(0, 0, 0, 0)
@@ -507,10 +507,10 @@ class 差分ビュー(QWidget):
         自身.名前.setWordWrap(True)
         配置.addWidget(自身.名前)
         自身.集計 = 進行ラベル("muted")
-        自身.数を着色 = 数を着色
         自身.ダーク = 設定.外観 == "dark"
         自身.集計内容 = ("", None, "")
         自身.集計注意 = ""
+        自身.件数の対象 = "行"
         配置.addWidget(自身.集計)
         自身.本体配置 = 配置
         自身.別窓 = QDialog(自身, Qt.WindowType.Window | Qt.WindowType.WindowMinMaxButtonsHint
@@ -897,6 +897,7 @@ class 差分ビュー(QWidget):
 
     def 集計を設定(自身, 項目, 行一覧, コメント):
         状態 = "差分なし" if 項目.状態 == "同一" else 項目.状態
+        自身.件数の対象 = "コード" if 項目.種類 == "VBAコード" else "行"
         件数, 補足 = None, ""
         if 項目.種類 == "バイナリファイル":
             状態 = "バイナリ  ・  " + 状態
@@ -919,14 +920,16 @@ class 差分ビュー(QWidget):
     def 集計を描画(自身):
         状態, 件数, 補足 = 自身.集計内容
         注意 = "\n" + 自身.集計注意 if 自身.集計注意 else ""
-        if 自身.数を着色 and 件数:
+        if 件数:
             追加 = 差分数を着色(件数[0], "+", 自身.ダーク, 追加=True)
             削除 = 差分数を着色(件数[1], "−", 自身.ダーク, 追加=False)
             本文 = f"{escape(状態)}  ・  {追加}  {削除}{escape(補足 + 注意)}".replace("\n", "<br>")
             自身.集計.setTextFormat(Qt.TextFormat.RichText)
+            判定 = 自身.件数の対象
+            自身.集計.setToolTip(f"{判定}の追加：{件数[0]}件\n{判定}の削除：{件数[1]}件")
         else:
-            個数 = f"  ・  +{件数[0]}  −{件数[1]}" if 件数 else ""
-            本文 = 状態 + 個数 + 補足 + 注意
+            本文 = 状態 + 補足 + 注意
+            自身.集計.setToolTip("")
             自身.集計.setTextFormat(Qt.TextFormat.PlainText)
         自身.集計.setText(本文)
 

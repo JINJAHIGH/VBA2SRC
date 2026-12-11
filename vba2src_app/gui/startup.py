@@ -5,6 +5,7 @@ from contextlib import nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from ..release import ランチャー名, リリース設定を読む
 from .taskbar import ショートカットを作成
 
 起動キー = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -40,7 +41,12 @@ def 自動起動の登録を書き込む(有効):
     with (TemporaryDirectory(dir=リンク.parent) if 有効 else nullcontext()) as 一時フォルダ:
         if 有効:
             一時リンク = Path(一時フォルダ) / リンク.name
-            ショートカットを作成(一時リンク, 一時リンク)
+            _, 配布先 = リリース設定を読む()
+            if 配布先 is None:
+                ショートカットを作成(一時リンク, 一時リンク)
+            else:
+                ランチャー = 配布先 / ランチャー名
+                ショートカットを作成(一時リンク, 一時リンク, 起動先=(ランチャー, "", Path(os.environ["SystemRoot"])))
         if 旧登録 is not None:
             try:
                 with winreg.OpenKey(winreg.HKEY_CURRENT_USER, 起動キー, access=winreg.KEY_SET_VALUE) as キー:
