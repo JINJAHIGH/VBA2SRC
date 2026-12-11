@@ -32,7 +32,7 @@ def Office変更か(変更):
     )
 
 
-def 変更の差分(リポジトリ, 変更, *, シートを含む=True, VBA保存差分を無視=True):
+def 変更の差分(リポジトリ, 変更, *, シートを含む=True, VBA保存差分を無視=True, 同一を含む=False):
     版一覧 = (変更.前, 変更.後)
     パス = Path(変更.パス)
     Office = Office変更か(変更)
@@ -48,7 +48,8 @@ def 変更の差分(リポジトリ, 変更, *, シートを含む=True, VBA保�
             リポジトリ.ファイルを保存(版, 保存先, 上限)
             取得.append(保存先)
         if Office:
-            return Office差分(取得, シートを含む=シートを含む, VBA保存差分を無視=VBA保存差分を無視)
+            return Office差分(取得, シートを含む=シートを含む, VBA保存差分を無視=VBA保存差分を無視,
+                          同一を含む=同一を含む)
         左, 右 = (内容を読む(場所) if 場所 else None for 場所 in 取得)
     種別 = "バイナリファイル" if any(内容 and 内容.本文 is None for 内容 in (左, 右)) else "テキストファイル"
     案内 = ""
@@ -58,7 +59,7 @@ def 変更の差分(リポジトリ, 変更, *, シートを含む=True, VBA保�
     return Git差分表示((差分項目(パス, 状態, 種別, 左, 右),), 案内)
 
 
-def Office差分(取得, *, シートを含む=True, VBA保存差分を無視=True):
+def Office差分(取得, *, シートを含む=True, VBA保存差分を無視=True, 同一を含む=False):
     内容一覧, 注意, 形式 = [], [], []
     for 側, 場所 in zip(("変更前", "変更後"), 取得, strict=True):
         結果 = Officeを抽出(
@@ -75,8 +76,8 @@ def Office差分(取得, *, シートを含む=True, VBA保存差分を無視=Tr
             注意.append(f"{側}のOffice抽出：{結果.状態}  {結果.診断}")
             if 結果.状態 == "失敗":
                 return Git差分表示(注意="\n".join(注意))
-    項目 = 抽出内容の差分(*内容一覧, 存在しない版=tuple(場所 is None for 場所 in 取得))
-    if not 項目:
+    項目 = 抽出内容の差分(*内容一覧, 同一を含む=同一を含む, 存在しない版=tuple(場所 is None for 場所 in 取得))
+    if not any(差分.状態 != "同一" for 差分 in 項目.values()):
         注意.append("抽出内容に差分はありません。")
     return Git差分表示(tuple(項目.values()), "\n".join(注意), "・".join(dict.fromkeys(形式)))
 

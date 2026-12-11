@@ -77,7 +77,7 @@ from .style import 差分数を着色
 from .widgets import 比較HTML保存先を選ぶ, パスを開く, パネル, ボタン, ラベル, 全形式, 横並び
 
 データ役割 = Qt.ItemDataRole.UserRole
-Office状態 = {"追加": "A", "削除": "D", "変更": "M"}
+Office状態 = {"追加": "A", "削除": "D", "変更": "M", "同一": "="}
 
 
 @dataclass(frozen=True)
@@ -270,7 +270,10 @@ class Git画面:
         右配置.addWidget(自身.競合操作欄)
         自身.競合操作欄.hide()
         自身.コード分割 = Git分割()
-        自身.差分 = 差分ビュー(アプリ.設定, None, 数を着色=True, ミニマップ分割=自身.コード分割)
+        自身.差分 = 差分ビュー(アプリ.設定, None, 数を着色=True, ミニマップ分割=自身.コード分割, 絞り込み=True)
+        for 欄 in 自身.Office欄一覧:
+            自身.差分.差分のみ.toggled.connect(欄.差分のみ.setChecked)
+            欄.差分のみ.toggled.connect(自身.差分.差分のみ.setChecked)
         自身.差分.巡回を設定(自身.巡回中のファイル, 自身.次のファイルを選ぶ)
         自身.コード分割.取っ手を設定("左右にドラッグしてコードとミニマップの幅を調整")
         自身.差分.名前.hide()
@@ -1607,10 +1610,12 @@ class Git画面:
 
     def 次のファイルを選ぶ(自身):
         一覧 = 自身.巡回ファイル一覧()
-        内部一覧 = 自身.Office欄一覧[自身.タブ.currentIndex()].一覧
-        内部行 = 内部一覧.currentRow() + 1
-        if 内部行 < 内部一覧.count():
-            内部一覧.setCurrentRow(内部行)
+        Office欄 = 自身.Office欄一覧[自身.タブ.currentIndex()]
+        内部一覧 = Office欄.表示行()
+        現在 = Office欄.一覧.currentItem()
+        内部行 = 内部一覧.index(現在) + 1 if 現在 in 内部一覧 else 0
+        if 内部行 < len(内部一覧):
+            Office欄.一覧.setCurrentItem(内部一覧[内部行])
             return True
         if 一覧 is 自身.変更一覧:
             項目一覧 = [項目 for 項目, _ in 自身.変更項目() if not 項目.isHidden()]
@@ -1620,8 +1625,8 @@ class Git画面:
             次 = (項目一覧.index(一覧.currentItem()) + 1) % len(項目一覧)
             一覧.setCurrentItem(項目一覧[次])
             return True
-        if 内部一覧.count() > 1:
-            内部一覧.setCurrentRow(0)
+        if len(内部一覧) > 1:
+            Office欄.一覧.setCurrentItem(内部一覧[0])
             return True
         return False
 
@@ -1689,13 +1694,16 @@ class Git画面:
 
         def 処理():
             try:
-                return 変更の差分(リポジトリ, 変更, シートを含む=シートを含む, VBA保存差分を無視=VBA保存差分を無視)
+                return 変更の差分(リポジトリ, 変更, シートを含む=シートを含む, VBA保存差分を無視=VBA保存差分を無視,
+                              同一を含む=True)
             except (Gitエラー, OSError) as 例外:
                 return Git差分表示(注意=str(例外))
 
         def 完了(応答):
             項目, 注意 = 応答.項目, 応答.注意
-            自身.HTML出力対象を設定(範囲, 変更, 応答)
+            # Office欄で表示する同一項目は、出力時の差分照合には含めない。
+            出力内容 = replace(応答, 項目=tuple(差分 for 差分 in 項目 if 差分.状態 != "同一")) if Office else 応答
+            自身.HTML出力対象を設定(範囲, 変更, 出力内容)
             注意 = "\n".join(文 for 文 in (注意, 追加案内) if 文)
             if not 項目:
                 欄.一覧を表示(())
@@ -1706,9 +1714,11 @@ class Git画面:
             自身.差分注意 = 注意
             if Office:
                 ダーク = 自身.アプリ.設定.外観 == "dark"
-                欄.一覧を表示(tuple((差分, 差分.状態, ファイルアイコン(Office状態.get(差分.状態, "M"), ダーク))
-                                  for 差分 in 項目), 応答.Office形式)
-            自身.モジュールを表示(項目[0])
+                選択 = 欄.一覧を表示(tuple((差分, 差分.状態, ファイルアイコン(Office状態.get(差分.状態, "M"), ダーク))
+                                      for 差分 in 項目), 応答.Office形式)
+                自身.モジュールを表示(選択.data(データ役割) if 選択 else None)
+            else:
+                自身.モジュールを表示(項目[0])
 
         if プレビュー:
             自身.プレビューを実行(処理, 完了)
@@ -1757,16 +1767,25 @@ class Git画面:
                                        VBA保存差分を無視=VBA保存差分を無視),
                    完了)
 
-    def モジュールを選ぶ(自身, 行):
+    def モジュールを選ぶ(自身, 行, *_):
         自身.差分.巡回をリセット()
-        自身.モジュールを表示(行.data(データ役割))
+        自身.モジュールを表示(行.data(データ役割) if 行 else None)
 
     def モジュールを表示(自身, 項目):
         自身.表示中の差分項目 = 項目
+        if 項目 is None:
+            if 自身.プレビュー is not None:
+                自身.プレビュー[0].cancel()
+                自身.プレビュー = None
+                自身.プレビュータイマー.stop()
+            自身.差分.案内を表示(自身.差分注意 or "差分のあるOffice内ファイルはありません。")
+            return
         注意 = 自身.差分注意
         自身.差分.案内を表示("差分を整形しています…", 読み込み中=True)
 
         def 完了(応答):
+            if 自身.表示中の差分項目 is not 項目:
+                return
             if 応答 is None:
                 自身.差分.案内を表示("行差分の表示上限を超えています。")
             else:

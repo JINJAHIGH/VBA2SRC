@@ -13,7 +13,7 @@ from threading import get_ident
 from . import __version__
 from .candidate_config import 候補設定エラー, 既定候補を読む
 from .model import 抽出結果
-from .paths import 保存先の親を決定, 既定の結果フォルダ名, 日本時間, 結果フォルダを作成
+from .paths import 保存先の親を決定, 入出力パス, 既定の結果フォルダ名, 日本時間, 結果フォルダを作成
 from .preferences import 設定を読む
 from .runtime import LFログハンドラー, 例外を記録
 
@@ -42,7 +42,7 @@ def 抽出を実行(対象パス, 保存先=None, *, 詳細ログ=False, 種類�
     開始時刻 = time.monotonic()
     処理段階 = "入力ファイルの確認"
     try:
-        対象 = Path(対象パス).resolve()
+        対象 = 入出力パス(対象パス)
         try:
             対象ファイル状態 = 対象.stat()
         except FileNotFoundError:

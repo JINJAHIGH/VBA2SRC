@@ -10,10 +10,16 @@ from string import Formatter
 
 
 # ── 1. 保存先の決定 ──────────────────────────
+def 入出力パス(値):
+    パス = Path(値)
+    # UNC共有によっては読み書きできても、Windowsの最終パス取得だけが失敗する。
+    return パス if パス.drive.startswith("\\\\") else パス.resolve()
+
+
 def 保存先の親を決定(対象, 指定先=None):
     """明示された保存先を優先し、省略時は対象ファイルの親を返す。"""
     # 存在確認・作成は後段で行う。共有先の障害時に別の場所へ退避しない。
-    return Path(指定先).resolve() if 指定先 is not None else Path(対象).resolve().parent
+    return 入出力パス(指定先) if 指定先 is not None else 入出力パス(対象).parent
 
 
 # ── 2. 保存名と衝突回避 ──────────────────────────

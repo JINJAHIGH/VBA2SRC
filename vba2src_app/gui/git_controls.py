@@ -99,9 +99,12 @@ class Office内ファイル欄(Git分割):
         内容.setSpacing(3)
         自身.見出し = ラベル("Office内ファイル", "muted")
         内容.addWidget(自身.見出し)
+        自身.差分のみ = チェックボックス("差分のみ表示")
+        自身.差分のみ.toggled.connect(自身.表示行を更新)
+        内容.addWidget(自身.差分のみ)
         自身.一覧 = 差分ファイル一覧()
         自身.一覧.setAccessibleName("Office内ファイル")
-        自身.一覧.currentItemChanged.connect(lambda 項目, _: 選ぶ(項目) if 項目 else None)
+        自身.一覧.currentItemChanged.connect(選ぶ)
         内容.addWidget(自身.一覧, 1)
         自身.addWidget(自身.欄)
         自身.setStretchFactor(0, 1)
@@ -134,8 +137,27 @@ class Office内ファイル欄(Git分割):
                 行.setData(Qt.ItemDataRole.AccessibleTextRole, f"{名前}、{種別}")
                 行.setToolTip(f"{名前}\n{種別}")
                 自身.一覧.addItem(行)
-            自身.一覧.setCurrentRow(0)
+            自身.表示行を更新()
         自身.展開を切り替える(bool(項目一覧))
+        return 自身.一覧.currentItem()
+
+    def 表示行を更新(自身):
+        先頭, 最初の差分 = None, None
+        for 番号 in range(自身.一覧.count()):
+            行 = 自身.一覧.item(番号)
+            同一 = 行.data(Qt.ItemDataRole.UserRole).状態 == "同一"
+            隠す = 同一 and 自身.差分のみ.isChecked()
+            行.setHidden(隠す)
+            if not 隠す and 先頭 is None:
+                先頭 = 行
+            if not 同一 and 最初の差分 is None:
+                最初の差分 = 行
+        選択 = 自身.一覧.currentItem()
+        if 選択 is None or 選択.isHidden():
+            自身.一覧.setCurrentRow(自身.一覧.row(最初の差分 or 先頭))
+
+    def 表示行(自身):
+        return [行 for 番号 in range(自身.一覧.count()) if not (行 := 自身.一覧.item(番号)).isHidden()]
 
     def 展開を切り替える(自身, 開く):
         if 自身.展開 == 開く:
@@ -377,7 +399,7 @@ def 絞り込みアイコン(ダーク):
 
 @cache
 def ファイルアイコン(種類, ダーク):
-    再生 = {"?": ("+", "#20803a", "#76db96"), "A": ("+", "#20803a", "#76db96"),
+    再生 = {"=": ("=", "#5e6270", "#b1b3be"), "?": ("+", "#20803a", "#76db96"), "A": ("+", "#20803a", "#76db96"),
           "D": ("−", "#bd282f", "#ff9298"), "U": ("!", "#bd282f", "#ff9298"),
           "R": ("→", "#205aa0", "#9dc5ff"), "C": ("＋", "#205aa0", "#9dc5ff")}
     記号, 明色, 暗色 = 再生.get(種類, ("•", "#856000", "#ffd166"))

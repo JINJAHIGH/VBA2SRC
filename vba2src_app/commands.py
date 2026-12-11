@@ -160,9 +160,17 @@ def TSVを書き出す(パス, 列一覧, 行一覧):
 
 
 def 入力を上書きしない(出力, 入力一覧):
-    出力先 = 出力.resolve()
-    if any(出力先 == Path(対象).resolve() for 対象 in 入力一覧):
-        raise ValueError("出力先には入力と異なるファイルを指定してください。")
+    from .paths import 入出力パス
+
+    出力先 = 入出力パス(出力)
+    for 対象 in 入力一覧:
+        入力先 = 入出力パス(対象)
+        try:
+            同一 = 出力先 == 入力先 or 出力先.samefile(入力先)
+        except FileNotFoundError:
+            continue
+        if 同一:
+            raise ValueError("出力先には入力と異なるファイルを指定してください。")
 
 
 def 比較(引数):
