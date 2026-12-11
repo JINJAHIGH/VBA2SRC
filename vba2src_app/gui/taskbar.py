@@ -60,21 +60,26 @@ def 起動先を取得():
     return 実行先, 引数, 作業先
 
 
-def ショートカットを作成(作成先, 保存先, *, 起動先=None):
-    実行先, 引数, 作業先 = 起動先 or 起動先を取得()
+def PowerShellを実行(スクリプト, 環境):
     システム = Path(os.environ["SystemRoot"]) / "System32"
     PowerShell = システム / "WindowsPowerShell/v1.0/powershell.exe"
-    結果 = subprocess.run(
-        [str(PowerShell), "-NoProfile", "-NonInteractive", "-Command", ショートカット作成],
-        env={
-            **os.environ,
+    return subprocess.run(
+        [str(PowerShell), "-NoProfile", "-NonInteractive", "-Command", スクリプト],
+        env={**os.environ, **環境},
+        check=True, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True,
+    )
+
+
+def ショートカットを作成(作成先, 保存先, *, 起動先=None):
+    実行先, 引数, 作業先 = 起動先 or 起動先を取得()
+    結果 = PowerShellを実行(
+        ショートカット作成, {
             "VBA2SRC_SHORTCUT_STAGING": str(作成先),
             "VBA2SRC_SHORTCUT_PATH": str(Path(保存先).absolute()) if 保存先 is not None else "",
             "VBA2SRC_SHORTCUT_TARGET": str(実行先),
             "VBA2SRC_SHORTCUT_ARGUMENTS": 引数,
             "VBA2SRC_SHORTCUT_DIRECTORY": str(作業先),
         },
-        check=True, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True,
     )
     return Path(結果.stdout.decode("utf-8").strip())
 

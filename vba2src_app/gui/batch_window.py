@@ -4,12 +4,14 @@ from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QEasingCurve, QEvent, QSignalBlocker, Qt, QVariantAnimation
+from PySide6.QtCore import QEasingCurve, QEvent, QSignalBlocker, QSize, Qt, QVariantAnimation
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QApplication,
     QComboBox,
     QFileDialog,
+    QHeaderView,
     QLineEdit,
     QMenu,
     QPlainTextEdit,
@@ -29,6 +31,7 @@ from .animated_widgets import タブウィジェット, チェックボックス
 from .code_language import コードの言語
 from .comparison_filter import ファイル絞り込み, ファイル順, 並び順一覧, 元ファイルの一覧
 from .comparison_list import 差分状態役割, 比較パスの描画
+from .git_controls import 絞り込みアイコン
 from .icon_button import アイコンのヒント, 丸アイコンボタン
 from .motion import 動きを開始
 from .widgets import (
@@ -347,7 +350,10 @@ class 一括画面(QWidget):
             自身.並び順.addItem(自身.style().standardIcon(上下), 名前)
         自身.並び順.currentIndexChanged.connect(自身.一覧を表示)
         絞り込みボタン = 自身.絞り込みボタン = ボタン("絞り込み", lambda: 自身.ファイル絞り込み.開閉())
-        絞り込みボタン.setIcon(自身.style().standardIcon(QStyle.StandardPixmap.SP_FileDialogDetailedView))
+        絞り込みボタン.setObjectName("gitCompact")
+        絞り込みボタン.setCheckable(True)
+        絞り込みボタン.setIconSize(QSize(12, 12))
+        絞り込みボタン.setIcon(絞り込みアイコン(自身.アプリ.設定.外観 == "dark"))
         絞り込みボタン.setToolTip("種類や元ファイル名で絞り込みます")
         自身.ファイル絞り込み = ファイル絞り込み(絞り込みボタン)
         自身.ファイル絞り込み.変更.connect(自身.ファイル条件を変更)
@@ -356,6 +362,11 @@ class 一括画面(QWidget):
         自身.差分領域.setChildrenCollapsible(False)
         配置.addWidget(自身.差分領域, 1)
         自身.差分一覧 = 表(("ファイル",))
+        自身.差分一覧.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        自身.差分一覧.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        見出し = 自身.差分一覧.horizontalHeader()
+        見出し.setStretchLastSection(False)
+        見出し.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         自身.差分一覧.setItemDelegate(比較パスの描画(自身.差分一覧))
         自身.差分一覧.setMinimumWidth(120)
         自身.差分一覧.currentCellChanged.connect(自身.差分を表示)
@@ -577,6 +588,10 @@ class 一括画面(QWidget):
                         表示名 += "  比較不可あり" if 左 or 右 else "  比較不可"
                 行一覧.append((表示名,))
         with QSignalBlocker(自身.差分一覧):
+            計測 = 自身.差分一覧.fontMetrics()
+            幅 = max((計測.horizontalAdvance(名前) for 名前, in 行一覧), default=0)
+            # パスの左右余白と変更状態のアイコンの分も確保する。
+            自身.差分一覧.horizontalHeader().setMinimumSectionSize(max(80, 幅 + 42))
             表を更新(自身.差分一覧, 行一覧)
             印 = コメント印()
             for 番号, パス in enumerate(自身.表示ファイル):

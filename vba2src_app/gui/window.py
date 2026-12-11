@@ -621,7 +621,10 @@ class メイン画面(QMainWindow):
         自身.サイドバー.外観を表示(設定.外観 == "dark")
         自身.進捗.setVisible(自身.処理中 and 設定.アニメーション)
         if 自身.一括[0] is not None and 自身.一括[0].差分 is not None:
+            from .git_controls import 絞り込みアイコン
+
             自身.一括[0].差分.配色を反映(設定.外観 == "dark")
+            自身.一括[0].絞り込みボタン.setIcon(絞り込みアイコン(設定.外観 == "dark"))
         if 自身.Git is not None:
             from .git_controls import 絞り込みアイコン
 

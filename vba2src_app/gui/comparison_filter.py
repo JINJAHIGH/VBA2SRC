@@ -14,7 +14,7 @@ from PySide6.QtCore import (
     QVariantAnimation,
     Signal,
 )
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QGraphicsOpacityEffect, QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
 
 from ..file_content import 通常ファイル情報
 from ..formats import 対応拡張子
@@ -94,14 +94,18 @@ class ファイル絞り込み(QFrame):
         自身.待機 = QTimer(自身, interval=1000, singleShot=True, timerType=Qt.TimerType.PreciseTimer)
         自身.待機.timeout.connect(自身.ホバーで展開)
         配置 = QHBoxLayout(自身)
+        配置.setContentsMargins(5, 5, 5, 5)
+        配置.setSpacing(5)
         配置.setAlignment(Qt.AlignmentFlag.AlignTop)
         親欄 = QVBoxLayout()
         配置.addLayout(親欄)
         for 番号, 名前 in enumerate(分類一覧):
             行 = QWidget()
+            行.setObjectName("comparisonFilterRow")
+            行.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
             行.installEventFilter(自身)
             行配置 = QHBoxLayout(行)
-            行配置.setContentsMargins(0, 0, 0, 0)
+            行配置.setContentsMargins(7, 1, 3, 1)
             チェック = 分類チェック(名前, 青=True)
             チェック.setTristate(True)
             チェック.checkStateChanged.connect(lambda 状態, 分類=番号: 自身.分類を選択(分類, 状態))
@@ -115,6 +119,9 @@ class ファイル絞り込み(QFrame):
             自身.矢印.append(矢印)
         親欄.addStretch()
         自身.子欄 = QScrollArea()
+        自身.子欄.setObjectName("comparisonFilterChildren")
+        自身.子の透明度 = QGraphicsOpacityEffect(自身.子欄, opacity=1.0)
+        自身.子欄.setGraphicsEffect(自身.子の透明度)
         自身.子欄.setWidgetResizable(True)
         自身.子欄.setMaximumHeight(248)
         自身.子欄.hide()
@@ -124,6 +131,8 @@ class ファイル絞り込み(QFrame):
         自身.幅の動き.valueChanged.connect(自身.幅を更新)
         自身.幅の動き.finished.connect(自身.幅を確定)
         自身.透明度 = QPropertyAnimation(自身, b"windowOpacity", 自身, duration=125)
+        自身.透明度.setEasingCurve(QEasingCurve.Type.OutCubic)
+        自身.透明度.valueChanged.connect(自身.位置を更新)
         自身.透明度.finished.connect(自身.表示を確定)
 
     def 対象を設定(自身, 一覧):
@@ -175,6 +184,7 @@ class ファイル絞り込み(QFrame):
             開始, 終了 = 自身.windowOpacity(), 0.0
         else:
             開始, 終了 = 0.0, 1.0
+            自身.parentWidget().setChecked(True)
             自身.setWindowOpacity(開始)
             自身.adjustSize()
             自身.大きさを更新()
@@ -198,6 +208,7 @@ class ファイル絞り込み(QFrame):
         自身.展開中 = None
         自身.子欄.hide()
         自身.子チェック.clear()
+        自身.parentWidget().setChecked(False)
         super().hideEvent(イベント)
 
     def mousePressEvent(自身, イベント):
@@ -248,24 +259,35 @@ class ファイル絞り込み(QFrame):
             自身.子欄.setWidget(中身)
             自身.子欄.setFixedHeight(min(248, 中身.sizeHint().height() + 22))
             終了 = max(180, min(380, 中身.sizeHint().width() + 22))
+            自身.子の透明度.setOpacity(0.0)
             自身.子欄.setFixedWidth(開始)
             自身.子欄.show()
+        自身.子欄の目標幅 = 終了 or 開始
         自身.幅の動き.setStartValue(開始)
         自身.幅の動き.setEndValue(終了)
         動きを開始(自身.幅の動き)
 
     def 幅を更新(自身, 幅):
         自身.子欄.setFixedWidth(幅)
+        自身.子の透明度.setOpacity(min(1.0, 幅 / max(1, 自身.子欄の目標幅)))
         自身.大きさを更新()
 
     def 大きさを更新(自身):
         自身.resize(自身.layout().sizeHint().expandedTo(自身.minimumSizeHint()))
+        自身.位置を更新(自身.windowOpacity())
+
+    def 位置を更新(自身, 透明度):
         範囲 = 自身.parentWidget().screen().availableGeometry()
-        基点 = 自身.parentWidget().mapToGlobal(QPoint(0, 自身.parentWidget().height()))
+        基点 = 自身.parentWidget().mapToGlobal(QPoint(0, 自身.parentWidget().height() + 4))
+        下に表示 = 基点.y() + 自身.height() <= 範囲.bottom() + 1
+        上端 = 基点.y() if 下に表示 else 基点.y() - 自身.parentWidget().height() - 自身.height() - 8
+        上端 += round((1.0 - 透明度) * (-6 if 下に表示 else 6))
         自身.move(max(範囲.left(), min(基点.x(), 範囲.right() - 自身.width() + 1)),
-                max(範囲.top(), min(基点.y(), 範囲.bottom() - 自身.height() + 1)))
+                max(範囲.top(), min(上端, 範囲.bottom() - 自身.height() + 1)))
 
     def 幅を確定(自身):
         if 自身.展開中 is None:
             自身.子欄.hide()
+        else:
+            自身.子の透明度.setOpacity(1.0)
         自身.大きさを更新()

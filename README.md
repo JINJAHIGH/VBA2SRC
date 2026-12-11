@@ -3,7 +3,7 @@
 Officeを起動せず、Excel・Word・AccessファイルからVBAソースと保存情報を読み取り専用で抽出します。
 VBAの実行、元ファイルの保護変更、Officeへの書き戻しは行いません。
 
-バージョン1.21.2、JSONスキーマ2。ビルド済みのEXEはPythonやOfficeがないPCでも実行できます。
+バージョン1.21.3、JSONスキーマ2。ビルド済みのEXEはPythonやOfficeがないPCでも実行できます。
 
 [VBA2SRC 全機能ガイド（1.13.3版PDF）](docs/VBA2SRC-Complete-Guide-ja.pdf) では、抽出・比較・検索、Gitでの共同作業、設定、CLIとExcel連携までを、画面例と図で説明します。最新のGit操作は下の「Git（BETA）」を参照してください。
 

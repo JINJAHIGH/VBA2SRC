@@ -74,6 +74,8 @@ def 外観を適用(設定):
         QLabel#brand {{ font-size: 12pt; font-weight: 700; }}
         QLabel#sidebarVersion {{ color: {補助}; font-size: 8pt; }}
         QFrame#comparisonFileFilter {{ background: {サイド}; border: 1px solid {枠}; border-radius: 8px; }}
+        QWidget#comparisonFilterRow:hover {{ background: {選択}; border-radius: 6px; }}
+        QScrollArea#comparisonFilterChildren {{ border: 1px solid {枠}; border-radius: 6px; }}
         QLabel#heading {{ font-size: 22pt; font-weight: 700; }}
         QLabel#dropTitle {{ font-size: 13pt; font-weight: 650; }}
         QLabel#beta {{ background: {選択}; color: {強調}; border-radius: 9px;
