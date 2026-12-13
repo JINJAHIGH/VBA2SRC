@@ -76,7 +76,7 @@ class 動きの設定(QObject):
 class ボタンのバウンド(QGraphicsEffect):
     def __init__(self, ボタン):
         super().__init__(ボタン)
-        self.倍率 = 0.96
+        self.倍率 = ボタン.property("tapScale") or 0.96
         self.動き = QVariantAnimation(self, duration=210)
         self.動き.setStartValue(self.倍率)
         self.動き.setEndValue(1.0)

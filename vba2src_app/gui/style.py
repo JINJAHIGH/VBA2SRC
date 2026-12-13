@@ -97,7 +97,6 @@ def 外観を適用(設定):
     成功, 注意, エラー = ("#81d7a2", "#ffda75", "#ff9298") if ダーク else ("#20723b", "#8a5d00", "#ad2730")
     アプリ.setStyleSheet(f"""
         QWidget#sidebar {{ background: {サイド}; border-right: 1px solid {枠}; }}
-        QFrame#navigationIndicator {{ background: {選択}; border: 1px solid {選択枠}; border-radius: 14px; }}
         QFrame#sidebarLine {{ background: {枠}; margin: 0 9px; }}
         QPushButton#sidebarToggle {{ background: transparent; border: 1px solid {枠}; border-radius: 10px; padding: 0; }}
         QPushButton#sidebarToggle:hover {{ background: {選択}; border-color: {選択枠}; }}

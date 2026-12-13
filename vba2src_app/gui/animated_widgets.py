@@ -94,6 +94,30 @@ class チェックボックス(QCheckBox):
         draw_icon(筆, symbol, 印の色, QRectF(-5, -5, 10, 10))
 
 
+def glass_selection(painter, rect, radius):
+    """タブとサイドバーで共通の影、半透明の面、上辺の反射を描く。"""
+    dark = QApplication.palette().color(QPalette.ColorRole.Base).lightness() < 128
+    painter.save()
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(Qt.PenStyle.NoPen)
+    for spread, opacity in ((3, 4), (2, 9), (1, 17)):
+        shadow = rect.translated(0, 1).adjusted(-spread, -spread, spread, spread)
+        painter.setBrush(QColor(0, 0, 0, opacity * (2 if dark else 1)))
+        painter.drawRoundedRect(shadow, radius + spread, radius + spread)
+    surface = QLinearGradient(rect.topLeft(), rect.bottomLeft())
+    colors = (("#ed424348", "#ef34353a", "#ed303136", "#ed38393e") if dark else
+              ("#ffffffff", "#faffffff", "#effbfbfc", "#faffffff"))
+    surface.setStops([(y, QColor(c)) for y, c in zip((0., .28, .78, 1.), colors, strict=True)])
+    edge = QLinearGradient(rect.topLeft(), rect.bottomLeft())
+    edge.setStops([(0., QColor(255, 255, 255, 76 if dark else 255)),
+                   (.55, QColor(255, 255, 255, 20 if dark else 120)),
+                   (1., QColor(255, 255, 255, 32 if dark else 200))])
+    painter.setBrush(surface)
+    painter.setPen(QPen(edge, 1))
+    painter.drawRoundedRect(rect, radius, radius)
+    painter.restore()
+
+
 class タブバー(QTabBar):
     def __init__(self, 親):
         super().__init__(親)
@@ -133,18 +157,7 @@ class タブバー(QTabBar):
         筆.drawRoundedRect(QRectF(self.rect()), 9, 9)
         選択 = self.選択背景の位置(self.currentIndex())
         if 選択.isValid():
-            選択色 = QApplication.palette().color(QPalette.ColorRole.Base)
-            濃度 = 1 if 選択色.lightness() > 127 else 2
-            for 広がり, 不透明度 in ((3, 4), (2, 9), (1, 17)):
-                影 = 選択.translated(0, 1).adjusted(-広がり, -広がり, 広がり, 広がり)
-                筆.setBrush(QColor(0, 0, 0, 不透明度 * 濃度))
-                筆.drawRoundedRect(影, 7 + 広がり, 7 + 広がり)
-            枠色 = 配色.color(QPalette.ColorRole.Accent)
-            枠色.setAlpha(92)
-            筆.setPen(QPen(枠色, 1))
-            筆.setBrush(選択色)
-            筆.drawRoundedRect(選択, 7, 7)
-            筆.setPen(Qt.PenStyle.NoPen)
+            glass_selection(筆, 選択, 7)
         for 番号 in range(self.count()):
             if not self.isTabVisible(番号):
                 continue
@@ -155,7 +168,7 @@ class タブバー(QTabBar):
             if オプション.state & フォーカス == フォーカス:
                 筆.save()
                 筆.setBrush(Qt.BrushStyle.NoBrush)
-                筆.setPen(QPen(配色.color(QPalette.ColorRole.Accent), 1))
+                筆.setPen(QPen(配色.color(QPalette.ColorRole.WindowText), 1, Qt.PenStyle.DotLine))
                 筆.drawRoundedRect(QRectF(オプション.rect).adjusted(2.5, 2.5, -2.5, -2.5), 7, 7)
                 筆.restore()
 

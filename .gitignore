@@ -22,3 +22,4 @@ build/
 /tests/
 /scripts/verify_exe.py
 /requirements-dev.txt
+/AGENTS.md

@@ -1,12 +1,15 @@
 """幅を切り替えられるナビゲーションと移動する選択枠。"""
 
-from PySide6.QtCore import QEasingCurve, QEvent, QPropertyAnimation, QRectF, Qt, QVariantAnimation
-from PySide6.QtGui import QPainter, QPalette
+from math import hypot
+
+from PySide6.QtCore import QEasingCurve, QEvent, QPointF, QPropertyAnimation, QRectF, Qt, QVariantAnimation
+from PySide6.QtGui import QPainter, QPainterPath, QPalette
 from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QPushButton, QSizePolicy, QWidget
 
 from .. import __version__
+from .animated_widgets import glass_selection
 from .icon_button import draw_icon, icon
-from .motion import 動きを開始
+from .motion import 動きを開始, 画面の動き
 from .widgets import パネル, ラベル
 
 
@@ -16,6 +19,7 @@ class ナビ項目(QPushButton):
         self.bar = bar
         self.symbol = symbol
         self.beta = beta
+        self.keyboard_focus = False
         self.setObjectName("navigation")
         self.setAccessibleName(name + ("（BETA）" if beta else ""))
         self.setToolTip(self.accessibleName())
@@ -25,6 +29,17 @@ class ナビ項目(QPushButton):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.clicked.connect(action)
 
+    def focusInEvent(self, event):
+        self.keyboard_focus = event.reason() in (Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason)
+        super().focusInEvent(event)
+
+    def mousePressEvent(self, event):
+        self.keyboard_focus = False
+        super().mousePressEvent(event)
+
+    def paint_symbol(self, painter, color, rect):
+        draw_icon(painter, self.symbol, color, rect)
+
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -32,18 +47,22 @@ class ナビ項目(QPushButton):
         accent = palette.color(QPalette.ColorRole.Accent)
         text = palette.buttonText().color()
         muted = palette.color(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text)
-        if self.underMouse() or self.isDown() or self.hasFocus():
+        keyboard = self.hasFocus() and self.keyboard_focus
+        if self.underMouse() or self.isDown() or keyboard:
             tint = text.toRgb()
             tint.setAlpha(22 if self.isDown() else 13)
             painter.setBrush(tint)
-            painter.setPen(accent if self.hasFocus() else Qt.PenStyle.NoPen)
+            painter.setPen(Qt.PenStyle.NoPen)
             painter.drawRoundedRect(self.rect().adjusted(1, 1, -1, -1), 13, 13)
+            if keyboard:
+                painter.setBrush(muted)
+                painter.drawRoundedRect(QRectF(4, 15, 3, 14), 1.5, 1.5)
         rect = QRectF(13, 12, 20, 20)
-        draw_icon(painter, self.symbol, muted, rect)
+        self.paint_symbol(painter, muted, rect)
         if self.isCheckable():
             frame = self.bar.選択背景.geometry().translated(-self.pos())
             painter.save()
-            painter.setClipRect(frame)
+            painter.setClipRect(frame.adjusted(3, 3, -3, -4))
             draw_icon(painter, self.symbol, accent, rect)
             painter.restore()
         if self.width() > 52:
@@ -60,6 +79,114 @@ class ナビ項目(QPushButton):
                 painter.setPen(muted)
                 painter.drawText(self.rect().adjusted(0, 0, -14, 0),
                                  Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, "BETA")
+        painter.end()
+
+
+class ThemeReveal(QWidget):
+    """変更前の画面を重ね、ボタンから広がる円の内側に新しい配色を見せる。"""
+
+    def __init__(self, window):
+        super().__init__(window)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.hide()
+        self.animation = QVariantAnimation(self, duration=480)
+        self.animation.setStartValue(0.)
+        self.animation.setEndValue(1.)
+        self.animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self.animation.valueChanged.connect(self.update)
+        self.animation.finished.connect(self.clear)
+
+    def clear(self):
+        self.parentWidget().removeEventFilter(self)
+        self.animation.stop()
+        self.hide()
+        self.snapshot = None
+
+    def eventFilter(self, obj, event):
+        if event.type() in (QEvent.Type.Resize, QEvent.Type.Hide):
+            self.clear()
+        return False
+
+    def start(self, snapshot, button):
+        self.snapshot = snapshot
+        self.parentWidget().installEventFilter(self)
+        self.setGeometry(self.parentWidget().rect())
+        self.origin = QPointF(button.mapTo(self.parentWidget(), button.rect().center()))
+        self.radius = hypot(max(self.origin.x(), self.width() - self.origin.x()),
+                            max(self.origin.y(), self.height() - self.origin.y()))
+        self.show()
+        self.raise_()
+        動きを開始(self.animation)
+
+    def paintEvent(self, event):
+        if self.snapshot is None:
+            return
+        radius = self.radius * self.animation.currentValue()
+        mask = QPainterPath()
+        mask.addRect(QRectF(self.rect()))
+        mask.addEllipse(self.origin, radius, radius)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setClipPath(mask)
+        painter.drawPixmap(0, 0, self.snapshot)
+        painter.end()
+
+
+class ThemeButton(ナビ項目):
+    colors = {"sun": "#ed9400", "moon": "#c4abff"}
+
+    def __init__(self, bar, action):
+        super().__init__(bar, "外観モード切り替え", "sun", action)
+        self.setProperty("tapScale", .97)
+        self.swap = QVariantAnimation(self, duration=300)
+        self.swap.setStartValue(0.0)
+        self.swap.setEndValue(1.0)
+        ease = QEasingCurve(QEasingCurve.Type.BezierSpline)
+        ease.addCubicBezierSegment(QPointF(.23, 1), QPointF(.32, 1), QPointF(1, 1))
+        self.swap.setEasingCurve(ease)
+        self.swap.valueChanged.connect(self.update)
+
+    def set_theme(self, dark, animate):
+        symbol = "moon" if dark else "sun"
+        mode = "ダークモード" if dark else "ライトモード"
+        self.setAccessibleDescription(f"現在は{mode}")
+        self.setToolTip(f"{self.text()}（現在は{mode}）")
+        if self.symbol == symbol:
+            return
+        self.swap.stop()
+        self.previous, self.symbol = self.symbol, symbol
+        if animate and self.isVisible() and 画面の動き().有効:
+            動きを開始(self.swap)
+        self.update()
+
+    def paint_symbol(self, painter, color, rect):
+        if self.swap.state() != QVariantAnimation.State.Running:
+            super().paint_symbol(painter, self.colors[self.symbol], rect)
+            return
+        progress = self.swap.currentValue()
+        for symbol, opacity, angle in ((self.previous, 1 - progress, 90 * progress),
+                                       (self.symbol, progress, 90 * (progress - 1))):
+            if opacity <= 0:
+                continue
+            color = self.colors[symbol]
+            inset = rect.width() * .25 * (1 - opacity)
+            bounds = rect.adjusted(inset, inset, -inset, -inset)
+            # 小さなアイコンだけを中心と周囲の重ね描きでぼかす。
+            blur = 2 * (1 - opacity)
+            painter.save()
+            if blur > .1:
+                painter.setOpacity(opacity * (1 - opacity) / 8)
+                for x, y in ((-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, 1), (1, -1), (-1, 1)):
+                    draw_icon(painter, symbol, color, bounds.translated(x * blur, y * blur), angle)
+            painter.setOpacity(opacity ** 2)
+            draw_icon(painter, symbol, color, bounds, angle)
+            painter.restore()
+
+
+class GlassIndicator(QWidget):
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        glass_selection(painter, QRectF(self.rect()).adjusted(3, 3, -3, -4), 12)
         painter.end()
 
 
@@ -80,8 +207,7 @@ class サイドバー(QWidget):
         layout.addWidget(ページ, 1)
         self.選択中 = None
         self.項目 = []
-        self.選択背景 = QFrame(self.欄)
-        self.選択背景.setObjectName("navigationIndicator")
+        self.選択背景 = GlassIndicator(self.欄)
         self.選択背景.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.選択背景.hide()
         self.選択移動 = QPropertyAnimation(self.選択背景, b"geometry", self, duration=265)
@@ -101,9 +227,10 @@ class サイドバー(QWidget):
         self.閉じる.setFixedSize(32, 32)
         self.閉じる.setCursor(Qt.CursorShape.PointingHandCursor)
         self.閉じる.clicked.connect(self.固定を切り替える)
-        self.外観 = ナビ項目(self, "ダークモード", "moon", 外観切替)
+        self.外観 = ThemeButton(self, 外観切替)
         self.バージョン = ラベル(f"v{__version__}", "sidebarVersion")
-        self.バージョン.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.バージョン.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.バージョン.setContentsMargins(13, 0, 0, 0)
         self.バージョン.setFixedHeight(24)
         self.幅ハンドル = QWidget(self.欄)
         self.幅ハンドル.setCursor(Qt.CursorShape.SplitHCursor)
@@ -137,13 +264,8 @@ class サイドバー(QWidget):
         self.閉じる.setAccessibleName(name)
         self.閉じる.setIcon(icon("chevron-left" if self.固定 else "chevron-right"))
 
-    def 外観を表示(self, ダーク):
-        name = "ライトモード" if ダーク else "ダークモード"
-        self.外観.symbol = "sun" if ダーク else "moon"
-        self.外観.setText(name)
-        self.外観.setAccessibleName(name + "に切り替える")
-        self.外観.setToolTip(self.外観.accessibleName())
-        self.外観.update()
+    def 外観を表示(self, ダーク, animate=False):
+        self.外観.set_theme(ダーク, animate)
         self.開閉表示()
         self.色を更新()
 

@@ -31,7 +31,7 @@ from .animated_widgets import タブウィジェット, チェックボックス
 from .icon_button import 丸アイコンボタン
 from .log_view import ログの別窓, 実行ログ
 from .motion import 画面の動き
-from .sidebar import サイドバー
+from .sidebar import ThemeReveal, サイドバー
 from .style import 外観を適用
 from .toast import 画面通知
 from .update import 更新確認
@@ -68,6 +68,7 @@ class メイン画面(QMainWindow):
         self.サイドバー = 本体
         本体.外観を表示(self.設定.外観 == "dark")
         self.setCentralWidget(本体)
+        self.theme_reveal = ThemeReveal(self)
         ナビ = 本体.ナビ
         self.一括 = [None, None]
         self.Git = None
@@ -547,7 +548,7 @@ class メイン画面(QMainWindow):
         except OSError as 例外:
             self.状態を表示(f"外観を保存できませんでした。\n{例外}", 分類="設定", 水準="ERROR")
             return
-        self.設定を反映(設定, 通知=False)
+        self.設定を反映(設定, 通知=False, reveal=True)
 
     def ログを開く(self):
         if self.ログの窓 is None:
@@ -589,7 +590,9 @@ class メイン画面(QMainWindow):
         self.状態を表示(f"元の設定を退避しました。{保存先}", 分類="設定", 通知=True)
         return True
 
-    def 設定を反映(self, 設定, *, 通知=True):
+    def 設定を反映(self, 設定, *, 通知=True, reveal=False):
+        self.theme_reveal.clear()
+        snapshot = self.grab() if reveal and 設定.アニメーション and self.isVisible() else None
         for 欄 in (self.保存先, *(画面.出力先 for 画面 in self.一括 if 画面 is not None and 画面.検索)):
             if パス入力値(欄) == self.設定.保存先:
                 欄.setText(設定.保存先)
@@ -607,7 +610,7 @@ class メイン画面(QMainWindow):
             外観を適用(設定)
         else:
             画面の動き().設定する(設定.アニメーション)
-        self.サイドバー.外観を表示(設定.外観 == "dark")
+        self.サイドバー.外観を表示(設定.外観 == "dark", animate=reveal)
         self.進捗.setVisible(self.処理中 and 設定.アニメーション)
         if self.一括[0] is not None and self.一括[0].差分 is not None:
             from .git_controls import 絞り込みアイコン
@@ -624,3 +627,5 @@ class メイン画面(QMainWindow):
             if 解析設定変更 and not self.処理中:
                 self.Git.タブを切り替える(self.Git.タブ.currentIndex())
         self.状態を表示("設定を保存しました。", 分類="設定", 通知=通知)
+        if snapshot is not None:
+            self.theme_reveal.start(snapshot, self.サイドバー.外観)
