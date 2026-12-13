@@ -617,7 +617,12 @@ class 一括画面(QWidget):
     def 差分を表示(self, 行, *_):
         from ..file_compare import ファイル内容
 
-        if 行 >= 0:
+        if 行 < 0:
+            self.表示パス = None
+            self.差分ページ.setCurrentIndex(0)
+            self.シート差分に戻る.hide()
+            self.差分.案内を表示("表示する差分はありません。")
+        else:
             パス = self.表示ファイル[行]
             if パス != self.表示パス:
                 self.差分.巡回をリセット()
@@ -637,10 +642,11 @@ class 一括画面(QWidget):
                 self.差分ページ.setCurrentIndex(int(シート and not self.差分.巡回による選択))
 
     def 次のファイルを選ぶ(self):
-        if len(self.表示ファイル) < 2:
+        rows = self.差分一覧.grid.visible()
+        current = self.差分一覧.currentRow()
+        if len(rows) < 2 or current not in rows:
             return False
-        現在行 = self.表示ファイル.index(self.表示パス)
-        self.差分一覧.setCurrentCell((現在行 + 1) % len(self.表示ファイル), 0)
+        self.差分一覧.setCurrentCell(rows[(rows.index(current) + 1) % len(rows)], 0)
         return True
 
     def 印を切替(self, 非表示):
@@ -707,7 +713,7 @@ class 一括画面(QWidget):
     def コメントへ移動(self, 位置):
         パス = Path(位置.path)
         if パス in self.表示ファイル:
-            self.差分一覧.setCurrentCell(self.表示ファイル.index(パス), 0)
+            self.差分一覧.grid.reveal(self.表示ファイル.index(パス))
             self.差分ページ.setCurrentIndex(0)
             for コード in self.差分.表示中のコード():
                 if 範囲 := コード.範囲.get(位置):
@@ -760,7 +766,7 @@ class 一括画面(QWidget):
         if パス not in self.表示ファイル:
             self.検索表示パス = パス
             self.一覧を表示()
-        self.差分一覧.setCurrentCell(self.表示ファイル.index(パス), 0)
+        self.差分一覧.grid.reveal(self.表示ファイル.index(パス))
         self.差分ページ.setCurrentIndex(0)
         self.差分.検索結果を表示(self.検索強調[パス])
         self.差分.検索位置へ移動(行, 左)

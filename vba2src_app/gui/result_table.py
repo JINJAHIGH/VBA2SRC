@@ -1,0 +1,305 @@
+"""抽出・比較結果のセル選択、コピー、列単位の並べ替えと絞り込み。"""
+
+import csv
+import re
+from decimal import Decimal
+from io import StringIO
+
+from PySide6.QtCore import QAbstractListModel, QModelIndex, QObject, QRectF, QSize, Qt
+from PySide6.QtGui import QIcon, QKeySequence, QPainter, QPalette, QPixmap, QShortcut
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QApplication,
+    QHBoxLayout,
+    QLineEdit,
+    QListView,
+    QMenu,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+    QWidgetAction,
+)
+
+from .animated_widgets import チェックボックス
+from .icon_button import draw_icon, icon
+
+CHECKED = Qt.CheckState.Checked
+UNCHECKED = Qt.CheckState.Unchecked
+
+
+def sort_key(value):
+    if not value:
+        return (2,)
+    if re.fullmatch(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d{1,6})?", value):
+        return (0, Decimal(value))
+    return (1, tuple((len(s.lstrip("0")), s.lstrip("0")) if i % 2 else s
+                     for i, s in enumerate(re.split(r"(\d+)", value.casefold()))))
+
+
+class ResultTable(QObject):
+    def __init__(self, table, *, sheet=False):
+        super().__init__(table)
+        self.table = table
+        self.sheet = sheet
+        table.grid = self
+        self.filters = {}
+        self.sort = None
+        table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectItems)
+        table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        header = table.horizontalHeader()
+        header.setSectionsClickable(True)
+        header.setToolTip("クリックで列選択、右クリックで並べ替え・フィルター")
+        header.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        header.customContextMenuRequested.connect(self.menu)
+        table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        table.customContextMenuRequested.connect(self.cell_menu)
+        self.shortcut = QShortcut(QKeySequence.StandardKey.Copy, table)
+        self.shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
+        self.shortcut.activated.connect(self.copy)
+
+    def reset(self):
+        if self.filters or self.sort:
+            self.filters.clear()
+            self.sort = None
+            if not self.sheet:
+                self.apply()
+            self.table.horizontalHeader().setSortIndicatorShown(False)
+
+    def text(self, row, column):
+        if self.sheet:
+            return str(self.table.model().行[row][column])
+        item = self.table.item(row, column)
+        return item.text() if item else ""
+
+    def rows(self):
+        return range(len(self.table.model().行) if self.sheet else self.table.rowCount())
+
+    def visible(self):
+        table = self.table
+        header = table.verticalHeader()
+        return [row for i in range(header.count()) if not table.isRowHidden(row := header.logicalIndex(i))]
+
+    def reveal(self, row):
+        if self.table.isRowHidden(row):
+            self.filters.clear()
+            self.apply()
+        self.table.setCurrentCell(row, 0)
+
+    def copy(self):
+        table = self.table
+        cells = {}
+        for index in table.selectionModel().selectedIndexes():
+            row = index.row()
+            if not table.isRowHidden(row):
+                source = table.model().order[row] if self.sheet else row
+                cells.setdefault(row, {})[index.column()] = self.text(source, index.column())
+        if not cells:
+            return
+        columns = sorted({c for values in cells.values() for c in values})
+        output = StringIO()
+        writer = csv.writer(output, delimiter="\t", lineterminator="\n")
+        for row in sorted(cells, key=table.verticalHeader().visualIndex):
+            writer.writerow([cells[row].get(c, "") for c in columns])
+        QApplication.clipboard().setText(output.getvalue()[:-1])
+
+    def cell_menu(self, pos):
+        if self.table.columnAt(pos.x()) < 0:
+            return
+        self.menu(pos, cell=True)
+
+    def menu(self, pos, cell=False):
+        table = self.table
+        header = table.horizontalHeader()
+        column = header.logicalIndexAt(pos.x())
+        if column < 0:
+            return
+        menu = QMenu(table)
+        if cell:
+            menu.addAction(icon("copy"), "コピー\tCtrl+C", self.copy)
+            menu.addSeparator()
+        for reverse, title, symbol in ((False, "昇順", "arrow-up"), (True, "降順", "arrow-down")):
+            menu.addAction(icon(symbol), title, lambda checked=False, rev=reverse: self.sort_by(column, rev))
+        menu.addAction("この列のフィルターを解除", lambda: self.filter_by(column, None)).setEnabled(column in self.filters)
+        menu.addAction("すべての条件を解除", self.reset_all).setEnabled(bool(self.filters or self.sort))
+        menu.addSeparator()
+        action = QWidgetAction(menu)
+        controls = FilterList(self, column, menu)
+        action.setDefaultWidget(controls)
+        menu.addAction(action)
+        menu.aboutToHide.connect(menu.deleteLater)
+        menu.popup((table if cell else header).viewport().mapToGlobal(pos))
+        controls.search.setFocus()
+
+    def sort_by(self, column, reverse):
+        self.sort = column, reverse
+        self.apply()
+
+    def filter_by(self, column, values):
+        if values is None:
+            self.filters.pop(column, None)
+        else:
+            self.filters[column] = values
+        self.apply()
+
+    def reset_all(self):
+        self.sort = None
+        self.filters.clear()
+        self.apply()
+
+    def matches(self, row, skip=None):
+        return all(self.text(row, col) in values for col, values in self.filters.items() if col != skip)
+
+    def apply(self):
+        # 通常の一覧は論理行を固定し、シートは大量の行を一括で並べ替える。
+        table = self.table
+        header = table.horizontalHeader()
+        header.setSortIndicatorShown(self.sort is not None)
+        order = list(self.rows())
+        if self.sort:
+            column, reverse = self.sort
+            header.setSortIndicator(column, Qt.SortOrder.DescendingOrder if reverse else Qt.SortOrder.AscendingOrder)
+            order.sort(key=lambda row: sort_key(self.text(row, column)), reverse=reverse)
+        table.setUpdatesEnabled(False)
+        try:
+            table.clearSelection()
+            if self.sheet:
+                model = table.model()
+                model.set_order([row for row in order if self.matches(row)], set(self.filters))
+                table.setCurrentIndex(model.index(0, 0))
+            else:
+                for col in range(table.columnCount()):
+                    table.horizontalHeaderItem(col).setIcon(icon("filter") if col in self.filters else QIcon())
+                vertical = table.verticalHeader()
+                for index, row in enumerate(order):
+                    if vertical.visualIndex(row) != index:
+                        vertical.moveSection(vertical.visualIndex(row), index)
+                    table.setRowHidden(row, not self.matches(row))
+                first = next((r for r in order if not table.isRowHidden(r)), -1)
+                table.setCurrentCell(first, 0 if first >= 0 else -1)
+            table.scrollToTop()
+        finally:
+            table.setUpdatesEnabled(True)
+
+
+def check_icon(checked):
+    pixmap = QPixmap(32, 32)
+    pixmap.setDevicePixelRatio(2)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    color = QApplication.palette().color(QPalette.ColorRole.Accent)
+    painter.setPen(color)
+    if checked:
+        painter.setBrush(color)
+    painter.drawRoundedRect(QRectF(1.5, 1.5, 13, 13), 3, 3)
+    if checked:
+        ink = Qt.GlobalColor.black if color.lightness() > 154 else Qt.GlobalColor.white
+        draw_icon(painter, "check", ink, QRectF(3, 3, 10, 10))
+    painter.end()
+    return QIcon(pixmap)
+
+
+class Values(QAbstractListModel):
+    """値が多いシートでも、候補ごとにウィジェットを生成しない。"""
+
+    def __init__(self, parent, values, selected):
+        super().__init__(parent)
+        self.values = sorted(values, key=sort_key)
+        self.shown = self.values
+        self.selected = set(selected)
+        self.icons = (check_icon(False), check_icon(True))
+
+    def rowCount(self, parent=QModelIndex()):
+        return 0 if parent.isValid() else len(self.shown)
+
+    def data(self, index, role):
+        if not index.isValid():
+            return None
+        value = self.shown[index.row()]
+        if role == Qt.ItemDataRole.DisplayRole:
+            return value or "（空白）"
+        if role == Qt.ItemDataRole.DecorationRole:
+            return self.icons[value in self.selected]
+        if role == Qt.ItemDataRole.SizeHintRole:
+            return QSize(0, 27)
+        if role == Qt.ItemDataRole.ToolTipRole:
+            return value
+        return None
+
+    def find(self, query):
+        self.beginResetModel()
+        query = query.casefold()
+        self.shown = [v for v in self.values if query in (v or "（空白）").casefold()]
+        self.endResetModel()
+
+
+class FilterList(QWidget):
+    def __init__(self, grid, column, menu):
+        super().__init__(menu)
+        self.setMinimumWidth(290)
+        layout = QVBoxLayout(self)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("検索")
+        self.search.setAccessibleName("フィルターの候補を検索")
+        self.search.setClearButtonEnabled(True)
+        layout.addWidget(self.search)
+        self.all = チェックボックス("すべて選択")
+        layout.addWidget(self.all)
+        self.list = QListView()
+        self.list.setFixedHeight(190)
+        self.list.setUniformItemSizes(True)
+        self.list.setAccessibleName("表示する値")
+        self.list.setIconSize(QSize(16, 16))
+        self.list.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        layout.addWidget(self.list)
+        values = {grid.text(row, column) for row in grid.rows() if grid.matches(row, column)}
+        self.model = Values(self, values, grid.filters.get(column, values))
+        self.list.setModel(self.model)
+        self.list.clicked.connect(self.toggle_one)
+        self.space = QShortcut(Qt.Key.Key_Space, self.list)
+        self.space.setContext(Qt.ShortcutContext.WidgetShortcut)
+        self.space.activated.connect(lambda: self.toggle_one(self.list.currentIndex()))
+        buttons = QHBoxLayout()
+        buttons.addStretch()
+        ok = QPushButton("OK")
+        ok.setObjectName("accent")
+        cancel = QPushButton("キャンセル")
+        buttons.addWidget(ok)
+        buttons.addWidget(cancel)
+        layout.addLayout(buttons)
+
+        def submit():
+            chosen = self.model.selected.intersection(self.model.shown)
+            menu.close()
+            grid.filter_by(column, None if chosen == values else chosen)
+
+        ok.clicked.connect(submit)
+        self.search.returnPressed.connect(submit)
+        cancel.clicked.connect(menu.close)
+        self.all.clicked.connect(self.toggle)
+        self.search.textChanged.connect(self.model.find)
+        self.model.modelReset.connect(self.sync)
+        self.sync()
+
+    def toggle_one(self, index):
+        if index.isValid():
+            self.model.selected.symmetric_difference_update([self.model.shown[index.row()]])
+            self.model.dataChanged.emit(index, index)
+            self.sync()
+
+    def toggle(self, checked):
+        model = self.model
+        if checked:
+            model.selected.update(model.shown)
+        else:
+            model.selected.difference_update(model.shown)
+        if model.shown:
+            model.dataChanged.emit(model.index(0), model.index(len(model.shown) - 1))
+        self.sync()
+
+    def sync(self):
+        shown = self.model.shown
+        count = len(self.model.selected.intersection(shown))
+        self.all.setEnabled(bool(shown))
+        self.all.setCheckState(UNCHECKED if not count else CHECKED if count == len(shown)
+                               else Qt.CheckState.PartiallyChecked)

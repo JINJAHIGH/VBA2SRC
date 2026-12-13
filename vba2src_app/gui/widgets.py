@@ -3,7 +3,7 @@
 from functools import cache
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QPoint, Qt, QUrl, Signal
+from PySide6.QtCore import QEvent, QPoint, QSignalBlocker, Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QTextOption
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -118,10 +118,10 @@ def パス欄(配置, 名前, 初期値="", *, ファイル=False, 選択形式=
     return 入力
 
 
-def 読み込み欄(配置, 名前, 読み込む, *, 初期値="", title="保存した結果を読み込む"):
+def 読み込み欄(配置, 名前, 読み込む, *, 初期値="", title="保存した結果を読み込む", heading="section"):
     カード, 内容 = パネル(余白=16, 種類="card")
     配置.addWidget(カード)
-    内容.addWidget(ラベル(title, "section"))
+    内容.addWidget(ラベル(title, heading))
     入力 = 結果入力()
     入力.setAccessibleName(名前)
     入力.setPlaceholderText(名前 + "を入力またはドロップ")
@@ -214,8 +214,9 @@ def 表(見出し):
     欄.verticalHeader().setDefaultSectionSize(27)
     欄.setAlternatingRowColors(True)
     欄.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-    欄.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-    欄.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+    from .result_table import ResultTable
+
+    ResultTable(欄)
     欄.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
     欄.horizontalHeader().setStretchLastSection(True)
     return 欄
@@ -225,6 +226,8 @@ def 表を更新(欄, 行一覧):
     行一覧 = list(行一覧)
     欄.setUpdatesEnabled(False)
     try:
+        with QSignalBlocker(欄):
+            欄.grid.reset()
         欄.clearContents()
         欄.clearSelection()
         欄.setCurrentCell(-1, -1)
