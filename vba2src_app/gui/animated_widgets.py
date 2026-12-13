@@ -1,6 +1,6 @@
 """チェック、タブ、待機中の文字を、必要な範囲だけ描き直す。"""
 
-from PySide6.QtCore import QEasingCurve, QPointF, QRectF, Qt, QTimer, QVariantAnimation
+from PySide6.QtCore import QEasingCurve, QRectF, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPalette, QPen
 from PySide6.QtWidgets import (
     QApplication,
@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import isValid
 
+from .icon_button import draw_icon
 from .motion import 動きを開始, 画面の動き
 
 
@@ -88,15 +89,9 @@ class チェックボックス(QCheckBox):
         筆.setBrush(選択色)
         筆.drawRoundedRect(QRectF(-6.5, -6.5, 13, 13), 3, 3)
         印の色 = QColor("#181c22") if 選択色.lightness() > 154 else QColor("#ffffff")
-        筆.setPen(QPen(印の色, 1.55, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-        if 形 == Qt.CheckState.PartiallyChecked:
-            筆.drawLine(QPointF(-3.3, 0), QPointF(-3.3 + 6.6 * 進み, 0))
-        else:
-            前半 = min(進み / 0.37, 1.0)
-            後半 = max(0.0, (進み - 0.37) / 0.63)
-            筆.drawLine(QPointF(-3.3, 0), QPointF(-3.3 + 2.2 * 前半, 2.2 * 前半))
-            if 後半:
-                筆.drawLine(QPointF(-1.1, 2.2), QPointF(-1.1 + 4.5 * 後半, 2.2 - 4.8 * 後半))
+        symbol = "minus" if 形 == Qt.CheckState.PartiallyChecked else "check"
+        筆.setClipRect(QRectF(-5, -5, 10 * 進み, 10), Qt.ClipOperation.IntersectClip)
+        draw_icon(筆, symbol, 印の色, QRectF(-5, -5, 10, 10))
 
 
 class タブバー(QTabBar):
@@ -144,8 +139,12 @@ class タブバー(QTabBar):
                 影 = 選択.translated(0, 1).adjusted(-広がり, -広がり, 広がり, 広がり)
                 筆.setBrush(QColor(0, 0, 0, 不透明度 * 濃度))
                 筆.drawRoundedRect(影, 7 + 広がり, 7 + 広がり)
+            枠色 = 配色.color(QPalette.ColorRole.Accent)
+            枠色.setAlpha(92)
+            筆.setPen(QPen(枠色, 1))
             筆.setBrush(選択色)
             筆.drawRoundedRect(選択, 7, 7)
+            筆.setPen(Qt.PenStyle.NoPen)
         for 番号 in range(self.count()):
             if not self.isTabVisible(番号):
                 continue

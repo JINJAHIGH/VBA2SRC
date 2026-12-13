@@ -7,14 +7,13 @@ from PySide6.QtCore import (
     QEasingCurve,
     QEvent,
     QObject,
-    QRectF,
     QSignalBlocker,
     QSize,
     Qt,
     QVariantAnimation,
     Signal,
 )
-from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QApplication,
     QHeaderView,
@@ -30,6 +29,7 @@ from PySide6.QtWidgets import (
 )
 
 from .animated_widgets import チェックボックス
+from .icon_button import icon
 from .motion import 動きを開始
 from .widgets import パネル, ラベル
 
@@ -371,67 +371,26 @@ def 取得時刻の表示(経過秒):
 
 @cache
 def 絞り込みアイコン(ダーク):
-    アイコン = QIcon()
-    形 = QPainterPath()
-    形.moveTo(1, 2)
-    形.lineTo(11, 2)
-    形.lineTo(7, 6.5)
-    形.lineTo(7, 9.5)
-    形.lineTo(5, 10.5)
-    形.lineTo(5, 6.5)
-    形.closeSubpath()
-    色一覧 = ("#f1f1f5", "#14171d") if ダーク else ("#202128", "#ffffff")
-    for 状態, 色 in zip((QIcon.State.Off, QIcon.State.On), 色一覧, strict=True):
-        画像 = QPixmap(24, 24)
-        画像.setDevicePixelRatio(2)
-        画像.fill(Qt.GlobalColor.transparent)
-        筆 = QPainter(画像)
-        筆.setRenderHint(QPainter.RenderHint.Antialiasing)
-        ペン = QPen(QColor(色))
-        ペン.setWidthF(1.2)
-        ペン.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-        筆.setPen(ペン)
-        筆.drawPath(形)
-        筆.end()
-        アイコン.addPixmap(画像, QIcon.Mode.Normal, 状態)
-    return アイコン
+    normal, active = ("#f1f1f5", "#14171d") if ダーク else ("#202128", "#ffffff")
+    result = icon("filter", normal)
+    result.addPixmap(icon("filter", active).pixmap(32), QIcon.Mode.Normal, QIcon.State.On)
+    return result
 
 
 @cache
 def ファイルアイコン(種類, ダーク):
-    再生 = {"=": ("=", "#5e6270", "#b1b3be"), "?": ("+", "#20803a", "#76db96"), "A": ("+", "#20803a", "#76db96"),
-          "D": ("−", "#bd282f", "#ff9298"), "U": ("!", "#bd282f", "#ff9298"),
-          "R": ("→", "#205aa0", "#9dc5ff"), "C": ("＋", "#205aa0", "#9dc5ff")}
-    記号, 明色, 暗色 = 再生.get(種類, ("•", "#856000", "#ffd166"))
-    画像 = QPixmap(32, 32)
-    画像.setDevicePixelRatio(2)
-    画像.fill(Qt.GlobalColor.transparent)
-    筆 = QPainter(画像)
-    筆.setRenderHint(QPainter.RenderHint.Antialiasing)
-    ペン = QPen(QColor(暗色 if ダーク else 明色))
-    ペン.setWidthF(1.2)
-    筆.setPen(ペン)
-    筆.drawRoundedRect(QRectF(1.5, 1.5, 13, 13), 2, 2)
-    書体 = 筆.font()
-    書体.setPixelSize(11)
-    書体.setBold(True)
-    筆.setFont(書体)
-    筆.drawText(QRectF(0, 0, 16, 16), Qt.AlignmentFlag.AlignCenter, 記号)
-    筆.end()
-    return QIcon(画像)
+    name, light, dark = {
+        "=": ("equals", "#5e6270", "#b1b3be"),
+        "?": ("circle-question", "#20803a", "#76db96"),
+        "A": ("square-plus", "#20803a", "#76db96"),
+        "D": ("square-minus", "#bd282f", "#ff9298"),
+        "U": ("circle-exclamation", "#bd282f", "#ff9298"),
+        "R": ("circle-right", "#205aa0", "#9dc5ff"),
+        "C": ("copy", "#205aa0", "#9dc5ff"),
+    }.get(種類, ("pen-to-square", "#856000", "#ffd166"))
+    return icon(name, dark if ダーク else light)
 
 
 @cache
 def 取得アイコン(角度, 色):
-    画像 = QPixmap(32, 32)
-    画像.setDevicePixelRatio(2)
-    画像.fill(Qt.GlobalColor.transparent)
-    筆 = QPainter(画像)
-    筆.setRenderHint(QPainter.RenderHint.Antialiasing)
-    ペン = QPen(QColor(色))
-    ペン.setWidthF(1.8)
-    ペン.setCapStyle(Qt.PenCapStyle.RoundCap)
-    筆.setPen(ペン)
-    筆.drawArc(QRectF(2.5, 2.5, 11, 11), 角度 * 16, 260 * 16)
-    筆.end()
-    return QIcon(画像)
+    return icon("arrows-rotate", 色, -角度)

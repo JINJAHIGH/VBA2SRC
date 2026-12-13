@@ -12,7 +12,6 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
-    QHBoxLayout,
     QLineEdit,
     QMainWindow,
     QMenu,
@@ -67,7 +66,7 @@ class メイン画面(QMainWindow):
         self.ページ = QStackedWidget()
         本体 = サイドバー(self.ページ, self.外観を切り替える)
         self.サイドバー = 本体
-        本体.外観を表示(self.設定.外観 == "dark", アニメーション=False)
+        本体.外観を表示(self.設定.外観 == "dark")
         self.setCentralWidget(本体)
         ナビ = 本体.ナビ
         self.一括 = [None, None]
@@ -76,30 +75,20 @@ class メイン画面(QMainWindow):
         for _ in range(3):
             self.ページ.addWidget(QWidget())
         self.ナビボタン = QButtonGroup(self)
-        for 番号, 名前 in enumerate(("ファイル抽出", "比較", "検索", "Git")):
-            選択 = ボタン(名前, lambda _, 番号=番号: self.画面を切り替える(番号))
-            選択.setObjectName("navigation")
+        pages = (("ファイル抽出", "file-code"), ("比較", "clone"),
+                 ("検索", "magnifying-glass"), ("Git", "code-branch"))
+        for 番号, (名前, symbol) in enumerate(pages):
+            選択 = 本体.追加(名前, symbol, lambda _, i=番号: self.画面を切り替える(i), beta=番号 >= 2)
             選択.setCheckable(True)
             選択.setChecked(番号 == 0)
-            if 番号 in (2, 3):
-                選択.setAccessibleName(f"{名前}（BETA）")
-                バッジ = ラベル("BETA", "sidebarBeta")
-                バッジ.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-                バッジ配置 = QHBoxLayout(選択)
-                バッジ配置.setContentsMargins(0, 0, 12, 0)
-                バッジ配置.addStretch()
-                バッジ配置.addWidget(バッジ, alignment=Qt.AlignmentFlag.AlignVCenter)
             self.ナビボタン.addButton(選択, 番号)
-            ナビ.addWidget(選択)
         本体.ナビ選択を表示(self.ナビボタン.checkedButton())
         ナビ.addStretch()
-        self.設定ボタン = ボタン("設定", self.設定を開く)
-        設定行 = QHBoxLayout()
-        設定行.addWidget(self.設定ボタン, 1)
-        設定行.addWidget(本体.外観)
-        ナビ.addLayout(設定行)
-        ナビ.addWidget(ボタン("使い方・CLI", self.使い方を開く))
-        ナビ.addWidget(本体.バージョン, alignment=Qt.AlignmentFlag.AlignLeft)
+        本体.区切り()
+        self.設定ボタン = 本体.追加("設定", "gear", self.設定を開く)
+        ナビ.addWidget(本体.外観)
+        本体.追加("使い方・CLI", "circle-question", self.使い方を開く)
+        ナビ.addWidget(本体.バージョン)
 
         self.進捗 = QProgressBar()
         self.進捗.setRange(0, 0)
@@ -613,7 +602,7 @@ class メイン画面(QMainWindow):
         前の設定 = self.設定
         self.設定 = 設定
         if any(getattr(前の設定, 項目) != getattr(設定, 項目) for 項目 in (
-            "外観", "画面フォント", "画面サイズ", "コードフォント", "コードサイズ",
+            "外観", "アクセントカラー", "画面フォント", "画面サイズ", "コードフォント", "コードサイズ",
         )):
             外観を適用(設定)
         else:

@@ -39,6 +39,32 @@ def コード書体(設定):
     return 書体
 
 
+def アクセント配色(value, dark, surface):
+    # 文字や細い線が背景に埋もれる色は同じ色相のまま明度を補正する。
+    if value.lower() == "#0065ce":
+        return (("#4a9dff", "#263f61", "#42648e", "#72b2ff") if dark else
+                ("#0065ce", "#e1edff", "#afcbed", "#0055af"))
+    color = QColor(value)
+    hue, saturation, lightness, _ = color.getHsl()
+    limit = 167 if dark else 105
+    if (dark and lightness < limit) or (not dark and lightness > limit):
+        color.setHsl(hue, saturation, limit)
+    target = QColor("white" if dark else "black")
+    while True:
+        rgb = [v / 255 for v in color.getRgb()[:3]]
+        luminance = sum(w * (v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4)
+                        for w, v in zip((.2126, .7152, .0722), rgb, strict=True))
+        if (dark and luminance >= .45) or (not dark and luminance <= .15):
+            break
+        color = blend(color, target, .06)
+    return (color.name(), blend(QColor(surface), color, .16 if dark else .10).name(),
+            blend(QColor(surface), color, .41 if dark else .32).name(), blend(color, target, .14).name())
+
+
+def blend(base, tint, amount):
+    return QColor(*(round(a + (b - a) * amount) for a, b in zip(base.getRgb(), tint.getRgb(), strict=True)))
+
+
 def 外観を適用(設定):
     アプリ = QApplication.instance()
     画面の動き().設定する(設定.アニメーション)
@@ -46,11 +72,12 @@ def 外観を適用(設定):
     色合い = Qt.ColorScheme.Dark if ダーク else Qt.ColorScheme.Light
     if アプリ.styleHints().colorScheme() != 色合い:
         アプリ.styleHints().setColorScheme(色合い)
-    背景, サイド, 面, 文字, 補助, 枠, 選択, 強調 = (
-        ("#202124", "#28292c", "#303136", "#f1f1f5", "#b1b3be", "#45464d", "#263f61", "#4a9dff")
+    背景, サイド, 面, 文字, 補助, 枠 = (
+        ("#202124", "#28292c", "#303136", "#f1f1f5", "#b1b3be", "#45464d")
         if ダーク else
-        ("#f7f7fa", "#eeeef3", "#ffffff", "#202128", "#5e6270", "#dadbe3", "#e1edff", "#0065ce")
+        ("#f7f7fa", "#eeeef3", "#ffffff", "#202128", "#5e6270", "#dadbe3")
     )
+    強調, 選択, 選択枠, ホバー = アクセント配色(設定.アクセントカラー, ダーク, 面)
     色 = QPalette()
     for 役割, 値 in {
         "Window": 背景, "WindowText": 文字, "Base": 面, "AlternateBase": 背景,
@@ -70,8 +97,11 @@ def 外観を適用(設定):
     成功, 注意, エラー = ("#81d7a2", "#ffda75", "#ff9298") if ダーク else ("#20723b", "#8a5d00", "#ad2730")
     アプリ.setStyleSheet(f"""
         QWidget#sidebar {{ background: {サイド}; border-right: 1px solid {枠}; }}
-        QFrame#navigationIndicator {{ background: {選択}; border-left: 4px solid {強調}; border-radius: 10px; }}
-        QLabel#brand {{ font-size: 12pt; font-weight: 700; }}
+        QFrame#navigationIndicator {{ background: {選択}; border: 1px solid {選択枠}; border-radius: 14px; }}
+        QFrame#sidebarLine {{ background: {枠}; margin: 0 9px; }}
+        QPushButton#sidebarToggle {{ background: transparent; border: 1px solid {枠}; border-radius: 10px; padding: 0; }}
+        QPushButton#sidebarToggle:hover {{ background: {選択}; border-color: {選択枠}; }}
+        QLabel#brand {{ font-size: 13pt; font-weight: 700; }}
         QLabel#sidebarVersion {{ color: {補助}; font-size: 8pt; }}
         QFrame#comparisonFileFilter {{ background: {サイド}; border: 1px solid {枠}; border-radius: 8px; }}
         QWidget#comparisonFilterRow:hover {{ background: {選択}; border-radius: 6px; }}
@@ -81,9 +111,6 @@ def 外観を適用(設定):
         QLabel#beta {{ background: {選択}; color: {強調}; border-radius: 9px;
                        min-height: 23px; max-height: 23px; padding: 3px 8px;
                        font-size: 8pt; font-weight: 700; }}
-        QLabel#sidebarBeta {{ background: {強調}; color: white;
-                              min-height: 14px; max-height: 14px; border-radius: 7px;
-                              padding: 0 6px; font-size: 7pt; font-weight: 700; }}
         QLabel#gitFetchTime {{ color: {補助}; font-size: 8pt; }}
         QPushButton#gitCompact, QToolButton#gitCompact {{ padding: 2px 6px; min-height: 16px; font-size: 8pt; }}
         QToolButton#gitCompact {{ padding-right: 15px; }}
@@ -130,15 +157,11 @@ def 外観を適用(設定):
         QPushButton:focus, QLineEdit:focus, QPlainTextEdit:focus {{ border-color: {強調}; }}
         QPushButton#accent {{ background: {強調}; color: {'#14171d' if ダーク else 'white'};
                               border-color: {強調}; font-weight: 650; }}
-        QPushButton#accent:hover {{ background: {'#72b2ff' if ダーク else '#0055af'}; }}
+        QPushButton#accent:hover {{ background: {ホバー}; }}
         QPushButton:disabled {{ background: {背景}; color: {補助}; border-color: {枠}; }}
         QWidget#gitPage QPushButton#accent:disabled {{ background: {背景}; color: {補助}; border-color: {枠}; }}
-        QPushButton#navigation {{ text-align: left; padding: 9px 14px; border: 1px solid transparent;
-                                  background: transparent; }}
-        QPushButton#navigation:hover:!checked {{ background: {'#414349' if ダーク else '#e1e1e7'}; color: {文字}; }}
-        QPushButton#navigation:checked {{ color: {強調}; font-weight: 700; }}
+        QPushButton#navigation {{ background: transparent; border: none; padding: 0; min-height: 44px; max-height: 44px; }}
         QPushButton#resetDefaults:hover {{ background: {'#a83242' if ダーク else '#bc2938'}; color: white; }}
-        QPushButton#navigation:focus {{ border-color: {強調}; }}
         QLineEdit, QPlainTextEdit, QTableView, QListView {{
             background: {面}; border: 1px solid {枠}; border-radius: 8px; padding: 4px;
         }}

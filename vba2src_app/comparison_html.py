@@ -9,6 +9,7 @@ from itertools import tee
 
 from .comparison_store import コメント範囲を割り当て, ファイルを書き出す, 日本日時を表示, 比較日時を取得
 from .diff_rows import タブ桁数, 変更の種類, 変更ブロック, 差分を整列, 差分一覧を取得
+from .fontawesome import svg
 from .gui.syntax import (
     JSONを色分け,
     SQLを色分け,
@@ -23,12 +24,8 @@ from .gui.syntax import (
 from .paths import 日本時間
 
 状態名 = {"変更": "changed", "追加": "added", "削除": "removed", "同一": "equal", "項目": "field", "空き": "gap"}
-# Font Awesome Free 6.7.2: arrow-up by Fonticons, Inc., CC BY 4.0.
-上矢印 = ('<svg viewBox="0 0 384 512" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">'
-    '<!-- Font Awesome Free 6.7.2 by Fonticons, Inc. (CC BY 4.0) https://fontawesome.com/license/free -->'
-    '<path fill="currentColor" d="M214.6 41.4c-12.5-12.5-32.8-12.5-45.3 0l-160 160c-12.5 12.5-12.5 '
-    '32.8 0 45.3s32.8 12.5 45.3 0L160 141.2 160 448c0 17.7 14.3 32 32 32s32-14.3 32-32l0-306.7L329.4 '
-    '246.6c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3l-160-160z"/></svg>')
+上矢印 = ('<!-- Font Awesome Free 6.7.2 by Fonticons, Inc. (CC BY 4.0) https://fontawesome.com/license/free -->'
+       + svg("arrow-up"))
 記号 = {"追加": "+", "削除": "−"}
 
 構文色のCSS = "\n".join(f".syntax-{分類} {{ color: {色}; }}" for 分類, 色 in ライト.items()) + (
@@ -44,7 +41,7 @@ from .paths import 日本時間
   --map-fill: rgb(47 110 173 / 11%); --map-line: rgb(47 110 173 / 49%);
   --accent: #0b5da1; --select: #dcecfb; --field: #eef3fa;
   --comment: #fff5d9; --comment-ink: #493713; --comment-line: #99701b;
-  --comment-glass: rgb(255 249 233 / 83%); --comment-icon: #ffdc36;
+  --comment-glass: rgb(255 249 233 / 83%); --comment-icon: #996500;
   --added: #e5f5ed; --removed: #fdecef; --good: #136045; --bad: #a5243e;
   --add-mark: #a5dec1; --remove-mark: #f2aebc; --gap: #edf0f4; --hatch: #cdd4dd;
 }
@@ -114,8 +111,7 @@ button:hover { background: var(--select); }
 .comment-marker { position: absolute; top: -30px; left: calc(var(--slot, 0) * 22px); z-index: 1;
                   padding: 0; border: 0; border-radius: 4px; background: transparent; }
 .comment-marker:hover, .comment-marker:focus-visible { background: var(--comment); }
-.comment-marker::before, .file-comment::before { content: ""; display: block; margin: auto; width: 9px;
-    height: 9px; border-radius: 50%; background: currentColor; border: 1px solid #8c6000; }
+.comment-marker svg, .file-comment svg { display: block; margin: auto; width: 14px; height: 14px; }
 .file-comment { flex: none; align-self: start; margin-top: .12em; }
 tr:has(.comment-anchor) td, .split-view tr.has-marker td { padding-top: 18px; }
 .comment-range.is-lit {
@@ -151,7 +147,8 @@ article { overflow: clip; scroll-margin-top: var(--report-top, 0px); margin-bott
 .diff-mode, .next-diff, .copy-code, .sidebar-header .icon-button { position: relative; }
 .code-actions { position: sticky; left: 0; display: flex; justify-content: end; padding: 5px 10px 0; }
 .copy-code { border-radius: 50%; }
-.split-mode .diff-mode .split-divider { display: none; }
+.diff-mode svg:last-child, .split-mode .diff-mode svg:first-child { display: none; }
+.split-mode .diff-mode svg:last-child { display: inline; }
 .split-view { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; padding: 0 5px; }
 .split-pane { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr) auto; column-gap: 4px; }
 .split-pane[data-side="old"] { grid-template-columns: auto minmax(0, 1fr); }
@@ -909,7 +906,7 @@ def コメントのHTML(識別子, 位置, コメント):
         f'<aside class="line-comment" id="{識別子}" hidden data-side="{位置.side}" data-line="{位置.line}" '
         f'data-start-column="{開始}" data-end-line="{位置.end_line or 位置.line}" data-end-column="{終了}" '
         f'data-user-id="{作者}"><header><button type="button" class="comment-close icon-button" '
-        f'aria-label="コメントの固定を解除">×</button>{側名} {位置.行表示()} ・ {作者} '
+        f'aria-label="コメントの固定を解除">{svg("xmark")}</button>{側名} {位置.行表示()} ・ {作者} '
         f'<time datetime="{日時}">{日時表示}</time>{更新}</header>'
         f"<p>{escape(コメント.text)}</p></aside>"
     )
@@ -928,7 +925,7 @@ def コードのHTML(本文, コメント範囲, 開始位置, 文字差分, 側
                 f'<span class="comment-anchor"><button type="button" class="{クラス}" '
                 f'id="{識別子}{側}-marker" data-comment="{識別子}" aria-label="コメントを固定または解除" '
                 f'aria-controls="{識別子}" aria-pressed="false" style="--slot:{位置}">'
-                f'</button></span>'
+                f'{svg("comment")}</button></span>'
             )
         終了 = 境界[番号 + 1] if 番号 + 1 < len(境界) else 開始
         対象 = " ".join(
@@ -980,8 +977,7 @@ def 差分表のHTML(識別子, 行一覧, 元の行, 範囲別, 開始別, 文�
     yield (
         f'<div class="table-wrap{区分}"><div class="code-actions">'
         '<button type="button" class="icon-button copy-code" aria-label="コード全体をコピー" data-hint="コード全体をコピー">'
-        '<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4">'
-        '<rect x="2.5" y="5.5" width="8" height="9" rx="1"/><path d="M5 2h7a1 1 0 0 1 1 1v8"/></svg>'
+        f'{svg("copy")}'
         f'</button></div><table aria-label="{種類名}">'
     )
     番号欄 = '<th scope="col">旧</th><th scope="col">新</th>' if 統合 else '<th scope="col" class="num">行</th>'
@@ -1058,16 +1054,12 @@ def 差分のHTML(識別子, 項目, コメント一覧, コメントID, 言語�
         操作 += (
             '<button type="button" class="icon-button diff-mode" '
             'aria-label="分割表示に切り替える" data-hint="分割表示に切り替える">'
-            '<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4">'
-            '<rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M2 6h12"/>'
-            '<path class="split-divider" d="M8 6v7"/></svg></button>'
+            f'{svg("clone")}{svg("window-maximize")}</button>'
         )
     操作 += (
             '<button type="button" class="icon-button next-diff" aria-label="次の差分へ" '
             'data-hint="次の差分へ&#10;ファイル一覧を一周するとお知らせします。">'
-            '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v11m-5-5 5 5 5-5" '
-            'fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" '
-            'stroke-linejoin="round"/></svg></button></div>'
+            f'{svg("arrow-down")}</button></div>'
     )
     yield (
         f'<article id="{識別子}" data-path="{パス}" data-status="{状態}" data-type="{escape(項目.種類)}">\n'
@@ -1191,7 +1183,7 @@ def 比較本文を出力(出力, 記録, 基準, 対象, 全件, 選択, 接頭
     for 項目 in ファイル.values():
         印 = (
             '<span class="file-comment" title="コメントあり" role="img" aria-label="コメントあり">'
-            '</span>'
+            f'{svg("comment")}</span>'
             if コメント別[項目.パス]
             else ""
         )
@@ -1230,7 +1222,7 @@ def 比較本文を出力(出力, 記録, 基準, 対象, 全件, 選択, 接頭
         'aria-label="コメント一覧の幅" tabindex="0"></div><header class="sidebar-header">'
         f'<button id="{接頭辞}close-comments" class="icon-button" aria-label="コメント一覧を閉じる" '
         'data-hint="コメント一覧を閉じる">'
-        f'×</button><h2>コメント一覧</h2>'
+        f'{svg("xmark")}</button><h2>コメント一覧</h2>'
         f'<b class="count-comment" title="コメント数">{len(全コメント)}</b></header>'
         '<ol class="sidebar-list">'
     )

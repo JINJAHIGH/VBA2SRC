@@ -18,7 +18,6 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QSplitter,
     QStackedWidget,
-    QStyle,
     QVBoxLayout,
     QWidget,
 )
@@ -32,7 +31,7 @@ from .code_language import コードの言語
 from .comparison_filter import ファイル絞り込み, ファイル順, 並び順一覧, 元ファイルの一覧
 from .comparison_list import 差分状態役割, 比較パスの描画
 from .git_controls import 絞り込みアイコン
-from .icon_button import アイコンのヒント, 丸アイコンボタン
+from .icon_button import icon, アイコンのヒント, 丸アイコンボタン
 from .motion import 動きを開始
 from .widgets import (
     比較HTML保存先を選ぶ,
@@ -339,8 +338,8 @@ class 一括画面(QWidget):
         self.並び順.setAccessibleName("ファイルの並び順")
         self.並び順.setToolTip("元ファイルの並び順を変更します")
         for 番号, 名前 in enumerate(並び順一覧):
-            上下 = QStyle.StandardPixmap.SP_ArrowUp if 番号 in (0, 3, 5) else QStyle.StandardPixmap.SP_ArrowDown
-            self.並び順.addItem(self.style().standardIcon(上下), 名前)
+            上下 = "arrow-up" if 番号 in (0, 3, 5) else "arrow-down"
+            self.並び順.addItem(icon(上下, "#818894"), 名前)
         self.並び順.currentIndexChanged.connect(self.一覧を表示)
         絞り込みボタン = self.絞り込みボタン = ボタン("絞り込み", lambda: self.ファイル絞り込み.開閉())
         絞り込みボタン.setObjectName("gitCompact")

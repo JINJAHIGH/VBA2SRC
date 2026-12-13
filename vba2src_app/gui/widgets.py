@@ -4,7 +4,7 @@ from functools import cache
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, Qt, QUrl, Signal
-from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPainterPath, QPixmap
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QFileDialog,
@@ -34,29 +34,9 @@ from .style import コード書体
 
 @cache
 def コメント印():
-    画像 = QPixmap(32, 32)
-    画像.setDevicePixelRatio(2)
-    画像.fill(Qt.GlobalColor.transparent)
-    筆 = QPainter(画像)
-    筆.setRenderHint(QPainter.RenderHint.Antialiasing)
-    筆.setPen(QColor("#8c6000"))
-    筆.setBrush(QColor("#ffdc36"))
-    吹き出し = QPainterPath()
-    吹き出し.moveTo(5, 2.5)
-    吹き出し.lineTo(11, 2.5)
-    吹き出し.quadTo(13.5, 2.5, 13.5, 5)
-    吹き出し.lineTo(13.5, 8.5)
-    吹き出し.quadTo(13.5, 11, 11, 11)
-    吹き出し.lineTo(7.5, 11)
-    吹き出し.lineTo(4, 13.5)
-    吹き出し.lineTo(4, 11)
-    吹き出し.quadTo(2, 10.5, 2, 8.5)
-    吹き出し.lineTo(2, 5)
-    吹き出し.quadTo(2, 2.5, 5, 2.5)
-    吹き出し.closeSubpath()
-    筆.drawPath(吹き出し)
-    筆.end()
-    return QIcon(画像)
+    from .icon_button import icon
+
+    return icon("comment", "#bd8400")
 
 
 def パス入力値(入力):
@@ -159,7 +139,9 @@ def 読み込み欄(タブ, 名前, 読み込む, *, 初期値="", 案内="", �
 class ヘルプボタン(QToolButton):
     def __init__(self, 項目, 説明):
         super().__init__()
-        self.setText("?")
+        from .icon_button import icon
+
+        self.setIcon(icon("circle-question", "#818894"))
         self.setObjectName("helpIcon")
         self.setFixedSize(20, 20)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)

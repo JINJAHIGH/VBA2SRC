@@ -6,9 +6,10 @@ from datetime import datetime
 from subprocess import SubprocessError
 
 from PySide6.QtCore import QSignalBlocker, Qt
-from PySide6.QtGui import QFont, QFontInfo
+from PySide6.QtGui import QColor, QFont, QFontInfo, QIcon
 from PySide6.QtWidgets import (
     QApplication,
+    QColorDialog,
     QDialog,
     QFontComboBox,
     QMessageBox,
@@ -20,6 +21,7 @@ from .. import __version__
 from ..paths import 日本時間
 from ..preferences import GUI設定, 設定を保存
 from .animated_widgets import タブウィジェット, チェックボックス
+from .icon_button import icon
 from .log_view import ログ画面
 from .password_settings import 候補設定
 from .startup import 自動起動の登録を書き込む, 自動起動の登録を読む
@@ -58,6 +60,23 @@ class 設定画面(QDialog):
         解析内容.addStretch()
         self.外観 = チェックボックス("ダークモード", 青=True)
         横並び(外観欄, ラベル("外観"), self.外観, None)
+        self.色ボタン = {}
+        for name, value in (("ブルー", "#0065ce"), ("バイオレット", "#7952dc"), ("ピンク", "#d33d91"),
+                            ("レッド", "#ce3747"), ("オレンジ", "#e07819"), ("グリーン", "#16824d"),
+                            ("ティール", "#00858c")):
+            button = ボタン("", lambda _, color=value: self.色を選ぶ(color))
+            button.setAccessibleName(name)
+            button.setToolTip(f"{name}  {value}")
+            button.setFixedSize(30, 30)
+            button.setCheckable(True)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setStyleSheet(f"QPushButton {{background: {value}; border: none; border-radius: 15px; padding: 0;}}"
+                                 "QPushButton:hover, QPushButton:focus {border: 2px solid palette(window-text);}")
+            self.色ボタン[value] = button
+        self.カスタム = ボタン("カスタム…", self.色を指定)
+        self.色コード = ラベル("")
+        横並び(外観欄, ラベル("アクセントカラー"), *self.色ボタン.values(), self.カスタム, self.色コード, None)
+        外観欄.addWidget(ラベル("保存すると反映されます。テーマに合わせて色の明るさを調整します。", "hint"))
         self.アニメーション = チェックボックス("アニメーションを有効にする", 青=True)
         内容.addWidget(self.アニメーション)
         self.書体欄 = []
@@ -133,6 +152,21 @@ class 設定画面(QDialog):
         with QSignalBlocker(self.外観):
             self.外観.setChecked(設定.外観 == "dark")
         self.フォントを表示(設定)
+        self.色を選ぶ(設定.アクセントカラー)
+
+    def 色を選ぶ(self, value):
+        self.アクセントカラー = value.lower()
+        for color, button in self.色ボタン.items():
+            selected = color == self.アクセントカラー
+            button.setChecked(selected)
+            button.setIcon(icon("check", "white") if selected else QIcon())
+        self.カスタム.setIcon(icon("circle-dot", value) if value not in self.色ボタン else QIcon())
+        self.色コード.setText(value.upper())
+
+    def 色を指定(self):
+        color = QColorDialog.getColor(QColor(self.アクセントカラー), self, "アクセントカラーを選択")
+        if color.isValid():
+            self.色を選ぶ(color.name())
 
     def 外観を変更(self, ダーク):
         設定 = replace(self.保存済み, 外観="dark" if ダーク else "light")
@@ -179,6 +213,7 @@ class 設定画面(QDialog):
                 self.自動起動.setChecked(False)
         elif tab == "外観":
             self.フォントを初期化()
+            self.色を選ぶ(defaults.アクセントカラー)
             self.外観.setChecked(defaults.外観 == "dark")
         elif tab == "ファイル解析":
             self.保存先.setText(defaults.保存先)
@@ -204,6 +239,7 @@ class 設定画面(QDialog):
             VBA候補=self.保護設定.設定値(),
             シートを含む=self.シートを含む.isChecked(),
             VBA保存差分を無視=self.VBA保存差分を無視.isChecked(),
+            アクセントカラー=self.アクセントカラー,
             アニメーション=self.アニメーション.isChecked(),
             出力フォルダ名=self.出力フォルダ名,
         )

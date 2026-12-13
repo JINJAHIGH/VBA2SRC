@@ -25,7 +25,6 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QSplitter,
     QStackedWidget,
-    QStyle,
     QTextEdit,
     QVBoxLayout,
     QWidget,
@@ -36,7 +35,7 @@ from ..diff_rows import タブ桁数, 変更の種類, 変更ブロック, 差�
 from .animated_widgets import チェックボックス, 進行ラベル
 from .code_language import UTF16長, コードの言語
 from .code_navigation import コード欄
-from .icon_button import 丸アイコンボタン
+from .icon_button import icon, 丸アイコンボタン
 from .line_comment import コメントプレビュー
 from .minimap import ミニマップ
 from .style import コード書体, 差分数を着色
@@ -474,14 +473,11 @@ class 差分コード(コード欄):
 
     def contextMenuEvent(self, イベント):
         メニュー = self.createStandardContextMenu()
-        # 標準メニューのアイコンがない環境にもコピーと全選択の印を表示する。
         for 操作 in メニュー.actions():
-            if not 操作.icon().isNull() or 操作.isSeparator():
-                continue
             if 操作.text().endswith("Ctrl+C"):
-                操作.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_FileIcon))
+                操作.setIcon(icon("copy"))
             elif 操作.text().endswith("Ctrl+A"):
-                操作.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_FileDialogDetailedView))
+                操作.setIcon(icon("file-lines"))
         範囲 = self.選択範囲()
         if not 範囲:
             行 = self.cursorForPosition(イベント.pos()).blockNumber()
@@ -523,7 +519,7 @@ class 差分ビュー(QWidget):
         案内配置 = QVBoxLayout(self.別窓案内)
         案内配置.setAlignment(Qt.AlignmentFlag.AlignCenter)
         案内配置.addWidget(ラベル("別ウィンドウで表示中", "muted"), 0, Qt.AlignmentFlag.AlignHCenter)
-        案内配置.addWidget(丸アイコンボタン("window", "本体ウィンドウに戻す", self.別窓.close),
+        案内配置.addWidget(丸アイコンボタン("window-maximize", "本体ウィンドウに戻す", self.別窓.close),
                           0, Qt.AlignmentFlag.AlignHCenter)
         配置.addWidget(self.別窓案内, 1)
         self.別窓案内.hide()
@@ -533,7 +529,7 @@ class 差分ビュー(QWidget):
         操作領域配置.setContentsMargins(0, 0, 0, 0)
         操作 = QHBoxLayout()
         self.表示モードボタン = 丸アイコンボタン(
-            "split-window", "分割表示に切り替える", self.表示を切り替える,
+            "clone", "分割表示に切り替える", self.表示を切り替える,
             説明="変更前と変更後を並べて表示します。",
         )
         操作.addWidget(self.表示モードボタン)
@@ -550,7 +546,7 @@ class 差分ビュー(QWidget):
             説明="次の変更ブロックに移動します。ファイル一覧を一周するとお知らせします。",
         )
         self.別窓ボタン = 丸アイコンボタン(
-            "picture-in-picture", "別ウィンドウで表示", self.窓を切り替える,
+            "window-restore", "別ウィンドウで表示", self.窓を切り替える,
             説明="コードとミニマップを別のウィンドウに移します。閉じると本体に戻ります。",
         )
         操作.addWidget(self.次ボタン)
@@ -667,8 +663,8 @@ class 差分ビュー(QWidget):
         self.コード領域.setCurrentIndex(番号)
         self.言語.setVisible(番号 == 0)
         アイコン, 名前, 説明 = (
-            ("window", "統合表示に切り替える", "変更前と変更後を1つのコード欄に表示します。")
-            if 番号 == 1 else ("split-window", "分割表示に切り替える", "変更前と変更後を並べて表示します。")
+            ("window-maximize", "統合表示に切り替える", "変更前と変更後を1つのコード欄に表示します。")
+            if 番号 == 1 else ("clone", "分割表示に切り替える", "変更前と変更後を並べて表示します。")
         )
         self.表示モードボタン.表示を設定(アイコン, 名前, 説明=説明)
         表示 = self.表示中のコード()[0]
@@ -689,7 +685,7 @@ class 差分ビュー(QWidget):
         self.別窓案内.show()
         self.別窓配置.addWidget(self.操作領域)
         self.別窓.setWindowTitle(f"{self.名前.text()} — VBA2SRC 差分")
-        self.別窓ボタン.表示を設定("window", "本体ウィンドウに戻す")
+        self.別窓ボタン.表示を設定("window-maximize", "本体ウィンドウに戻す")
         self.別窓.show()
         self.操作領域.show()
 
@@ -699,7 +695,7 @@ class 差分ビュー(QWidget):
         self.別窓案内.hide()
         self.別窓ボタン.setEnabled(bool(self.コード.差分行))
         self.別窓ボタン.表示を設定(
-            "picture-in-picture", "別ウィンドウで表示",
+            "window-restore", "別ウィンドウで表示",
             説明="コードとミニマップを別のウィンドウに移します。閉じると本体に戻ります。",
         )
 

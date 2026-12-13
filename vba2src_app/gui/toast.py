@@ -5,6 +5,7 @@ from html import escape
 from PySide6.QtCore import QEasingCurve, QEvent, QObject, QPoint, Qt, QTimer, QVariantAnimation
 from PySide6.QtWidgets import QFrame, QGraphicsOpacityEffect, QHBoxLayout, QVBoxLayout
 
+from .icon_button import icon, アイコンラベル
 from .motion import 動きを開始, 画面の動き
 from .widgets import ボタン, ラベル
 
@@ -17,14 +18,15 @@ class 通知カード(QFrame):
         self.退場中 = False
         self.setObjectName("toast")
         self.setProperty("level", 水準)
-        見出し, 印 = {"ERROR": ("エラー", "!"), "WARNING": ("要確認", "!"), "INFO": ("完了", "✓"),
-                  "UPDATE": ("アップデート", "↑")}[水準]
+        見出し, 印 = {"ERROR": ("エラー", "circle-exclamation"), "WARNING": ("要確認", "circle-exclamation"), "INFO": ("完了", "circle-check"),
+                  "UPDATE": ("アップデート", "arrow-up")}[水準]
         self.setAccessibleName(f"{見出し}。{本文}")
         self.setToolTip(f"<p>{escape(本文).replace(chr(10), '<br>')}</p>")
         配置 = QHBoxLayout(self)
         配置.setContentsMargins(12, 9, 9, 10)
         配置.setSpacing(8)
-        マーク = ラベル(印, "toastMark")
+        マーク = アイコンラベル(印)
+        マーク.setObjectName("toastMark")
         マーク.setProperty("level", 水準)
         マーク.setFixedSize(21, 21)
         マーク.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -43,7 +45,8 @@ class 通知カード(QFrame):
             配置.addWidget(ボタン(名前, lambda: (self.閉じる(), 処理()), 強調=True), alignment=Qt.AlignmentFlag.AlignTop)
         elif 水準 in ("ERROR", "WARNING"):
             配置.addWidget(ボタン("ログ", self.ログを開く), alignment=Qt.AlignmentFlag.AlignTop)
-        閉じる = ボタン("×", self.閉じる)
+        閉じる = ボタン("", self.閉じる)
+        閉じる.setIcon(icon("xmark"))
         閉じる.setObjectName("toastClose")
         閉じる.setAccessibleName("通知を閉じる")
         配置.addWidget(閉じる, alignment=Qt.AlignmentFlag.AlignTop)

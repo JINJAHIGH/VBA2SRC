@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile, gettempdir
@@ -25,6 +26,7 @@ class GUI設定:
     出力フォルダ名: str = 既定の結果フォルダ名
     VBA保存差分を無視: bool = True
     アニメーション: bool = True
+    アクセントカラー: str = "#0065ce"
 
 
 def 設定を読む():
@@ -54,6 +56,8 @@ def 設定を診断():
         既定値["コードサイズ"] = 10
     if 既定値["外観"] not in ("light", "dark"):
         既定値["外観"] = "light"
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}", 既定値["アクセントカラー"]):
+        既定値["アクセントカラー"] = GUI設定().アクセントカラー
     候補 = 値.get("VBA候補")
     if isinstance(候補, list) and all(isinstance(項目, str) for 項目 in 候補):
         既定値["VBA候補"] = 候補
