@@ -33,16 +33,14 @@ class Item:
 
 def scan(root):
     direct, nested = [], []
-    subfolders = False
     for directory, dirs, files in root.walk(on_error=raise_error):
         dirs[:] = sorted(d for d in dirs if not (directory / d).is_junction())
-        subfolders |= bool(dirs)
         target = direct if directory == root else nested
         for name in sorted(files):
             path = directory / name
             if path.suffix.lower() in 対応拡張子 and not name.startswith("~$") and path.is_file():
                 target.append(path)
-    return direct, nested, subfolders
+    return direct, nested
 
 
 def raise_error(error):

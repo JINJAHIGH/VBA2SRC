@@ -4,7 +4,7 @@ import json
 from collections import defaultdict
 from pathlib import Path
 
-from PySide6.QtCore import QEasingCurve, QPoint, QRectF, QSignalBlocker, Qt, QVariantAnimation
+from PySide6.QtCore import QEasingCurve, QPoint, QRectF, QSignalBlocker, QSize, Qt, QVariantAnimation
 from PySide6.QtGui import QColor, QPainter, QTextCursor
 from PySide6.QtWidgets import (
     QComboBox,
@@ -251,7 +251,7 @@ class ResultNavigation(QListWidget):
             rect = (self.slide.currentValue() if self.slide.state() == self.slide.State.Running
                     else self.visualItemRect(self.currentItem()))
             painter = QPainter(self.viewport())
-            glass_selection(painter, QRectF(rect).adjusted(4, 3, -4, -4), 11)
+            glass_selection(painter, QRectF(rect).adjusted(4, 10, -4, -10), 10)
             painter.end()
         super().paintEvent(event)
 
@@ -273,7 +273,7 @@ class 結果ビュー(QWidget):
         self.ナビ = ResultNavigation()
         self.ナビ.setAccessibleName("抽出結果の表示項目")
         self.ナビ.setObjectName("resultNavigation")
-        self.ナビ.setFixedWidth(max(150, self.fontMetrics().horizontalAdvance("条件付きコンパイル") + 38))
+        self.ナビ.setFixedWidth(max(164, self.fontMetrics().horizontalAdvance("条件付きコンパイル") + 52))
         self.ページ = QStackedWidget()
         self.ナビ.currentRowChanged.connect(self.ページ.setCurrentIndex)
         配置.addWidget(self.ナビ)
@@ -314,6 +314,10 @@ class 結果ビュー(QWidget):
                 self.ページ.addWidget(画面)
                 self.ナビ.addItem("抽出内容" if 名前 == "保存ファイル" else 名前)
             self.画面一覧[名前] = 画面
+
+        height = max(52, self.ナビ.fontMetrics().height() + 32)
+        for index in range(self.ナビ.count()):
+            self.ナビ.item(index).setSizeHint(QSize(0, height))
 
     def クリア(self):
         self.ナビ.setCurrentRow(0)

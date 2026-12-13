@@ -282,11 +282,10 @@ class メイン画面(QMainWindow):
         else:
             self.start_files(root, [root])
 
-    def choose_files(self, root, direct, nested, subfolders):
-        if subfolders:
-            intro = "サブフォルダにもOfficeファイルが含まれています。" if nested else "サブフォルダには対象ファイルがありません。"
+    def choose_files(self, root, direct, nested):
+        if nested:
             answer = self.confirm(
-                f"{intro}\n\n抽出対象にサブフォルダも含みますか？\n\n"
+                "サブフォルダにもOfficeファイルが含まれています。\n\n抽出対象にサブフォルダも含みますか？\n\n"
                 f"直下のみ：{len(direct)}ファイル\n\nサブフォルダ含む：{len(direct) + len(nested)}ファイル",
                 "はい", "いいえ")
             if not answer:
@@ -345,11 +344,11 @@ class メイン画面(QMainWindow):
         self.sources.setToolTip("対象を切り替えて表示します。出力には全件を含めます。")
 
     def next_file(self):
-        if 0 <= self.sources.currentIndex() < len(self.items) - 1:
-            self.sources.setCurrentIndex(self.sources.currentIndex() + 1)
+        if len(self.items) > 1:
+            self.sources.setCurrentIndex((self.sources.currentIndex() + 1) % len(self.items))
 
     def show_source(self, index):
-        self.next_source.setEnabled(0 <= index < len(self.items) - 1)
+        self.next_source.setEnabled(index >= 0 and len(self.items) > 1)
         if index >= 0:
             self.結果を表示(self.items[index].view)
 
@@ -510,6 +509,7 @@ class メイン画面(QMainWindow):
         self.トレイ.setToolTip("VBA2SRC")
         メニュー = QMenu(self)
         メニュー.addAction("VBA2SRCを表示", self.ウィンドウを表示)
+        メニュー.addSeparator()
         メニュー.addAction("Officeファイルを抽出", lambda: self.open_page(0))
         メニュー.addAction("ファイル・フォルダを比較", lambda: self.open_page(1))
         メニュー.addSeparator()
