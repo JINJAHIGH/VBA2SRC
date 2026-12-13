@@ -70,6 +70,8 @@ class メイン画面(QMainWindow):
         self.ページ = QStackedWidget()
         本体 = サイドバー(self.ページ, self.外観を切り替える)
         self.サイドバー = 本体
+        本体.apply_pin(self.設定.サイドバー固定)
+        本体.pinChanged.connect(self.save_pin)
         本体.外観を表示(self.設定.外観 == "dark")
         self.setCentralWidget(本体)
         self.theme_reveal = ThemeReveal(self)
@@ -654,6 +656,18 @@ class メイン画面(QMainWindow):
         ダイアログ.exec()
         ダイアログ.deleteLater()
 
+    def save_pin(self, pinned):
+        if pinned == self.設定.サイドバー固定:
+            return
+        settings = replace(self.設定, サイドバー固定=pinned)
+        try:
+            設定を保存(settings)
+        except OSError as error:
+            self.サイドバー.apply_pin(self.設定.サイドバー固定)
+            self.状態を表示(f"固定状態を保存できませんでした。{error}", 分類="設定", 水準="ERROR")
+            return
+        self.設定 = settings
+
     def 外観を切り替える(self):
         設定 = replace(self.設定, 外観="light" if self.設定.外観 == "dark" else "dark")
         try:
@@ -730,6 +744,8 @@ class メイン画面(QMainWindow):
         )
         前の設定 = self.設定
         self.設定 = 設定
+        if self.サイドバー.固定 != 設定.サイドバー固定:
+            self.サイドバー.apply_pin(設定.サイドバー固定)
         for history in self.histories():
             history.settings = 設定
             history.refresh()

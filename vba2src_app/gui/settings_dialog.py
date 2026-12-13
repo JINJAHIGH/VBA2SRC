@@ -111,6 +111,8 @@ class 設定画面(QDialog):
         self.VBA保存差分を無視 = チェックボックス("ビルド毎に変わるVBA項目を無視する")
         help_row(self.VBA保存差分を無視, "VBAの保存やビルドで変化する項目を比較対象から除きます。")
         解析内容.addStretch()
+        self.pin = チェックボックス("サイドバーの展開を固定する")
+        外観欄.addWidget(self.pin)
         self.外観 = チェックボックス("ダークモード")
         横並び(外観欄, ラベル("外観"), self.外観, None)
         self.色ボタン = {}
@@ -158,6 +160,9 @@ class 設定画面(QDialog):
         self.include_passwords = チェックボックス("個人設定の定型パスワードを含める")
         self.include_passwords.setToolTip("含める場合、パスワードは平文で保存されます。")
         内容.addWidget(self.include_passwords)
+        self.pending_history = None
+        self.include_history = チェックボックス("実行履歴を含める（ファイルパス・検索語を含む）")
+        内容.addWidget(self.include_history)
         内容.addWidget(ラベル("インポートした内容は「保存」で反映されます。", "hint"))
         内容.addStretch()
 
@@ -222,6 +227,7 @@ class 設定画面(QDialog):
         self.履歴件数.setValue(settings.履歴件数)
 
     def 設定を表示(self, 設定):
+        self.pin.setChecked(設定.サイドバー固定)
         self.show_history(設定)
         self.シートを含む.setChecked(設定.シートを含む)
         self.VBA保存差分を無視.setChecked(設定.VBA保存差分を無視)
@@ -287,10 +293,13 @@ class 設定画面(QDialog):
         self.案内.clear()
         defaults = GUI設定()
         if tab == "基本":
+            self.include_history.setChecked(False)
+            self.include_passwords.setChecked(False)
             self.アニメーション.setChecked(defaults.アニメーション)
             if self.自動起動 is not None and self.自動起動.isEnabled():
                 self.自動起動.setChecked(False)
         elif tab == "外観":
+            self.pin.setChecked(defaults.サイドバー固定)
             self.フォントを初期化()
             self.色を選ぶ(defaults.アクセントカラー)
             self.外観.setChecked(defaults.外観 == "dark")
@@ -315,6 +324,7 @@ class 設定画面(QDialog):
             for 名前 in (書体.currentFont().family(),)
         )
         return GUI設定(
+            サイドバー固定=self.pin.isChecked(),
             履歴を保存=self.履歴を保存.isChecked(), 履歴日数=self.履歴日数.value(), 履歴件数=self.履歴件数.value(),
             保存先=パス入力値(self.保存先), 外観="dark" if self.外観.isChecked() else "light",
             画面フォント=画面書体, 画面サイズ=画面サイズ,
@@ -352,7 +362,10 @@ class 設定画面(QDialog):
         if path:
             try:
                 startup = self.自動起動.isChecked() if self.自動起動 and self.自動起動.isEnabled() else None
-                個人設定を書き出す(path, self.入力値(), startup, self.include_passwords.isChecked())
+                from .recent import history_data
+                settings = self.入力値()
+                history = history_data(settings) if self.include_history.isChecked() else None
+                個人設定を書き出す(path, settings, startup, self.include_passwords.isChecked(), history=history)
                 self.案内.setText("個人設定をエクスポートしました。")
             except OSError as error:
                 self.エラーを表示(str(error))
@@ -362,7 +375,7 @@ class 設定画面(QDialog):
         if not path:
             return
         try:
-            settings, startup = 個人設定を読み込む(path, self.入力値())
+            settings, startup, self.pending_history = 個人設定を読み込む(path, self.入力値(), with_history=True)
         except (ValueError, OSError, RecursionError) as error:
             self.エラーを表示(f"個人設定を読み込めません。{error}")
             return
@@ -371,7 +384,8 @@ class 設定画面(QDialog):
         self.保護設定.一覧を更新()
         if self.自動起動 and isinstance(startup, bool):
             self.自動起動.setChecked(startup)
-        self.案内.setText("読み込みました。設定を確認して「保存」を押してください。")
+        self.案内.setText("「保存」で履歴を既存の履歴に統合します。" if self.pending_history
+                      else "読み込みました。設定を確認して「保存」を押してください。")
 
     def 保存(self):
         if not self.validate_names():
@@ -394,5 +408,8 @@ class 設定画面(QDialog):
                 注意 = " その他の設定は保存されています。"
             self.エラーを表示(f"Windowsの自動起動設定を保存できませんでした。{例外}{注意}")
             return
-        self.accept()
         self.確定(設定)
+        if self.pending_history:
+            from .recent import merge_history
+            merge_history(self.parent(), self.pending_history)
+        self.accept()

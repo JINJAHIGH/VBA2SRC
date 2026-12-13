@@ -56,6 +56,7 @@ class GUI設定:
     コードサイズ: int = 10
     VBA候補: list[str] | None = None
     外観: str = "light"
+    サイドバー固定: bool = True
     履歴を保存: bool = True
     履歴日数: int = 7
     履歴件数: int = 20
@@ -163,7 +164,7 @@ def 個人設定名():
     return f"個人設定_{安全な保存名(getuser())}_{datetime.now(日本時間):%Y%m%d_%H%M%S}.json"
 
 
-def 個人設定を書き出す(path, settings, startup=None, include_passwords=False):
+def 個人設定を書き出す(path, settings, startup=None, include_passwords=False, *, history=None):
     values = asdict(settings)
     if not include_passwords:
         values.pop("VBA候補")
@@ -172,14 +173,17 @@ def 個人設定を書き出す(path, settings, startup=None, include_passwords=
     data = {"schema": "vba2src.preferences", "version": 1, "app_version": __version__,
             "exported_at": datetime.now(日本時間).isoformat(timespec="seconds"),
             "user": getuser(), "settings": values}
+    if history is not None:
+        data["history"] = history
     Path(path).write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def 個人設定を読み込む(path, current):
+def 個人設定を読み込む(path, current, *, with_history=False):
     data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
     if not isinstance(data, dict) or data.get("schema", "vba2src.preferences") != "vba2src.preferences":
         raise ValueError("VBA2SRCの個人設定ファイルを指定してください。")
     values = data.get("settings", data)
     if not isinstance(values, dict) or not values.keys() & asdict(current).keys():
         raise ValueError("読み込める設定項目がありません。")
-    return 設定を変換(values, current), values.get("自動起動")
+    result = 設定を変換(values, current), values.get("自動起動")
+    return (*result, data.get("history")) if with_history else result

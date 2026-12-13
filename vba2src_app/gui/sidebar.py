@@ -11,6 +11,7 @@ from PySide6.QtCore import (
     Qt,
     QTimer,
     QVariantAnimation,
+    Signal,
 )
 from PySide6.QtGui import QPainter, QPainterPath, QPalette
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QPushButton, QSizePolicy, QToolTip, QWidget
@@ -230,6 +231,7 @@ class GlassIndicator(QWidget):
 
 
 class サイドバー(QWidget):
+    pinChanged = Signal(bool)
     幅 = 226
     折りたたみ幅 = 68
 
@@ -346,6 +348,13 @@ class サイドバー(QWidget):
         self.バージョン.setVisible(not compact)
         self.幅ハンドル.setVisible(self.固定)
 
+    def apply_pin(self, pinned):
+        self.auto_close.stop()
+        self.動き.stop()
+        self.expanded = self.固定 = pinned
+        self.幅を反映(self.幅 if pinned else self.折りたたみ幅)
+        self.開閉表示()
+
     def 固定を切り替える(self):
         if not self.expanded:
             self.expanded = True
@@ -358,6 +367,7 @@ class サイドバー(QWidget):
         else:
             self.固定 = False
             self.collapse()
+        self.pinChanged.emit(self.固定)
 
     def collapse(self):
         if self.expanded and not self.固定:

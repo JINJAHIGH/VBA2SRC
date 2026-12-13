@@ -21,6 +21,71 @@ from .. import preferences
 from .animated_widgets import チェックボックス
 from .widgets import ボタン, ラベル, 横並び
 
+PAGES = ("extract", "compare", "search")
+
+
+def valid_records(page, rows):
+    if not isinstance(rows, list):
+        return []
+    valid = []
+    for row in rows:
+        if not isinstance(row, dict) or not isinstance(row.get("options"), dict):
+            continue
+        opts = row["options"]
+        strings, flags = ["paths"], []
+        if page == "extract":
+            flags = ["folder", "recursive", "sheets"]
+        elif page == "compare":
+            strings.append("mode")
+            flags = ["sheets", "ignore"]
+        else:
+            strings.extend(("keyword", "kind", "output", "name"))
+            flags = ["folder", "split", "log"]
+            if opts.get("folder"):
+                flags.append("recursive")
+                exclude = opts.get("exclude")
+                if not isinstance(exclude, list) or len(exclude) != 2 or not all(
+                    isinstance(group, list) and all(isinstance(v, str) for v in group) for group in exclude
+                ):
+                    continue
+        keys = ("time", "mode", "status", "count")
+        if not (all(isinstance(row.get(k), str) for k in keys)
+                and all(isinstance(opts.get(k), str) for k in strings)
+                and all(isinstance(opts.get(k), bool) for k in flags)):
+            continue
+        clean = {k: opts[k] for k in strings + flags}
+        if page == "search" and opts["folder"]:
+            clean["exclude"] = exclude
+        valid.append({**{k: row[k] for k in keys}, "options": clean})
+    return valid
+
+
+def history_data(settings):
+    cutoff = (datetime.now() - timedelta(days=settings.履歴日数)).isoformat(timespec="seconds")
+    data = {}
+    for page in PAGES:
+        path = preferences.設定パス.with_name(f"recent-{page}.json")
+        if path.exists():
+            rows = valid_records(page, json.loads(path.read_text("utf8")))
+            data[page] = [row for row in rows if row["time"] >= cutoff][:settings.履歴件数]
+    return data
+
+
+def merge_history(app, data):
+    if not isinstance(data, dict):
+        return
+    for page in PAGES:
+        incoming = valid_records(page, data.get(page))
+        if not incoming:
+            continue
+        history = next((h for h in app.histories() if h.page == page), None)
+        if history is None:
+            history = Recent(page, None, app.設定)
+            history.deleteLater()
+        rows = sorted(history.records + incoming, key=lambda r: r["time"], reverse=True)
+        unique = {json.dumps(row, sort_keys=True): row for row in rows}
+        history.save(list(unique.values()))
+
 
 class PathDelegate(QStyledItemDelegate):
     """区切りのない長い英数字も列幅で折り返す。"""
@@ -128,24 +193,12 @@ class Recent(QWidget):
         self.run_again = ボタン("再実行", lambda: self.action(True), 強調=True)
         横並び(layout, None, self.restore, self.run_again)
         table.itemSelectionChanged.connect(self.selection_changed)
-        required = {
-            "extract": {"folder", "recursive", "sheets"},
-            "compare": {"mode", "sheets", "ignore"},
-            "search": {"folder", "keyword", "kind", "output", "split", "log", "name"},
-        }[page]
-        self.records = []
+        self.page = page
         try:
             rows = json.loads(self.path.read_text("utf8"))
-            if isinstance(rows, list):
-                self.records = [row for row in rows if isinstance(row, dict)
-                                and isinstance(row.get("options"), dict)
-                                and required <= row["options"].keys()
-                                and (page != "search" or not row["options"]["folder"]
-                                     or {"recursive", "exclude"} <= row["options"].keys())
-                                and isinstance(row["options"].get("paths"), str)
-                                and all(isinstance(row.get(k), str) for k in ("time", "mode", "status", "count"))]
+            self.records = valid_records(page, rows)
         except (OSError, ValueError):
-            pass
+            self.records = []
         self.refresh()
 
     def showEvent(self, event):
