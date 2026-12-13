@@ -202,6 +202,8 @@ class 一覧画面(QWidget):
 
     def 選択を表示(self, 番号, *_):
         if 番号 < 0 or self.詳細を取得 is None:
+            self.詳細.clear()
+            self.詳細見出し.setText(self.詳細名)
             return
         self.詳細待ち = False
         if isinstance(self.詳細, 抽出コード欄):
@@ -251,7 +253,7 @@ class ResultNavigation(QListWidget):
             rect = (self.slide.currentValue() if self.slide.state() == self.slide.State.Running
                     else self.visualItemRect(self.currentItem()))
             painter = QPainter(self.viewport())
-            glass_selection(painter, QRectF(rect).adjusted(4, 10, -4, -10), 10)
+            glass_selection(painter, QRectF(rect).adjusted(4, 5, -4, -5), 10)
             painter.end()
         super().paintEvent(event)
 
@@ -267,6 +269,7 @@ class 結果ビュー(QWidget):
         self.モジュールパス = []
         self.結果 = None
         self.プロジェクト欄 = QComboBox()
+        self.プロジェクト欄.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
         self.プロジェクト欄.currentIndexChanged.connect(self.プロジェクトを表示)
         配置 = QHBoxLayout(self)
         配置.setContentsMargins(0, 0, 0, 0)
@@ -312,10 +315,10 @@ class 結果ビュー(QWidget):
                 self.ナビ.addItem("Excelシート")
             else:
                 self.ページ.addWidget(画面)
-                self.ナビ.addItem("抽出内容" if 名前 == "保存ファイル" else 名前)
+                self.ナビ.addItem("抽出データ" if 名前 == "保存ファイル" else 名前)
             self.画面一覧[名前] = 画面
 
-        height = max(52, self.ナビ.fontMetrics().height() + 32)
+        height = max(40, self.ナビ.fontMetrics().height() + 24)
         for index in range(self.ナビ.count()):
             self.ナビ.item(index).setSizeHint(QSize(0, height))
 
@@ -357,7 +360,7 @@ class 結果ビュー(QWidget):
         閲覧 = 結果.閲覧内容 is not None
         画面.行を設定(
             [(パス.as_posix(),) for パス in 結果.保存ファイル],
-            "抽出内容" if 閲覧 else "結果フォルダ内の出力",
+            "抽出データ" if 閲覧 else "結果フォルダ内の出力",
             lambda 番号: self.ファイルを読む(結果.保存ファイル[番号]),
             パス一覧=結果.保存ファイル, 識別子=結果.フォルダ or 結果.入力.get("元ファイル名"),
             全文を取得=lambda 番号: ファイル本文を読む(結果, 結果.保存ファイル[番号], 全文=True),
@@ -439,11 +442,11 @@ class 結果ビュー(QWidget):
         パス, 行, 左 = self.検索結果[位置]
         if パス in self.モジュールパス and self.ページ.currentIndex() == 1:
             画面 = self.画面一覧["VBAソース"]
-            画面.一覧.setCurrentCell(self.モジュールパス.index(パス), 0)
+            画面.一覧.grid.reveal(self.モジュールパス.index(パス))
         else:
             self.ナビ.setCurrentRow(self.ナビ.count() - 1)
             画面 = self.画面一覧["保存ファイル"]
-            画面.一覧.setCurrentCell(self.結果.保存ファイル.index(パス), 0)
+            画面.一覧.grid.reveal(self.結果.保存ファイル.index(パス))
         コード = 画面.詳細
         コード.検索を表示(self.検索強調[パス])
         コード.ヒットへ移動(行, 左)

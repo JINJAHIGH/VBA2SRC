@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QFileDialog,
+    QGridLayout,
     QLineEdit,
     QMainWindow,
     QMenu,
@@ -186,7 +187,7 @@ class メイン画面(QMainWindow):
         入力欄 = QVBoxLayout(ドロップ)
         ドロップ.setObjectName("card")
         入力欄.setContentsMargins(16, 16, 16, 16)
-        入力欄.addWidget(ラベル("対象ファイル・フォルダ", "section"))
+        入力欄.addWidget(ラベル("対象ファイル・フォルダ", "extractHeading"))
         self.対象 = QLineEdit()
         self.対象.setAccessibleName("対象ファイル・フォルダ")
         self.対象.setAcceptDrops(False)
@@ -202,13 +203,19 @@ class メイン画面(QMainWindow):
                 self.対象.setText(path)
 
         入力欄.addWidget(self.対象)
-        formats, labels = パネル(余白=0)
-        labels.setSpacing(5)
-        for line in ("Excel　.xlsx .xlsm .xls .xla .xlsb .xltm .xlam .xltx",
-                     "Word　.docx .docm .dotx .dotm .doc .dot", "Access　.accdb .mdb"):
-            label = ラベル(line, "muted")
+        formats = QWidget()
+        labels = QGridLayout(formats)
+        labels.setContentsMargins(0, 0, 0, 0)
+        labels.setColumnStretch(1, 1)
+        for i, (name, extensions) in enumerate((
+            ("Excel", ".xlsx .xlsm .xls .xla .xlsb .xltm .xlam .xltx"),
+            ("Word", ".docx .docm .dotx .dotm .doc .dot"),
+            ("Access", ".accdb .mdb"),
+        )):
+            labels.addWidget(ラベル(name, "muted"), i, 0)
+            label = ラベル(extensions, "muted")
             label.setWordWrap(True)
-            labels.addWidget(label)
+            labels.addWidget(label, i, 1)
         row = 横並び(入力欄, formats, ボタン("ファイル参照", lambda: browse(False)), ボタン("フォルダ参照", lambda: browse(True)),
                   ボタン("抽出を実行", self.抽出を開始, 強調=True))
         row.setStretch(0, 1)
@@ -216,7 +223,7 @@ class メイン画面(QMainWindow):
             row.setAlignment(row.itemAt(index).widget(), Qt.AlignmentFlag.AlignBottom)
         内容.addWidget(ドロップ)
         self.結果パス = 読み込み欄(内容, "抽出HTMLまたは抽出結果フォルダ", self.結果を読む,
-                            初期値=self.設定.保存先, title="過去に抽出した結果を読み込む")
+                            初期値=self.設定.保存先, title="過去に抽出した結果を読み込む", heading="extractHeading")
         内容.addStretch()
         タブ.addTab(スクロール欄(抽出), "抽出設定")
 
@@ -228,6 +235,11 @@ class メイン画面(QMainWindow):
         操作 = QVBoxLayout(self.結果操作)
         操作.setContentsMargins(0, 0, 0, 0)
         self.items = []
+        self.file_text = ラベル("")
+        self.file_text.setWordWrap(True)
+        self.file_text.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.project_text = ラベル("")
+        self.project_text.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.sources = QComboBox()
         self.sources.setMinimumContentsLength(24)
         self.sources.setAccessibleName("抽出対象ファイル")
@@ -237,8 +249,13 @@ class メイン画面(QMainWindow):
         self.全出力 = OutputButton("全ファイル出力", lambda folder: self.export(False, folder))
         self.HTML出力 = OutputButton("HTML出力", lambda folder: self.export(True, folder))
         self.HTML出力.setObjectName("accent")
-        横並び(操作, self.sources, self.next_source, self.全出力, self.HTML出力, ボタン("クリア", self.結果をクリア)).setStretch(0, 1)
-        self.プロジェクト配置 = 横並び(操作, ラベル("プロジェクト"), None)
+        files = 横並び(操作, self.file_text, self.sources, self.next_source, self.全出力, self.HTML出力,
+                      ボタン("クリア", self.結果をクリア))
+        files.setStretch(0, 1)
+        files.setStretch(1, 1)
+        self.project_title = ラベル("プロジェクト", "muted")
+        self.プロジェクト配置 = 横並び(操作, self.project_title, self.project_text, None)
+        self.update_labels()
         self.結果操作.setEnabled(False)
         結果配置.addWidget(self.結果案内)
         結果配置.addWidget(self.結果操作)
@@ -343,6 +360,23 @@ class メイン画面(QMainWindow):
         self.sources.addItems([f"{index} / {len(items)}　{item.label or item.name}" for index, item in enumerate(items, 1)])
         self.sources.setToolTip("対象を切り替えて表示します。出力には全件を含めます。")
 
+    def update_labels(self, result=None):
+        multiple = len(self.items) > 1
+        self.sources.setVisible(multiple)
+        self.next_source.setVisible(multiple)
+        self.file_text.setVisible(not multiple)
+        self.file_text.setText(self.items[0].name if len(self.items) == 1 else "")
+        projects = result.プロジェクト一覧 if result else []
+        self.project_title.setVisible(bool(projects))
+        self.project_text.setVisible(len(projects) == 1)
+        self.project_text.setText((projects[0].情報.get("名前") or "VBAProject") if len(projects) == 1 else "")
+        if self.結果ビュー:
+            combo = self.結果ビュー.プロジェクト欄
+            combo.setVisible(len(projects) > 1)
+            if len(projects) > 1:
+                width = max(combo.fontMetrics().horizontalAdvance(combo.itemText(i)) for i in range(combo.count()))
+                combo.setMinimumWidth(width + 48)
+
     def next_file(self):
         if len(self.items) > 1:
             self.sources.setCurrentIndex((self.sources.currentIndex() + 1) % len(self.items))
@@ -376,17 +410,19 @@ class メイン画面(QMainWindow):
             self.プロジェクト配置.insertWidget(1, self.結果ビュー.プロジェクト欄)
             検索を開く = self.結果ビュー.検索を開く
             self.検索ボタン = 丸アイコンボタン("magnifying-glass", "抽出結果を検索 (Ctrl+F)", 検索を開く)
-            self.プロジェクト配置.insertWidget(3, self.検索ボタン)
+            self.プロジェクト配置.addWidget(self.検索ボタン)
             キー = QShortcut(QKeySequence.StandardKey.Find, self.抽出タブ.widget(1))
             キー.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             キー.activated.connect(検索を開く)
             self.結果配置.takeAt(self.結果配置.count() - 1)
             self.結果配置.addWidget(self.結果ビュー, 1)
             self.結果ビュー.ナビ.setCurrentRow(0)
+            self.update_labels()
 
     def 結果を表示(self, 結果):
         self.prepare_view(1)
         self.結果ビュー.結果を表示(結果)
+        self.update_labels(結果)
         self.検索ボタン.setEnabled(bool(結果.保存ファイル))
         self.結果案内.hide()
         self.結果操作.setEnabled(True)
@@ -396,6 +432,7 @@ class メイン画面(QMainWindow):
         self.items = []
         self.sources.clear()
         self.結果ビュー.クリア()
+        self.update_labels()
         self.結果操作.setEnabled(False)
         self.結果案内.show()
         self.結果パス.clear()

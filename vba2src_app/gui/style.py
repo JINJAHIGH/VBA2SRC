@@ -125,6 +125,7 @@ def 外観を適用(設定):
         QSplitter#gitPaneSplitter::handle:hover {{ background: {選択}; }}
         QLabel#gitUploadDrop {{ background: {面}; color: {強調}; border: 2px dashed {強調};
                                border-radius: 8px; font-weight: 650; }}
+        QLabel#extractHeading {{ font-size: 13pt; font-weight: 650; }}
         QLabel#section {{ font-weight: 650; }}
         QLabel#muted {{ color: {補助}; }}
         QLabel#hint {{ color: {補助}; font-size: 8pt; }}
