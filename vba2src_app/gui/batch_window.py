@@ -619,7 +619,7 @@ class 一括画面(QWidget):
             if self.全件.isChecked() or 項目.状態 != "同一" or コメントあり or パス == self.検索表示パス:
                 self.表示ファイル.append(パス)
                 表示名 = パス.as_posix()
-                if 項目.種類 == シート差分の種類 and 項目.既存行 is None:
+                if 項目.種類 == シート差分の種類 and (項目.既存行 is None or 項目.左 is not None or 項目.右 is not None):
                     左, 右 = 項目.左 or {}, 項目.右 or {}
                     変更数 = sum(左.get(キー) != 右.get(キー) for キー in 左.keys() | 右.keys())
                     名前 = 右.get("シート / シート名") or 左.get("シート / シート名")
@@ -670,7 +670,7 @@ class 一括画面(QWidget):
                 self.差分.巡回をリセット()
                 self.表示パス = パス
                 項目 = self.比較ファイル[パス]
-                シート = 項目.種類 == シート差分の種類 and 項目.既存行 is None
+                シート = 項目.種類 == シート差分の種類 and (項目.既存行 is None or 項目.左 is not None or 項目.右 is not None)
                 self.シート差分に戻る.setVisible(シート)
                 if シート:
                     self.シート差分.設定(項目)

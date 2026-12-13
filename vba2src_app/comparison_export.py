@@ -27,7 +27,8 @@ def export_html(folder, settings, record, pair, show_all, selected):
     path = html_path(folder, name)
     others = tuple(i for i in range(1, len(record.結果)) if record.旧版差分 is not None and i != target)
     try:
-        現在の比較をHTML保存(path, record, base, target, 全件=show_all, 選択=selected, 他の対象=others)
+        現在の比較をHTML保存(path, record, base, target, 全件=show_all, 選択=selected, 他の対象=others,
+                      accent=settings.アクセントカラー)
     except Exception:
         path.unlink(missing_ok=True)
         raise

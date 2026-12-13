@@ -10,6 +10,7 @@ from ..comparison_export import html_path
 from ..formats import 対応拡張子
 from ..output import テキストを保存, 種類別出力を列挙
 from ..paths import HTML出力名, 結果フォルダを作成
+from ..report_assets import asset, style
 from .results import 保存パスを取得, 結果を読む, 結果表示, 表示内容を作成, 閲覧結果を作成
 
 
@@ -68,26 +69,9 @@ MARKER = '<script type="application/json" id="vba2src-extraction">'
 REPORT = """<!doctype html><html lang="ja"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>VBA2SRC｜抽出結果</title>
-<style>
-:root{color-scheme:light dark;font:15px system-ui}
-body{margin:0 auto;max-width:1200px;padding:3vw}
-h1{font-size:21px}select{max-width:100%;font:inherit;padding:8px;border-radius:8px}
-nav{display:flex;flex-wrap:wrap;gap:12px}
-pre{padding:20px;background:#80809012;overflow:auto;line-height:1.6;border-radius:14px}
-</style><h1>VBA2SRC　抽出結果</h1><nav><select aria-label="対象ファイル"></select>
-<select aria-label="抽出内容"></select></nav><pre></pre>"""
-SCRIPT = """</script><script>
-const data=JSON.parse(document.getElementById("vba2src-extraction").textContent);
-const [source,file]=document.querySelectorAll("select");
-data.forEach((entry,i)=>source.add(new Option((i+1)+"　"+entry.name,i)));
-file.onchange=()=>document.querySelector("pre").textContent=data[source.value].files[file.value];
-source.onchange=()=>{
- file.replaceChildren();
- Object.keys(data[source.value].files).forEach(p=>file.add(new Option(p,p)));
- file.value="入力情報.json";file.onchange();
-};
-source.onchange();
-</script></html>"""
+<style>:root{color-scheme:light dark}"""
+BODY = """</style><body class="rv rv-extract"><h1>Officeファイル抽出</h1>
+<div id="extract"></div>"""
 
 
 def validate(path):
@@ -138,7 +122,9 @@ def export(folder, items, source, settings, html, modules, logs):
         payload = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
         path = html_path(folder, HTML出力名(source, settings.抽出HTML名))
         try:
-            path.write_text(REPORT + MARKER + payload + SCRIPT, encoding="utf8")
+            script = asset("grid.js") + asset("extract.js")
+            path.write_text(REPORT + style(settings.アクセントカラー) + BODY + MARKER + payload
+                            + "</script><script>" + script + "</script></body></html>", encoding="utf8")
         except Exception:
             path.unlink(missing_ok=True)
             raise

@@ -367,7 +367,7 @@ class 設定画面(QDialog):
                 history = history_data(settings) if self.include_history.isChecked() else None
                 個人設定を書き出す(path, settings, startup, self.include_passwords.isChecked(), history=history)
                 self.案内.setText("個人設定をエクスポートしました。")
-            except OSError as error:
+            except (OSError, ValueError, RecursionError) as error:
                 self.エラーを表示(str(error))
 
     def import_settings(self):

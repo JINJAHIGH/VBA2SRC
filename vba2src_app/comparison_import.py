@@ -34,8 +34,12 @@ class 比較HTMLParser(HTMLParser):
         elif tag == "article":
             self.article = a
             self.path = 相対パスを読む(a["data-path"])
+            self.sheet = (None, None)
             self.rows = []
             self.note = ""
+        elif tag == "script" and self.article and a.get("class") == "sheet-values":
+            self.capture = tag
+            self.data = []
         elif tag == "tr" and "data-diff-row" in a:
             if int(a["data-diff-row"]) != len(self.rows) + 1:
                 raise ValueError
@@ -66,7 +70,15 @@ class 比較HTMLParser(HTMLParser):
             value = "".join(self.data)
             self.capture = None
             if tag == "script":
-                self.metadata = json.loads(value)
+                if self.article:
+                    pair = json.loads(value)
+                    if not isinstance(pair, list) or len(pair) != 2 or not all(
+                        v is None or isinstance(v, dict) and all(isinstance(s, str) for s in v.values()) for v in pair
+                    ):
+                        raise ValueError
+                    self.sheet = pair
+                else:
+                    self.metadata = json.loads(value)
             elif tag == "code":
                 a = self.row
                 self.rows.append((状態[a["data-kind"]], int(a["data-before-line"] or 0) or "",
@@ -85,7 +97,7 @@ class 比較HTMLParser(HTMLParser):
             if self.path in files or self.row is not None:
                 raise ValueError
             files[self.path] = 差分項目(self.path, 状態[a["data-status"]], a["data-type"],
-                                     既存行=tuple(self.rows), 注記=self.note)
+                                     *self.sheet, 既存行=tuple(self.rows), 注記=self.note)
             self.article = None
         elif tag == "html":
             self.complete = True

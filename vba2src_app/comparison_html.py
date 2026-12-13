@@ -7,6 +7,7 @@ from datetime import datetime
 from html import escape
 from itertools import tee
 
+from .comparison_sources import 元ファイルの一覧
 from .comparison_store import コメント範囲を割り当て, ファイルを書き出す, 日本日時を表示, 比較日時を取得
 from .diff_rows import タブ桁数, 変更の種類, 変更ブロック, 差分を整列, 差分一覧を取得
 from .fontawesome import svg
@@ -22,6 +23,7 @@ from .gui.syntax import (
     追加言語の差分を色分け,
 )
 from .paths import 日本時間
+from .report_assets import asset, data_block, style
 
 状態名 = {"変更": "changed", "追加": "added", "削除": "removed", "同一": "equal", "項目": "field", "空き": "gap"}
 上矢印 = ('<!-- Font Awesome Free 6.7.2 by Fonticons, Inc. (CC BY 4.0) https://fontawesome.com/license/free -->'
@@ -227,6 +229,10 @@ function initComparison(report) {
   const empty = get('empty');
   const articles = fileLinks.map(link => document.getElementById(link.hash.slice(1)));
   const initial = report.dataset.initialFile;
+  const allowed = setupReport(report, fileLinks, () => {
+    articles.splice(0, articles.length, ...fileLinks.map(link => document.getElementById(link.hash.slice(1))));
+    selectFile(activeArticle?.id || initial);
+  });
   const comments = [...report.querySelectorAll('.line-comment')];
   const markers = [...report.querySelectorAll('.comment-marker')];
   const header = report.querySelector('.report');
@@ -645,7 +651,7 @@ function initComparison(report) {
     boxPinned = false;
     currentBlock = null;
     if (!navigating) cycleStart = null;
-    const isVisible = link => (force && link.hash === '#' + id) || showAll.checked || link.closest('li').dataset.status !== 'equal' || link.querySelector('.file-comment');
+    const isVisible = link => (force && link.hash === '#' + id) || (allowed(link) && (showAll.checked || link.closest('li').dataset.status !== 'equal' || link.querySelector('.file-comment')));
     const visible = fileLinks.filter(isVisible);
     const active = visible.find(link => link.hash === '#' + id) || visible[0];
     fileLinks.forEach((link, index) => {
@@ -1067,6 +1073,8 @@ def 差分のHTML(識別子, 項目, コメント一覧, コメントID, 言語�
         f"{escape(項目.種類)} ・ {状態表示}"
         f' <b class="count-add" title="コード追加">+{追加}</b> <b class="count-del" title="コード削除">−{削除}</b>{コメント数}</span>{操作}</header>\n'
     )
+    if 項目.種類 == "Excelシート" and (項目.左 is not None or 項目.右 is not None):
+        yield data_block("sheet-values", [項目.左, 項目.右])
     if 項目.注記:
         yield f'<p class="notice file-note">{escape(項目.注記)}</p>\n'
     if not 行一覧:
@@ -1168,6 +1176,14 @@ def 比較本文を出力(出力, 記録, 基準, 対象, 全件, 選択, 接頭
         f'<label><input type="checkbox" id="{接頭辞}hide-comment-icons"> コメントアイコンを非表示</label>'
         '</div></div></div></header>\n<main>\n'
     )
+    rows = [(str(path), state, note) for item in (左, 右)
+            for path, state, note in item.処理明細 or ((item.パス, item.状態, item.診断),)]
+    出力.write(data_block("process-results", rows))
+    sources = 元ファイルの一覧(ファイル, 左, 右, 記録.モード)
+    出力.write(data_block("source-info", {
+        識別子[key]: [kind, path.as_posix(), date.isoformat() if date else None, size]
+        for key, ((kind, path), date, size) in sources.items()
+    }))
     # 目次はHTMLソース内のJSONだけに置く。通常の画面には既存のファイル一覧を表示する。
     目次 = [
         {"id": 識別子[パス], "path": パス.as_posix(), "status": 状態名[項目.状態]}
@@ -1242,7 +1258,7 @@ def 比較本文を出力(出力, 記録, 基準, 対象, 全件, 選択, 接頭
     出力.write("</ol></aside></main></div>\n")
 
 
-def 現在の比較をHTML保存(パス, 記録, 基準, 対象, *, 全件=False, 選択=None, 他の対象=(), レポート=None, 差分=None):
+def 現在の比較をHTML保存(パス, 記録, 基準, 対象, *, 全件=False, 選択=None, 他の対象=(), レポート=None, 差分=None, accent="#0065ce"):
     対象一覧 = (対象, *他の対象)
     メタ情報 = {
         "schema": "vba2src.diff-report",
@@ -1274,7 +1290,7 @@ def 現在の比較をHTML保存(パス, 記録, 基準, 対象, *, 全件=False
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
             f"<title>VBA2SRC {escape(タイトル)}</title>"
             f'<script id="comparison-metadata" type="application/json">\n{JSON}\n</script>'
-            f"<style>:root{{--tab-size:{タブ桁数}}}{スタイル}{構文色のCSS}</style></head>\n<body>"
+            f"<style>:root{{--tab-size:{タブ桁数}}}{スタイル}{構文色のCSS}{style(accent)}</style></head>\n<body>"
         )
         if 他の対象:
             出力.write('<label class="report-target">比較対象を切り替え<select id="comparison-target">')
@@ -1284,4 +1300,5 @@ def 現在の比較をHTML保存(パス, 記録, 基準, 対象, *, 全件=False
         for 順序, 番号 in enumerate(対象一覧):
             接頭辞 = f"pair-{順序 + 1}-" if 他の対象 else ""
             比較本文を出力(出力, 記録, 基準, 番号, 全件, 選択, 接頭辞, 順序 == 0, レポート=レポート, 差分=差分)
-        出力.write(f"\n<script>{操作}</script>\n</body></html>\n")
+        scripts = asset("grid.js") + asset("compare.js") + 操作
+        出力.write(f"\n<script>{scripts}</script>\n</body></html>\n")
