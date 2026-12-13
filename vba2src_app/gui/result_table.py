@@ -3,9 +3,10 @@
 import csv
 import re
 from decimal import Decimal
+from html import escape
 from io import StringIO
 
-from PySide6.QtCore import QAbstractListModel, QModelIndex, QObject, QRectF, QSize, Qt
+from PySide6.QtCore import QAbstractListModel, QMimeData, QModelIndex, QObject, QRectF, QSize, Qt
 from PySide6.QtGui import QIcon, QKeySequence, QPainter, QPalette, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -34,6 +35,30 @@ def sort_key(value):
         return (0, Decimal(value))
     return (1, tuple((len(s.lstrip("0")), s.lstrip("0")) if i % 2 else s
                      for i, s in enumerate(re.split(r"(\d+)", value.casefold()))))
+
+
+def paste_cell(value):
+    text = escape(value).replace("\r\n", "\n").replace("\r", "\n")
+    raw = text.replace("\t", "&#9;").replace("\n", "&#10;")
+    text = text.replace("\n", '<br style="mso-data-placement:same-cell">')
+    if re.fullmatch(r"-?(?:0|[1-9]\d*)(?:\.\d+)?", value) and len(value) <= 15:
+        return f"<td>{text}</td>"
+    return f'<td x:str="{raw}" style="mso-number-format:\\@;white-space:pre">{text}</td>'
+
+
+def copy_values(rows):
+    # 通常の貼り付け先にはTSV、Excelには型を区別できる書式なしの表を渡す。
+    output = StringIO()
+    writer = csv.writer(output, delimiter="\t", lineterminator="\n")
+    html = ['<html xmlns:x="urn:schemas-microsoft-com:office:excel"><body><table>']
+    for row in rows:
+        writer.writerow(row)
+        html.append("<tr>" + "".join(paste_cell(value) for value in row) + "</tr>")
+    html.append("</table></body></html>")
+    data = QMimeData()
+    data.setText(output.getvalue()[:-1])
+    data.setHtml("".join(html))
+    QApplication.clipboard().setMimeData(data)
 
 
 class ResultTable(QObject):
@@ -92,15 +117,16 @@ class ResultTable(QObject):
             row = index.row()
             if not table.isRowHidden(row):
                 source = table.model().order[row] if self.sheet else row
-                cells.setdefault(row, {})[index.column()] = self.text(source, index.column())
+                column = index.column()
+                value = self.text(source, column)
+                if self.sheet:
+                    value = table.model().clipboard_values.get((source, column), value)
+                cells.setdefault(row, {})[column] = str(value)
         if not cells:
             return
         columns = sorted({c for values in cells.values() for c in values})
-        output = StringIO()
-        writer = csv.writer(output, delimiter="\t", lineterminator="\n")
-        for row in sorted(cells, key=table.verticalHeader().visualIndex):
-            writer.writerow([cells[row].get(c, "") for c in columns])
-        QApplication.clipboard().setText(output.getvalue()[:-1])
+        copy_values([cells[row].get(c, "") for c in columns]
+                    for row in sorted(cells, key=table.verticalHeader().visualIndex))
 
     def cell_menu(self, pos):
         if self.table.columnAt(pos.x()) < 0:

@@ -30,12 +30,14 @@ class 行モデル(QAbstractTableModel):
         self.列, self.行 = (), []
         self.order = range(0)
         self.filtered = set()
+        self.clipboard_values = {}
 
     def 更新(self, 列, 行):
         self.beginResetModel()
         self.列, self.行 = 列, 行
         self.order = range(len(行))
         self.filtered.clear()
+        self.clipboard_values = {}
         self.endResetModel()
 
     def set_order(self, order, filtered):
@@ -234,6 +236,13 @@ class シートと名前定義(タブウィジェット):
             ]
             self.内容.行を設定(("セル番地", 種類, "付加情報"), 行一覧,
                               [lambda 行=行: self.セル詳細(行) for 行 in cells])
+            for index, row in enumerate(cells):
+                value = row.get("計算結果" if 種類 == "数式" else "値")
+                if value:
+                    self.内容.モデル.clipboard_values[index, 1] = (
+                        value["値"] if value["型"] == "文字列" else セル値を表示(value))
+                elif isinstance(row.get("数式"), dict):
+                    self.内容.モデル.clipboard_values[index, 1] = row["数式"].get("式", "")
             self.内容.一覧.setColumnWidth(1, 320)
         elif 種類 == "保護":
             番号 = self.シート.currentIndex()
@@ -306,6 +315,16 @@ class シート差分表(シート表):
             lambda 行=行: JSON詳細({"番地・範囲": 行[0], "項目": 行[1], "状態": 行[4],
                                 "基準": JSON値(行[2]), "比較対象": JSON値(行[3])}) for 行 in 行一覧
         ])
+        # 比較用のJSON表記から、文字列の引用符とエスケープを取り除く。
+        for index, (_, kind, old, new, _) in enumerate(行一覧):
+            if kind != "値":
+                continue
+            for column, text in ((3, old), (4, new)):
+                if text.startswith('"'):
+                    try:
+                        self.モデル.clipboard_values[index, column] = json.loads(text)
+                    except ValueError:
+                        pass
         見出し = self.一覧.horizontalHeader()
         見出し.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         見出し.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
