@@ -14,12 +14,20 @@ from PySide6.QtCore import (
     QVariantAnimation,
     Signal,
 )
-from PySide6.QtWidgets import QFrame, QGraphicsOpacityEffect, QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QFrame,
+    QGraphicsOpacityEffect,
+    QHBoxLayout,
+    QScrollArea,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 from ..file_content import 通常ファイル情報
 from ..formats import 対応拡張子
 from .animated_widgets import チェックボックス
-from .icon_button import 丸アイコンボタン
+from .icon_button import icon
 from .motion import 動きを開始
 
 分類一覧 = ("通常ファイル", "Officeファイル")
@@ -81,7 +89,13 @@ class ファイル絞り込み(QFrame):
     def __init__(self, 親):
         super().__init__(親, Qt.WindowType.Popup)
         self.setObjectName("comparisonFileFilter")
-        self.setAutoFillBackground(True)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.highlight = QFrame(self)
+        self.highlight.setObjectName("filterHighlight")
+        self.highlight.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.highlight.hide()
+        self.slide = QPropertyAnimation(self.highlight, b"geometry", self, duration=140)
+        self.slide.setEasingCurve(QEasingCurve.Type.OutCubic)
         self.setFrameShape(QFrame.Shape.StyledPanel)
         self.分類 = [set(), set()]
         self.選択 = set()
@@ -91,13 +105,14 @@ class ファイル絞り込み(QFrame):
         self.子チェック = {}
         self.展開中 = None
         self.待機中 = None
-        self.待機 = QTimer(self, interval=1000, singleShot=True, timerType=Qt.TimerType.PreciseTimer)
+        self.待機 = QTimer(self, interval=260, singleShot=True, timerType=Qt.TimerType.PreciseTimer)
         self.待機.timeout.connect(self.ホバーで展開)
         配置 = QHBoxLayout(self)
-        配置.setContentsMargins(5, 5, 5, 5)
+        配置.setContentsMargins(7, 7, 7, 7)
         配置.setSpacing(5)
         配置.setAlignment(Qt.AlignmentFlag.AlignTop)
         親欄 = QVBoxLayout()
+        親欄.setSpacing(3)
         配置.addLayout(親欄)
         for 番号, 名前 in enumerate(分類一覧):
             行 = QWidget()
@@ -109,8 +124,12 @@ class ファイル絞り込み(QFrame):
             チェック = 分類チェック(名前, 青=True)
             チェック.setTristate(True)
             チェック.checkStateChanged.connect(lambda 状態, 分類=番号: self.分類を選択(分類, 状態))
-            矢印 = 丸アイコンボタン("angles-left", f"{名前}の一覧", lambda _, 分類=番号: self.切替(分類))
-            矢印.表示を設定("angles-left", f"{名前}の一覧", 傾き=180)
+            矢印 = QToolButton()
+            矢印.setObjectName("filterArrow")
+            矢印.setAccessibleName(f"{名前}の一覧")
+            矢印.setIcon(icon("chevron-right", "#868a98"))
+            矢印.setFixedSize(26, 32)
+            矢印.clicked.connect(lambda _, i=番号: self.切替(i))
             行配置.addWidget(チェック, 1)
             行配置.addWidget(矢印)
             親欄.addWidget(行)
@@ -130,7 +149,7 @@ class ファイル絞り込み(QFrame):
         self.幅の動き.setEasingCurve(QEasingCurve.Type.OutCubic)
         self.幅の動き.valueChanged.connect(self.幅を更新)
         self.幅の動き.finished.connect(self.幅を確定)
-        self.透明度 = QPropertyAnimation(self, b"windowOpacity", self, duration=125)
+        self.透明度 = QPropertyAnimation(self, b"windowOpacity", self, duration=170)
         self.透明度.setEasingCurve(QEasingCurve.Type.OutCubic)
         self.透明度.valueChanged.connect(self.位置を更新)
         self.透明度.finished.connect(self.表示を確定)
@@ -208,6 +227,8 @@ class ファイル絞り込み(QFrame):
         self.展開中 = None
         self.子欄.hide()
         self.子チェック.clear()
+        self.slide.stop()
+        self.highlight.hide()
         self.parentWidget().setChecked(False)
         super().hideEvent(イベント)
 
@@ -222,6 +243,15 @@ class ファイル絞り込み(QFrame):
     def eventFilter(self, 対象, イベント):
         if 対象 in self.行:
             if イベント.type() == QEvent.Type.Enter:
+                self.slide.stop()
+                if self.highlight.isVisible():
+                    self.slide.setStartValue(self.highlight.geometry())
+                    self.slide.setEndValue(対象.geometry())
+                    動きを開始(self.slide)
+                else:
+                    self.highlight.setGeometry(対象.geometry())
+                    self.highlight.show()
+                    self.highlight.lower()
                 self.待機中 = self.行.index(対象)
                 self.待機.start()
             elif イベント.type() == QEvent.Type.Leave:
@@ -281,7 +311,7 @@ class ファイル絞り込み(QFrame):
         基点 = self.parentWidget().mapToGlobal(QPoint(0, self.parentWidget().height() + 4))
         下に表示 = 基点.y() + self.height() <= 範囲.bottom() + 1
         上端 = 基点.y() if 下に表示 else 基点.y() - self.parentWidget().height() - self.height() - 8
-        上端 += round((1.0 - 透明度) * (-6 if 下に表示 else 6))
+        上端 += round((1.0 - 透明度) * (-10 if 下に表示 else 10))
         self.move(max(範囲.left(), min(基点.x(), 範囲.right() - self.width() + 1)),
                 max(範囲.top(), min(上端, 範囲.bottom() - self.height() + 1)))
 

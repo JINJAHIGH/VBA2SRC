@@ -173,8 +173,12 @@ class 差分コード(コード欄):
         self.配色を反映(設定.外観 == "dark")
         self.updateRequest.connect(self.スクロール更新)
         self.verticalScrollBar().valueChanged.connect(self.表示位置を更新)
-        操作 = QShortcut(QKeySequence("Ctrl+Return"), self)
-        操作.activated.connect(self.選択範囲を開く)
+        if コメントを開く:
+            for key in ("Ctrl+Return", "Ctrl+Enter"):
+                shortcut = QShortcut(QKeySequence(key), self)
+                shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
+                shortcut.setAutoRepeat(False)
+                shortcut.activated.connect(self.選択範囲を開く)
         self.番号欄を配置()
 
     def 配色を反映(self, ダーク):
@@ -484,7 +488,7 @@ class 差分コード(コード欄):
             if 0 <= 行 < len(self.差分行):
                 範囲 = self.行全体の範囲(行)
         if 範囲 and self.コメントを開く:
-            メニュー.addAction(コメント印(), "コメントを追加", lambda: self.コメントを開く(*範囲))
+            メニュー.addAction(コメント印(), "コメントを追加\tCtrl+Enter", lambda: self.コメントを開く(*範囲))
         メニュー.exec(イベント.globalPos())
         メニュー.deleteLater()
 

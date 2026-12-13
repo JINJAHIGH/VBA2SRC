@@ -2,9 +2,18 @@
 
 from math import hypot
 
-from PySide6.QtCore import QEasingCurve, QEvent, QPointF, QPropertyAnimation, QRectF, Qt, QVariantAnimation
+from PySide6.QtCore import (
+    QEasingCurve,
+    QEvent,
+    QPointF,
+    QPropertyAnimation,
+    QRectF,
+    Qt,
+    QTimer,
+    QVariantAnimation,
+)
 from PySide6.QtGui import QPainter, QPainterPath, QPalette
-from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QPushButton, QSizePolicy, QWidget
+from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QPushButton, QSizePolicy, QToolTip, QWidget
 
 from .. import __version__
 from .animated_widgets import glass_selection
@@ -22,18 +31,35 @@ class ナビ項目(QPushButton):
         self.keyboard_focus = False
         self.setObjectName("navigation")
         self.setAccessibleName(name + ("（BETA）" if beta else ""))
-        self.setToolTip(self.accessibleName())
+        self.hover = QTimer(self, singleShot=True, interval=1000, timerType=Qt.TimerType.PreciseTimer)
+        self.hover.timeout.connect(self.show_name)
         self.setFixedHeight(44)
         self.setMinimumWidth(0)
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.clicked.connect(action)
 
+    def enterEvent(self, event):
+        super().enterEvent(event)
+        if not self.bar.expanded:
+            self.hover.start()
+
+    def leaveEvent(self, event):
+        self.hover.stop()
+        QToolTip.hideText()
+        super().leaveEvent(event)
+
+    def show_name(self):
+        if self.underMouse() and not self.bar.expanded:
+            QToolTip.showText(self.mapToGlobal(self.rect().topRight()), self.text(), self, self.rect())
+
     def focusInEvent(self, event):
         self.keyboard_focus = event.reason() in (Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason)
         super().focusInEvent(event)
 
     def mousePressEvent(self, event):
+        self.hover.stop()
+        QToolTip.hideText()
         self.keyboard_focus = False
         super().mousePressEvent(event)
 
@@ -136,7 +162,7 @@ class ThemeButton(ナビ項目):
     colors = {"sun": "#ed9400", "moon": "#c4abff"}
 
     def __init__(self, bar, action):
-        super().__init__(bar, "外観モード切り替え", "sun", action)
+        super().__init__(bar, "外観モード", "sun", action)
         self.setProperty("tapScale", .97)
         self.swap = QVariantAnimation(self, duration=300)
         self.swap.setStartValue(0.0)
@@ -150,7 +176,7 @@ class ThemeButton(ナビ項目):
         symbol = "moon" if dark else "sun"
         mode = "ダークモード" if dark else "ライトモード"
         self.setAccessibleDescription(f"現在は{mode}")
-        self.setToolTip(f"{self.text()}（現在は{mode}）")
+
         if self.symbol == symbol:
             return
         self.swap.stop()
@@ -196,7 +222,10 @@ class サイドバー(QWidget):
 
     def __init__(self, ページ, 外観切替):
         super().__init__()
-        self.固定 = True
+        self.固定 = False
+        self.expanded = False
+        self.auto_close = QTimer(self, singleShot=True, interval=3000, timerType=Qt.TimerType.PreciseTimer)
+        self.auto_close.timeout.connect(self.collapse)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
@@ -241,7 +270,7 @@ class サイドバー(QWidget):
         self.動き = QVariantAnimation(self, duration=220)
         self.動き.setEasingCurve(QEasingCurve.Type.InOutCubic)
         self.動き.valueChanged.connect(self.幅を反映)
-        self.幅を反映(self.幅)
+        self.幅を反映(self.折りたたみ幅)
         self.開閉表示()
 
     def 追加(self, name, symbol, action, beta=False):
@@ -259,10 +288,14 @@ class サイドバー(QWidget):
         self.ナビ.addSpacing(6)
 
     def 開閉表示(self):
-        name = "サイドバーを折りたたむ" if self.固定 else "サイドバーを展開する"
+        if self.expanded:
+            name = "固定を解除して折りたたむ" if self.固定 else "サイドバーを固定する"
+            image = icon("thumbtack", angle=0 if self.固定 else 32)
+        else:
+            name, image = "サイドバーを展開する", icon("chevron-right")
         self.閉じる.setToolTip(name)
         self.閉じる.setAccessibleName(name)
-        self.閉じる.setIcon(icon("chevron-left" if self.固定 else "chevron-right"))
+        self.閉じる.setIcon(image)
 
     def 外観を表示(self, ダーク, animate=False):
         self.外観.set_theme(ダーク, animate)
@@ -276,6 +309,8 @@ class サイドバー(QWidget):
     def ナビ選択を表示(self, ボタン):
         if self.選択中 is not None:
             self.選択中.removeEventFilter(self)
+            if not self.固定:
+                self.collapse()
         self.選択中 = ボタン
         ボタン.installEventFilter(self)
         self.選択移動.stop()
@@ -301,11 +336,29 @@ class サイドバー(QWidget):
         self.幅ハンドル.setVisible(self.固定)
 
     def 固定を切り替える(self):
-        self.固定 = not self.固定
+        if not self.expanded:
+            self.expanded = True
+            self.animate_width()
+        elif not self.固定:
+            self.auto_close.stop()
+            self.固定 = True
+            self.幅ハンドル.show()
+            self.開閉表示()
+        else:
+            self.固定 = False
+            self.collapse()
+
+    def collapse(self):
+        if self.expanded and not self.固定:
+            self.expanded = False
+            self.animate_width()
+
+    def animate_width(self):
+        self.auto_close.stop()
         self.開閉表示()
         self.動き.stop()
         self.動き.setStartValue(self.欄.width())
-        self.動き.setEndValue(self.幅 if self.固定 else self.折りたたみ幅)
+        self.動き.setEndValue(self.幅 if self.expanded else self.折りたたみ幅)
         動きを開始(self.動き)
 
     def eventFilter(self, 部品, イベント):
@@ -328,7 +381,11 @@ class サイドバー(QWidget):
             else:
                 self.選択背景.setGeometry(部品.geometry())
         if 部品 is self.欄:
-            if 種類 == QEvent.Type.Resize:
+            if 種類 == QEvent.Type.Enter:
+                self.auto_close.stop()
+            elif 種類 == QEvent.Type.Leave and self.expanded and not self.固定:
+                self.auto_close.start()
+            elif 種類 == QEvent.Type.Resize:
                 self.幅ハンドル.setGeometry(self.欄.width() - 5, 0, 5, self.欄.height())
                 self.幅ハンドル.raise_()
             elif 種類 == QEvent.Type.MouseButtonDblClick and イベント.button() == Qt.MouseButton.LeftButton:

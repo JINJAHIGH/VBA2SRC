@@ -4,7 +4,7 @@ from dataclasses import replace
 from getpass import getuser
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QTextDocument, QTextOption
+from PySide6.QtGui import QKeySequence, QShortcut, QTextDocument, QTextOption
 from PySide6.QtWidgets import (
     QDialog,
     QFrame,
@@ -149,6 +149,12 @@ class コメント画面(QDialog):
         削除.setEnabled(既存 is not None)
         横並び(配置, 削除, None, ボタン("閉じる", self.reject),
              ボタン("変更" if 既存 else "追加", self.入力を保存, 強調=True))
+        配置.addWidget(ラベル("Ctrl + Enter でコメントを送信", "hint"))
+        for key in ("Ctrl+Return", "Ctrl+Enter"):
+            shortcut = QShortcut(QKeySequence(key), self.本文)
+            shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
+            shortcut.setAutoRepeat(False)
+            shortcut.activated.connect(self.入力を保存)
         self.本文.setFocus()
 
     def 入力を保存(self):
