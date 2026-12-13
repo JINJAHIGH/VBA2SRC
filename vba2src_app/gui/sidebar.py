@@ -38,7 +38,19 @@ class ナビ項目(QPushButton):
         self.setMinimumWidth(0)
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.angle = 0
+        if symbol == "gear":
+            self.spin = QVariantAnimation(self, duration=620)
+            self.spin.setStartValue(0.0)
+            self.spin.setEndValue(360.0)
+            self.spin.setEasingCurve(QEasingCurve.Type.InOutCubic)
+            self.spin.valueChanged.connect(self.rotate)
+            self.clicked.connect(lambda: 動きを開始(self.spin))
         self.clicked.connect(action)
+
+    def rotate(self, angle):
+        self.angle = angle
+        self.update()
 
     def enterEvent(self, event):
         super().enterEvent(event)
@@ -65,7 +77,7 @@ class ナビ項目(QPushButton):
         super().mousePressEvent(event)
 
     def paint_symbol(self, painter, color, rect):
-        draw_icon(painter, self.symbol, color, rect)
+        draw_icon(painter, self.symbol, color, rect, self.angle)
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -225,7 +237,7 @@ class サイドバー(QWidget):
         super().__init__()
         self.固定 = False
         self.expanded = False
-        self.auto_close = QTimer(self, singleShot=True, interval=3000, timerType=Qt.TimerType.PreciseTimer)
+        self.auto_close = QTimer(self, singleShot=True, interval=1000, timerType=Qt.TimerType.PreciseTimer)
         self.auto_close.timeout.connect(self.collapse)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -290,7 +302,8 @@ class サイドバー(QWidget):
     def 開閉表示(self):
         if self.expanded:
             name = "固定を解除して折りたたむ" if self.固定 else "サイドバーを固定する"
-            image = icon("thumbtack", angle=0 if self.固定 else 32)
+            image = (icon("thumbtack", self.欄.palette().color(QPalette.ColorRole.Accent))
+                     if self.固定 else icon("thumbtack", angle=32))
         else:
             name, image = "サイドバーを展開する", icon("chevron-right")
         self.閉じる.setToolTip(name)
@@ -309,8 +322,6 @@ class サイドバー(QWidget):
     def ナビ選択を表示(self, ボタン):
         if self.選択中 is not None:
             self.選択中.removeEventFilter(self)
-            if not self.固定:
-                self.collapse()
         self.選択中 = ボタン
         ボタン.installEventFilter(self)
         self.選択移動.stop()
