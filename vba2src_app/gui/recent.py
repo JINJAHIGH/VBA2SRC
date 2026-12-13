@@ -30,6 +30,8 @@ class Recent(QWidget):
         header.setStretchLastSection(False)
         header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
+        table.setColumnWidth(0, table.fontMetrics().horizontalAdvance("2000-12-31 23:59:59") + 32)
         layout.addWidget(table)
         required = {
             "extract": {"folder", "recursive", "sheets"},
@@ -76,8 +78,7 @@ class Recent(QWidget):
                 target = f"「{opts['keyword']}」 {target}"
             for j, value in enumerate((row["time"].replace("T", " "), row["mode"], target, row["count"], row["status"])):
                 item = QTableWidgetItem(value)
-                if j == 2:
-                    item.setToolTip(opts["paths"])
+                item.setToolTip(opts["paths"] if j == 2 else value)
                 self.table.setItem(i, j, item)
             button = ボタン("再実行", lambda checked=False, data=opts: self.replay(data))
             cell = QWidget()
