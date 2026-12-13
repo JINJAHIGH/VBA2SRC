@@ -362,7 +362,6 @@ class ColumnDialog(QDialog):
         self.setObjectName("columnDialog")
         self.setWindowTitle("列の操作")
         layout = QVBoxLayout(self)
-        layout.setSpacing(5)
 
         def button(label, action, symbol=None):
             control = QPushButton(label)
@@ -372,25 +371,22 @@ class ColumnDialog(QDialog):
             control.clicked.connect(lambda: (self.close(), action()))
             return control
 
-        row = QHBoxLayout()
-        row.addWidget(button("昇順", lambda: grid.sort_by(column, False), "arrow-up"))
-        row.addWidget(button("降順", lambda: grid.sort_by(column, True), "arrow-down"))
-        layout.addLayout(row)
-        if width_only:
-            for index in range(row.count()):
-                row.itemAt(index).widget().hide()
-        width = self.width_field = QSpinBox()
-        width.setAccessibleName("列幅")
-        width.setRange(grid.table.horizontalHeader().minimumSectionSize(), 10000)
-        width.setSuffix(" px")
-        width.setValue(grid.table.columnWidth(column))
-        sizing = QHBoxLayout()
-        sizing.addWidget(QLabel("列幅"))
-        sizing.addWidget(width, 1)
-        apply = button("適用", lambda: grid.table.setColumnWidth(column, width.value()))
-        sizing.addWidget(apply)
-        layout.addLayout(sizing)
-        if width_only:
+        layout.setSpacing(1)
+        if not width_only:
+            layout.addWidget(button("昇順", lambda: grid.sort_by(column, False), "arrow-up"))
+            layout.addWidget(button("降順", lambda: grid.sort_by(column, True), "arrow-down"))
+        else:
+            width = self.width_field = QSpinBox()
+            width.setAccessibleName("列幅")
+            width.setRange(grid.table.horizontalHeader().minimumSectionSize(), 10000)
+            width.setSuffix(" px")
+            width.setValue(grid.table.columnWidth(column))
+            sizing = QHBoxLayout()
+            sizing.addWidget(QLabel("列幅"))
+            sizing.addWidget(width, 1)
+            apply = button("適用", lambda: grid.table.setColumnWidth(column, width.value()))
+            sizing.addWidget(apply)
+            layout.addLayout(sizing)
             apply.setDefault(True)
             return
         clear = button("この列のフィルターを解除", lambda: grid.filter_by(column, None))
@@ -399,6 +395,13 @@ class ColumnDialog(QDialog):
         reset = button("すべての条件を解除", grid.reset_all)
         reset.setEnabled(bool(grid.filters or grid.sort))
         layout.addWidget(reset)
+        for action in self.findChildren(QPushButton):
+            action.setObjectName("columnAction")
+        line = QWidget()
+        line.setObjectName("columnDivider")
+        line.setFixedHeight(1)
+        layout.addSpacing(4)
+        layout.addWidget(line)
         self.controls = FilterList(grid, column, self)
         self.controls.layout().setContentsMargins(0, 4, 0, 0)
         layout.addWidget(self.controls)

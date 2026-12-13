@@ -193,6 +193,10 @@ def 外観を適用(設定):
         QListWidget#gitCommitHistory::item:selected {{ background: {選択}; }}
         QTableView {{ outline: none; selection-color: {文字}; selection-background-color: {選択}; }}
         QTableView::item:selected {{ background: {選択}; color: {文字}; border-radius: 0; padding: 0 5px; }}
+        QPushButton#columnAction {{ text-align: left; border: none; background: transparent; padding: 6px 12px; border-radius: 6px; }}
+        QPushButton#columnAction:hover:enabled {{ background: {選択}; }}
+        QPushButton#columnAction:disabled {{ color: {補助}; }}
+        QWidget#columnDivider {{ background: {枠}; }}
         QDialog#columnDialog {{ background: {面}; border: 1px solid {枠}; }}
         QWidget#metricDivider {{ background: {補助}; }}
         QLineEdit {{ min-height: 20px; padding: 4px 8px; }}

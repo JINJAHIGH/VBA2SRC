@@ -15,7 +15,6 @@ from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
     QGridLayout,
-    QLineEdit,
     QMainWindow,
     QMenu,
     QMessageBox,
@@ -51,6 +50,7 @@ from .widgets import (
     全形式,
     対応形式,
     横並び,
+    結果入力,
     読み込み欄,
 )
 
@@ -186,9 +186,11 @@ class メイン画面(QMainWindow):
         ドロップ.ドロップ.connect(self.対象をドロップ)
         入力欄 = QVBoxLayout(ドロップ)
         ドロップ.setObjectName("card")
-        入力欄.setContentsMargins(16, 16, 16, 16)
-        入力欄.addWidget(ラベル("対象ファイル・フォルダ", "extractHeading"))
-        self.対象 = QLineEdit()
+        内容.setSpacing(20)
+        入力欄.setContentsMargins(22, 20, 22, 20)
+        入力欄.setSpacing(14)
+        self.対象 = 結果入力("")
+        self.対象.viewport().setAcceptDrops(False)
         self.対象.setAccessibleName("対象ファイル・フォルダ")
         self.対象.setAcceptDrops(False)
         self.対象.setPlaceholderText("Officeファイルまたはフォルダを入力またはドロップ")
@@ -202,6 +204,8 @@ class メイン画面(QMainWindow):
             if path:
                 self.対象.setText(path)
 
+        横並び(入力欄, ラベル("対象ファイル・フォルダ", "extractHeading"), None,
+            ボタン("ファイルを追加…", lambda: browse(False)), ボタン("フォルダを追加…", lambda: browse(True)))
         入力欄.addWidget(self.対象)
         formats = QWidget()
         labels = QGridLayout(formats)
@@ -216,7 +220,7 @@ class メイン画面(QMainWindow):
             label = ラベル(extensions, "muted")
             label.setWordWrap(True)
             labels.addWidget(label, i, 1)
-        row = 横並び(入力欄, formats, ボタン("ファイル参照", lambda: browse(False)), ボタン("フォルダ参照", lambda: browse(True)),
+        row = 横並び(入力欄, formats,
                   ボタン("抽出を実行", self.抽出を開始, 強調=True))
         row.setStretch(0, 1)
         for index in range(1, row.count()):
@@ -261,6 +265,9 @@ class メイン画面(QMainWindow):
         結果配置.addWidget(self.結果操作)
         結果配置.addStretch()
         タブ.addTab(結果, "結果")
+        from .recent import Recent
+        self.recent = Recent("extract", self.replay_extract)
+        タブ.addTab(self.recent, "履歴")
         タブ.currentChanged.connect(self.prepare_view)
         return 画面
 
@@ -312,7 +319,21 @@ class メイン画面(QMainWindow):
                 direct = direct + nested
         self.start_files(root, direct)
 
-    def start_files(self, root, paths):
+    def replay_extract(self, opts):
+        from .extraction import scan
+
+        root = Path(opts["paths"])
+        self.対象.setText(str(root))
+        self.抽出タブ.setCurrentIndex(0)
+        if opts["folder"]:
+            def selected(result):
+                direct, nested = result
+                self.start_files(root, direct + nested if opts["recursive"] else direct, opts)
+            self.処理を開始("対象ファイルを数えています…", lambda: scan(root), selected)
+        else:
+            self.start_files(root, [root], opts)
+
+    def start_files(self, root, paths, opts=None):
         from .extraction import extract
 
         if not paths:
@@ -322,7 +343,11 @@ class メイン画面(QMainWindow):
                 f"{len(paths)}ファイルを抽出しようとしています。\n続行しますか？", "キャンセル", "続行") != 1:
             self.状態を表示("抽出をキャンセルしました。")
             return
-        sheets = self.設定.シートを含む
+        if opts is None:
+            opts = dict(paths=str(root.absolute()), folder=root != paths[0],
+                        recursive=any(p != root and p.parent != root for p in paths),
+                        sheets=self.設定.シートを含む)
+        sheets = opts["sheets"]
 
         def done(result):
             items, warnings = result
@@ -335,8 +360,14 @@ class メイン画面(QMainWindow):
                 message += f"　要確認 {len(warnings)}件\n" + "\n".join(warnings)
             self.状態を表示(message, 水準="WARNING" if warnings else "INFO")
 
-        self.処理を開始("VBAソースと設定を抽出しています…",
-                    lambda: extract(paths, sheets, self.進捗を通知, root), done)
+        def summary(result):
+            items, warnings = result
+            failed = not items or all(item.view.入力.get("取得状態") == "失敗" for item in items)
+            return len(paths), "失敗" if failed else "一部成功" if len(items) < len(paths) else "要確認" if warnings else "成功"
+
+        mode = "サブフォルダ含む" if opts["recursive"] else "直下のみ" if opts["folder"] else "ファイル"
+        self.recent.run(self, mode, opts, "VBAソースと設定を抽出しています…",
+                        lambda: extract(paths, sheets, self.進捗を通知, root), done, summary)
 
     def 結果を読む(self, パス):
         from .extraction import load
@@ -473,13 +504,14 @@ class メイン画面(QMainWindow):
         elif 通知 or 水準 in ("ERROR", "WARNING"):
             self.画面通知.表示(本文, 水準)
 
-    def 処理を開始(self, メッセージ, 処理, 完了処理, *, 分類=None):
+    def 処理を開始(self, メッセージ, 処理, 完了処理, *, 分類=None, on_error=None):
         if self.処理中:
             return False
         開始 = monotonic()
         分類 = 分類 or self.現在の処理分類()
         self.実行分類 = 分類
         self.処理中 = True
+        self.on_error = on_error
         self.完了処理 = 完了処理
         self.statusBar().clearMessage()
         self.状態を表示(メッセージ, 水準="INFO", 通知=False)
@@ -524,6 +556,8 @@ class メイン画面(QMainWindow):
             self.完了通知 = None
             try:
                 if 種類 == "失敗":
+                    if self.on_error:
+                        self.on_error()
                     raise 値
                 self.完了処理(値)
             except Exception as 例外:

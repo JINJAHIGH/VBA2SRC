@@ -74,6 +74,9 @@ class 一括画面(QWidget):
         self.タブ.addTab(スクロール欄(self.条件画面()), "条件" if self.検索 else "比較設定")
         self.結果プレースホルダー = QWidget()
         self.タブ.addTab(self.結果プレースホルダー, "結果")
+        from .recent import Recent
+        self.recent = Recent("search" if self.検索 else "compare", self.replay)
+        self.タブ.addTab(self.recent, "履歴")
         self.差分 = None
         self.タブ.setTabEnabled(1, not self.検索)
         self.タブ.currentChanged.connect(self.prepare_results)
@@ -150,7 +153,7 @@ class 一括画面(QWidget):
             self.まとめ = チェックボックス("モジュール別テキストファイル生成")
             self.ログ = チェックボックス("詳細ログを保存する")
             横並び(出力配置, self.まとめ, self.ログ, None)
-        横並び(配置, None, ボタン("検索を実行" if self.検索 else "比較を実行", self.開始, 強調=True))
+        横並び(配置 if self.検索 else 内容, None, ボタン("検索を実行" if self.検索 else "比較を実行", self.開始, 強調=True))
         if not self.検索:
             self.読込パス = 読み込み欄(
                 配置, "比較HTMLまたは比較結果フォルダ", self.比較結果を開く, 初期値=self.アプリ.設定.保存先,
@@ -195,7 +198,28 @@ class 一括画面(QWidget):
         else:
             self.アプリ.状態を表示("比較HTMLまたは比較結果フォルダを指定してください。")
 
-    def 開始(self):
+    def replay(self, opts):
+        self.タブ.setCurrentIndex(0)
+        if self.検索:
+            self.入力方式.setCurrentIndex(0 if opts["folder"] else 1)
+            if opts["folder"]:
+                self.入力フォルダ.setText(opts["paths"])
+                self.再帰.setChecked(opts["recursive"])
+                for field, lines in zip(self.除外, opts["exclude"], strict=True):
+                    field.setPlainText("\n".join(lines))
+            else:
+                self.ファイル一覧.setPlainText(opts["paths"])
+            self.キーワード.setText(opts["keyword"])
+            self.種類.setCurrentText(opts["kind"])
+            self.出力先.setText(opts["output"])
+            self.まとめ.setChecked(opts["split"])
+            self.ログ.setChecked(opts["log"])
+        else:
+            self.比較モード.setCurrentText(opts["mode"])
+            self.ファイル一覧.setPlainText(opts["paths"])
+        self.開始(saved=opts)
+
+    def 開始(self, *, saved=None):
         if self.検索 and not (出力先 := パス入力値(self.出力先)):
             self.アプリ.状態を表示("出力先フォルダを指定してください。")
             return
@@ -204,7 +228,7 @@ class 一括画面(QWidget):
         進捗 = self.アプリ.進捗を通知
         if self.検索:
             まとめ, ログ = self.まとめ.isChecked(), self.ログ.isChecked()
-            search_name = self.アプリ.設定.検索フォルダ名
+            search_name = saved["name"] if saved else self.アプリ.設定.検索フォルダ名
             キーワード = self.キーワード.text()
             if not キーワード.strip():
                 self.アプリ.状態を表示("検索キーワードを入力してください。")
@@ -214,6 +238,11 @@ class 一括画面(QWidget):
             再帰 = self.再帰.isChecked()
             除外 = [欄.toPlainText().splitlines() for 欄 in self.除外]
             種類 = self.種類.currentText()
+            mode = self.入力方式.currentText()
+            opts = dict(paths=入力フォルダ if フォルダ方式 else 本文, folder=フォルダ方式,
+                        keyword=キーワード, kind=種類, output=出力先, split=まとめ, log=ログ, name=search_name)
+            if フォルダ方式:
+                opts.update(recursive=再帰, exclude=除外)
 
             def 処理():
                 from ..batch import (
@@ -236,17 +265,27 @@ class 一括画面(QWidget):
         else:
             シートを含む = self.アプリ.設定.シートを含む
             VBA保存差分を無視 = self.アプリ.設定.VBA保存差分を無視
-            モード = self.比較モード.currentText()
+            mode = モード = self.比較モード.currentText()
+            opts = saved or dict(paths=本文, mode=mode, sheets=シートを含む, ignore=VBA保存差分を無視)
 
             def 処理():
                 from ..file_compare import 比較を実行
 
                 return 比較を実行(
                     本文, モード, None, "", 進捗,
-                    シートを含む=シートを含む,
-                    VBA保存差分を無視=VBA保存差分を無視,
+                    シートを含む=opts["sheets"],
+                    VBA保存差分を無視=opts["ignore"],
                 )
-        self.アプリ.処理を開始("対象ファイルを確認しています…", 処理, self.完了)
+
+        def summary(result):
+            items = result[1] if self.検索 else result.結果
+            states = [state for item in items for _, state, _ in
+                      item.処理明細 or ((item.パス, item.状態, item.診断),)]
+            if not states or all(state == "失敗" for state in states):
+                return len(states), "失敗"
+            return len(states), "成功" if all(state == "成功" for state in states) else "一部成功"
+
+        self.recent.run(self.アプリ, mode, opts, "対象ファイルを確認しています…", 処理, self.完了, summary)
 
     def 結果画面(self):
         画面, 配置 = パネル()

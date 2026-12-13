@@ -119,8 +119,9 @@ def パス欄(配置, 名前, 初期値="", *, ファイル=False, 選択形式=
 def 読み込み欄(配置, 名前, 読み込む, *, 初期値="", title="保存した結果を読み込む", heading="section"):
     カード, 内容 = パネル(余白=16, 種類="card")
     配置.addWidget(カード)
-    内容.addWidget(ラベル(title, heading))
-    入力 = 結果入力()
+    内容.setContentsMargins(22, 20, 22, 20)
+    内容.setSpacing(14)
+    入力 = 結果入力("")
     入力.setAccessibleName(名前)
     入力.setPlaceholderText(名前 + "を入力またはドロップ")
 
@@ -135,9 +136,10 @@ def 読み込み欄(配置, 名前, 読み込む, *, 初期値="", title="保存
     def 操作():
         読み込む(パス入力値(入力))
 
+    横並び(内容, ラベル(title, heading), None, ボタン("フォルダを追加…", lambda: browse(False)),
+        ボタン("HTMLを追加…", lambda: browse(True)))
     内容.addWidget(入力)
-    横並び(内容, None, ボタン("フォルダ参照", lambda: browse(False)), ボタン("HTML参照", lambda: browse(True)),
-        ボタン("読み込む", 操作, 強調=True))
+    横並び(内容, None, ボタン("読み込む", 操作, 強調=True))
     入力.returnPressed.connect(操作)
     return 入力
 
@@ -304,14 +306,10 @@ class フォルダ入力(FolderDrop, QLineEdit):
     pass
 
 
-class 結果入力(フォルダ入力):
-    @staticmethod
-    def ドロップ先(event):
-        return FolderDrop.ドロップ先(event, html=True)
-
-
 class 出力先入力(FolderDrop, QPlainTextEdit):
     """長いフォルダパスを3行で折り返し、入力値は1件に保つ。"""
+
+    lines = 3
 
     def __init__(self, value):
         super().__init__()
@@ -321,7 +319,7 @@ class 出力先入力(FolderDrop, QPlainTextEdit):
         self.adjust_height()
 
     def adjust_height(self):
-        self.setFixedHeight(3 * self.fontMetrics().lineSpacing() + 2 * self.frameWidth() + 10)
+        self.setFixedHeight(self.lines * self.fontMetrics().lineSpacing() + 2 * self.frameWidth() + 10)
 
     def changeEvent(self, event):
         super().changeEvent(event)
@@ -343,6 +341,21 @@ class 出力先入力(FolderDrop, QPlainTextEdit):
     def keyPressEvent(self, event):
         if event.key() in (Qt.Key.Key_Enter, Qt.Key.Key_Return):
             event.ignore()
+            return
+        super().keyPressEvent(event)
+
+
+class 結果入力(出力先入力):
+    lines = 2
+    returnPressed = Signal()
+
+    @staticmethod
+    def ドロップ先(event):
+        return FolderDrop.ドロップ先(event, html=True)
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key.Key_Enter, Qt.Key.Key_Return):
+            self.returnPressed.emit()
             return
         super().keyPressEvent(event)
 
