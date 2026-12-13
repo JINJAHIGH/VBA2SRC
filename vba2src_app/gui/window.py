@@ -601,7 +601,7 @@ class メイン画面(QMainWindow):
         return True
 
     def 設定を反映(self, 設定, *, 通知=True):
-        for 欄 in (self.保存先, *(画面.出力先 for 画面 in self.一括 if 画面 is not None)):
+        for 欄 in (self.保存先, *(画面.出力先 for 画面 in self.一括 if 画面 is not None and 画面.検索)):
             if パス入力値(欄) == self.設定.保存先:
                 欄.setText(設定.保存先)
         if self.出力フォルダ名.text() == self.設定.出力フォルダ名:

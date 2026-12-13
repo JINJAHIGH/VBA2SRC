@@ -32,7 +32,7 @@ class サイドバー(QWidget):
         self.選択背景.setObjectName("navigationIndicator")
         self.選択背景.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.選択背景.hide()
-        self.選択移動 = QPropertyAnimation(self.選択背景, b"geometry", self, duration=200)
+        self.選択移動 = QPropertyAnimation(self.選択背景, b"geometry", self, duration=240)
         self.選択移動.setEasingCurve(QEasingCurve.Type.OutCubic)
         self.外観 = 丸アイコンボタン(
             "sun", "ダークモードに切り替える", 外観切替, アイコンサイズ=16, ボタンサイズ=30,
@@ -104,7 +104,11 @@ class サイドバー(QWidget):
         self.選択移動.stop()
         位置 = ボタン.geometry()
         if self.選択背景.isVisible():
-            self.選択移動.setStartValue(self.選択背景.geometry())
+            start = self.選択背景.geometry()
+            self.選択移動.setStartValue(start)
+            mid = 位置.translated(0, (start.y() - 位置.y()) // 2)
+            stretch = min(7, abs(start.y() - 位置.y()) // 7)
+            self.選択移動.setKeyValueAt(0.5, mid.adjusted(2, -stretch, -2, stretch))
             self.選択移動.setEndValue(位置)
             動きを開始(self.選択移動)
         else:
@@ -186,8 +190,10 @@ class サイドバー(QWidget):
             if 種類 in (QEvent.Type.MouseButtonRelease, QEvent.Type.UngrabMouse):
                 self.ドラッグ開始 = None
         if 部品 is self.選択中 and 種類 in (QEvent.Type.Move, QEvent.Type.Resize):
-            self.選択移動.stop()
-            self.選択背景.setGeometry(部品.geometry())
+            if self.選択移動.state() == QPropertyAnimation.State.Running:
+                self.選択移動.setEndValue(部品.geometry())
+            else:
+                self.選択背景.setGeometry(部品.geometry())
         if (種類 == QEvent.Type.MouseButtonDblClick and 部品 in (self.欄, self.余白, self.端)
                 and イベント.button() == Qt.MouseButton.LeftButton
                 and 部品.childAt(イベント.position().toPoint()) is None):

@@ -42,6 +42,7 @@ from .widgets import パネル, ボタン, ラベル, 横並び
 <li>比較モードを選んで実行します。<b>結果</b> タブで基準と比較対象を選べます。</li>
 <li>左の一覧で項目を選び、コードや設定の差分を確認します。</li>
 </ol>
+<p>「読み込み」の「HTMLを開く」で比較とコメントを復元できます。編集後は「結果」の「HTML出力」で保存してください。</p>
 <p><img src="compare.png" width="690" alt="比較結果で追加行が緑、削除行が赤で表示されている画面"></p>
 <table cellspacing="0" cellpadding="8" width="100%">
 <tr><th>操作</th><th>用途</th></tr>

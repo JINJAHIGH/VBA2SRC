@@ -47,7 +47,6 @@ from .widgets import (
     ボタン,
     ラベル,
     全形式,
-    出力オプションを配置,
     対応形式,
     横並び,
     表,
@@ -82,9 +81,9 @@ class 一括画面(QWidget):
         self.タブ.setTabEnabled(1, False)
         if not 検索:
             self.読込パス = 読み込み欄(
-                self.タブ, "比較結果フォルダ", self.比較結果を開く,
+                self.タブ, "比較HTMLまたは比較結果フォルダ", self.比較結果を開く,
                 初期値=アプリ.設定.保存先,
-                案内="保存済みの比較結果フォルダを指定してください。旧版の出力にも対応しています。",
+                案内="比較HTMLまたは旧版の比較結果フォルダを読み込めます。", HTML選択=self.HTMLを選ぶ,
             )
 
     def 条件画面(self):
@@ -98,12 +97,11 @@ class 一括画面(QWidget):
         else:
             self.比較モード = QComboBox()
             self.比較モード.addItems(比較モード一覧)
-            self.ファイル出力 = チェックボックス("ファイル出力", 青=True)
             モードヘルプ = ヘルプボタン("比較モード",
                 "自動\nすべてのファイルを対象にし、OfficeファイルはVBAや設定を抽出して比較します。\n\n"
                 "Officeファイル\n対応するOfficeファイルのVBAや設定を抽出して比較します。ほかの拡張子は対象外です。\n\n"
                 "通常ファイル\nすべてのファイルを対象にし、Officeファイルはバイナリとして比較します。")
-            横並び(内容, ラベル("比較モード", "section"), self.比較モード, モードヘルプ, self.ファイル出力, None)
+            横並び(内容, ラベル("比較モード", "section"), self.比較モード, モードヘルプ, None)
 
         パス枠, パス配置 = パネル(余白=0)
         self.ファイル一覧 = パス一覧入力()
@@ -153,26 +151,13 @@ class 一括画面(QWidget):
             横並び(内容, ラベル("キーワード"), self.キーワード, self.種類)
             self.キーワード.returnPressed.connect(self.開始)
 
-        出力枠, 出力配置 = パネル(余白=16, 種類="card")
-        配置.addWidget(出力枠)
-        self.出力先 = パス欄(出力配置, "出力先フォルダ", self.アプリ.設定.保存先)
-        if not self.検索:
-            出力配置.addWidget(ラベル("出力フォルダ名", "section"))
-            self.出力名 = QLineEdit()
-            self.出力名.setAccessibleName("出力フォルダ名")
-            self.出力名.setPlaceholderText("比較結果フォルダ名（空欄で日時を使用）")
-            出力配置.addWidget(self.出力名)
-        オプション, オプション配置 = パネル(余白=0)
-        出力配置.addWidget(オプション)
-        self.まとめ = チェックボックス("モジュール別テキストファイル生成")
-        self.ログ = チェックボックス("詳細ログを保存する")
         if self.検索:
-            横並び(オプション配置, self.まとめ, self.ログ, None)
-        else:
-            出力オプションを配置(オプション配置, self.まとめ, self.ログ)
-            出力枠.hide()
-            self.ファイル出力.toggled.connect(出力枠.setVisible)
-            self.比較モード.currentTextChanged.connect(lambda モード: オプション.setVisible(モード != "通常ファイル"))
+            出力枠, 出力配置 = パネル(余白=16, 種類="card")
+            配置.addWidget(出力枠)
+            self.出力先 = パス欄(出力配置, "出力先フォルダ", self.アプリ.設定.保存先)
+            self.まとめ = チェックボックス("モジュール別テキストファイル生成")
+            self.ログ = チェックボックス("詳細ログを保存する")
+            横並び(出力配置, self.まとめ, self.ログ, None)
         横並び(配置, None, ボタン("検索を実行" if self.検索 else "比較を実行", self.開始, 強調=True))
         配置.addStretch()
         return 画面
@@ -199,28 +184,36 @@ class 一括画面(QWidget):
             種類 = "対応するOfficeファイル" if self.検索 else "ファイルまたはフォルダ"
             self.アプリ.状態を表示(f"{種類}をドロップしてください。")
 
+    def HTMLを選ぶ(self):
+        path, _ = QFileDialog.getOpenFileName(self, "比較HTMLを開く", self.アプリ.設定.保存先, "HTML (*.html *.htm)")
+        if path:
+            self.読込パス.setText(path)
+            self.比較結果を開く(path)
+
     def 比較結果を開く(self, パス):
         if パス:
             def 読む():
                 from ..comparison_store import 比較記録を読む
 
+                if Path(パス).is_file():
+                    from ..comparison_import import 比較HTMLを読む
+
+                    return 比較HTMLを読む(Path(パス))
                 return 比較記録を読む(パス)
 
             self.アプリ.処理を開始("比較結果を読み込んでいます…", 読む, self.完了)
         else:
-            self.アプリ.状態を表示("比較結果フォルダを指定してください。")
+            self.アプリ.状態を表示("比較HTMLまたは比較結果フォルダを指定してください。")
 
     def 開始(self):
-        保存 = self.検索 or self.ファイル出力.isChecked()
-        出力先 = パス入力値(self.出力先)
-        if 保存 and not 出力先:
+        if self.検索 and not (出力先 := パス入力値(self.出力先)):
             self.アプリ.状態を表示("出力先フォルダを指定してください。")
             return
         # ファイル探索、抽出、比較は既存の処理に渡す。入力値はGUIスレッドで確定する。
         本文 = self.ファイル一覧.toPlainText()
-        まとめ, ログ = self.まとめ.isChecked(), self.ログ.isChecked()
         進捗 = self.アプリ.進捗を通知
         if self.検索:
+            まとめ, ログ = self.まとめ.isChecked(), self.ログ.isChecked()
             キーワード = self.キーワード.text()
             if not キーワード.strip():
                 self.アプリ.状態を表示("検索キーワードを入力してください。")
@@ -251,14 +244,14 @@ class 一括画面(QWidget):
         else:
             シートを含む = self.アプリ.設定.シートを含む
             VBA保存差分を無視 = self.アプリ.設定.VBA保存差分を無視
-            モード, 名前 = self.比較モード.currentText(), self.出力名.text().strip()
+            モード = self.比較モード.currentText()
 
             def 処理():
                 from ..file_compare import 比較を実行
 
                 return 比較を実行(
-                    本文, モード, Path(出力先).resolve() if 保存 else None, 名前, 進捗,
-                    まとめ=まとめ and 保存, 詳細ログ=ログ and 保存, シートを含む=シートを含む,
+                    本文, モード, None, "", 進捗,
+                    シートを含む=シートを含む,
                     VBA保存差分を無視=VBA保存差分を無視,
                 )
         self.アプリ.処理を開始("対象ファイルを確認しています…", 処理, self.完了)
@@ -536,7 +529,7 @@ class 一括画面(QWidget):
                               and self.記録 is not None and self.記録.旧版差分 is None)
         アイコンのヒント(
             self.入替ボタン, "基準と比較対象を入れ替える",
-            "旧版の保存済み差分では入れ替えられません。"
+            "保存済み差分では入れ替えられません。"
             if self.記録 is not None and self.記録.旧版差分 is not None else "変更前と変更後の向きを反転します。",
         )
         if 基準 < 0 or 対象 < 0:
@@ -550,7 +543,7 @@ class 一括画面(QWidget):
                 左, 右 = (self.結果[番号] for 番号 in self.比較組)
                 self.元ファイル = 元ファイルの一覧(self.比較ファイル, 左, 右, self.記録.モード)
                 件数 = sum(項目.状態 != "同一" for 項目 in self.比較ファイル.values())
-                案内 = "旧版の保存済み差分  ・  " if 旧版 else "閲覧のみ  ・  " if self.ルート is None else ""
+                案内 = "保存済み差分  ・  " if 旧版 else "HTML出力で保存  ・  " if self.ルート is None else ""
                 self.案内.setText(f"{案内}差分のあるファイル {件数} 件 / 全 {len(self.比較ファイル)} 件")
         self.検索ボタン.setEnabled(bool(self.比較ファイル))
         self.並び順.setEnabled(bool(self.元ファイル))
@@ -578,7 +571,7 @@ class 一括画面(QWidget):
             if self.全件.isChecked() or 項目.状態 != "同一" or コメントあり or パス == self.検索表示パス:
                 self.表示ファイル.append(パス)
                 表示名 = パス.as_posix()
-                if 項目.種類 == シート差分の種類:
+                if 項目.種類 == シート差分の種類 and 項目.既存行 is None:
                     左, 右 = 項目.左 or {}, 項目.右 or {}
                     変更数 = sum(左.get(キー) != 右.get(キー) for キー in 左.keys() | 右.keys())
                     名前 = 右.get("シート / シート名") or 左.get("シート / シート名")
@@ -623,7 +616,7 @@ class 一括画面(QWidget):
                 self.差分.巡回をリセット()
                 self.表示パス = パス
                 項目 = self.比較ファイル[パス]
-                シート = 項目.種類 == シート差分の種類
+                シート = 項目.種類 == シート差分の種類 and 項目.既存行 is None
                 self.シート差分に戻る.setVisible(シート)
                 if シート:
                     self.シート差分.設定(項目)
@@ -801,10 +794,13 @@ class 一括画面(QWidget):
 
         if self.記録 is None or self.アプリ.処理中:
             return
-        パス = 比較HTML保存先を選ぶ(self, Path(self.ルート or パス入力値(self.出力先) or "."))
+        パス = 比較HTML保存先を選ぶ(self, Path(self.ルート or self.アプリ.設定.保存先 or "."))
         if パス is None:
             return
         記録, 比較組, 全件, 表示パス = self.記録, self.比較組, self.全件.isChecked(), self.表示パス
+
+        他の対象 = tuple(i for i in range(1, len(記録.結果))
+                     if 記録.旧版差分 is not None and i != 比較組[1])
 
         def 完了(_):
             案内 = "HTMLを保存しました。" if パスを開く(パス) else "HTMLを保存しました。ブラウザーで開けませんでした。"
@@ -812,6 +808,6 @@ class 一括画面(QWidget):
 
         self.アプリ.処理を開始(
             "現在の比較をHTMLに出力しています…",
-            lambda: 現在の比較をHTML保存(パス, 記録, *比較組, 全件=全件, 選択=表示パス),
+            lambda: 現在の比較をHTML保存(パス, 記録, *比較組, 全件=全件, 選択=表示パス, 他の対象=他の対象),
             完了,
         )

@@ -33,7 +33,7 @@ class 設定画面(QDialog):
     def __init__(self, 親, 設定, 確定):
         super().__init__(親)
         self.setWindowTitle("VBA2SRC | 設定")
-        self.resize(535, 430)
+        self.resize(680, 450)
         self.確定 = 確定
         self.保存済み = 設定
         配置 = QVBoxLayout(self)
@@ -41,6 +41,8 @@ class 設定画面(QDialog):
         配置.addWidget(タブ, 1)
         基本, 内容 = パネル(余白=18)
         タブ.addTab(基本, "基本")
+        外観, 外観欄 = パネル(余白=18)
+        タブ.addTab(外観, "外観")
         解析, 解析内容 = パネル(余白=18)
         タブ.addTab(解析, "ファイル解析")
         self.保護設定 = 候補設定(設定.VBA候補)
@@ -55,7 +57,7 @@ class 設定画面(QDialog):
         解析内容.addWidget(self.VBA保存差分を無視)
         解析内容.addStretch()
         self.外観 = チェックボックス("ダークモード", 青=True)
-        横並び(内容, ラベル("外観"), self.外観, None)
+        横並び(外観欄, ラベル("外観"), self.外観, None)
         self.アニメーション = チェックボックス("アニメーションを有効にする", 青=True)
         内容.addWidget(self.アニメーション)
         self.書体欄 = []
@@ -65,9 +67,9 @@ class 設定画面(QDialog):
             サイズ = QSpinBox()
             サイズ.setRange(最小, 最大)
             サイズ.setSuffix(" pt")
-            横並び(内容, ラベル(名前), 書体, サイズ, None)
+            横並び(外観欄, ラベル(名前), 書体, サイズ, None)
             self.書体欄.append((書体, サイズ))
-        横並び(内容, ボタン("フォントを既定値に戻す", self.フォントを初期化), None)
+        外観欄.addStretch()
         self.自動起動 = None
         if os.name == "nt":
             self.自動起動 = チェックボックス("PC立ち上げ時に起動")
@@ -79,16 +81,16 @@ class 設定画面(QDialog):
                 self.自動起動.setEnabled(False)
                 self.自動起動.setToolTip("Windowsの自動起動設定を読み込めません。")
             横並び(内容, ボタン("通知領域の表示設定", self.通知領域の設定を開く), None)
-            横並び(内容, ボタン("タスクバーに追加（開発中）", self.タスクバーへ追加), None)
         内容.addStretch()
 
         self.案内 = ラベル("", "muted")
         self.案内.setWordWrap(True)
         配置.addWidget(self.案内)
-        初期化ボタン = ボタン("すべて既定値に戻す", self.初期化)
+        初期化ボタン = ボタン("既定値", self.初期化)
         初期化ボタン.setObjectName("resetDefaults")
         横並び(配置, 初期化ボタン, None,
              ボタン("キャンセル", self.reject), ボタン("保存", self.保存, 強調=True))
+        タブ.currentChanged.connect(lambda i: 初期化ボタン.setVisible(0 <= i < 4))
         self.設定を表示(設定)
         self.外観.toggled.connect(self.外観を変更)
         self.通知 = 画面通知(self, self.ログを選ぶ)
@@ -165,14 +167,25 @@ class 設定画面(QDialog):
         )
 
     def 初期化(self):
-        if not self.確認("既定値に戻す", "すべての項目を既定値に戻しますか？ 外観はすぐに反映されます。"):
+        tab = self.タブ.tabText(self.タブ.currentIndex())
+        注意 = " ダークモードはすぐに反映されます。" if tab == "外観" else ""
+        if not self.確認("既定値に戻す", f"「{tab}」の設定を既定値に戻しますか？{注意}"):
             return
-        self.設定を表示(GUI設定())
-        self.保護設定.初期化()
-        if self.自動起動 is not None and self.自動起動.isEnabled():
-            self.自動起動.setChecked(False)
         self.案内.clear()
-        self.外観を変更(False)
+        defaults = GUI設定()
+        if tab == "基本":
+            self.アニメーション.setChecked(defaults.アニメーション)
+            if self.自動起動 is not None and self.自動起動.isEnabled():
+                self.自動起動.setChecked(False)
+        elif tab == "外観":
+            self.フォントを初期化()
+            self.外観.setChecked(defaults.外観 == "dark")
+        elif tab == "ファイル解析":
+            self.保存先.setText(defaults.保存先)
+            self.シートを含む.setChecked(defaults.シートを含む)
+            self.VBA保存差分を無視.setChecked(defaults.VBA保存差分を無視)
+        elif tab == "定型パスワード":
+            self.保護設定.初期化()
 
     def 確認(self, 題名, 本文):
         ボタン = QMessageBox.StandardButton
@@ -221,16 +234,3 @@ class 設定画面(QDialog):
             通知領域設定を開く()
         except OSError:
             self.エラーを表示("Windowsのタスクバー設定を開けませんでした。")
-
-    def タスクバーへ追加(self):
-        from .taskbar import ショートカットを用意
-
-        try:
-            ショートカットを用意()
-        except (OSError, SubprocessError) as 例外:
-            self.エラーを表示(f"ショートカットを用意できませんでした。{type(例外).__name__}")
-            return
-        QMessageBox.information(
-            self, "タスクバーに追加",
-            "タスクバーの VBA2SRC アイコンを右クリックし、「タスク バーにピン留めする」を選んでください。",
-        )

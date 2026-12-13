@@ -70,7 +70,7 @@ def 外観を適用(設定):
     成功, 注意, エラー = ("#81d7a2", "#ffda75", "#ff9298") if ダーク else ("#20723b", "#8a5d00", "#ad2730")
     アプリ.setStyleSheet(f"""
         QWidget#sidebar {{ background: {サイド}; border-right: 1px solid {枠}; }}
-        QFrame#navigationIndicator {{ background: {選択}; border-radius: 8px; }}
+        QFrame#navigationIndicator {{ background: {選択}; border-left: 4px solid {強調}; border-radius: 10px; }}
         QLabel#brand {{ font-size: 12pt; font-weight: 700; }}
         QLabel#sidebarVersion {{ color: {補助}; font-size: 8pt; }}
         QFrame#comparisonFileFilter {{ background: {サイド}; border: 1px solid {枠}; border-radius: 8px; }}
