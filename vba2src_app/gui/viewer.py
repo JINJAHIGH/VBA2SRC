@@ -5,7 +5,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from PySide6.QtCore import QEasingCurve, QPoint, QRectF, QSignalBlocker, Qt, QVariantAnimation
-from PySide6.QtGui import QColor, QPainter, QPalette, QTextCursor
+from PySide6.QtGui import QColor, QPainter, QTextCursor
 from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
@@ -247,16 +247,12 @@ class ResultNavigation(QListWidget):
         動きを開始(self.slide)
 
     def paintEvent(self, event):
-        painter = QPainter(self.viewport())
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(self.palette().color(QPalette.ColorRole.Midlight))
-        painter.drawRoundedRect(QRectF(self.viewport().rect()), 9, 9)
         if self.currentItem() is not None:
             rect = (self.slide.currentValue() if self.slide.state() == self.slide.State.Running
                     else self.visualItemRect(self.currentItem()))
-            glass_selection(painter, QRectF(rect).adjusted(3, 3, -3, -3), 7)
-        painter.end()
+            painter = QPainter(self.viewport())
+            glass_selection(painter, QRectF(rect).adjusted(4, 3, -4, -4), 11)
+            painter.end()
         super().paintEvent(event)
 
 
@@ -280,7 +276,7 @@ class 結果ビュー(QWidget):
         self.ナビ.setFixedWidth(max(150, self.fontMetrics().horizontalAdvance("条件付きコンパイル") + 38))
         self.ページ = QStackedWidget()
         self.ナビ.currentRowChanged.connect(self.ページ.setCurrentIndex)
-        配置.addWidget(self.ナビ, 0, Qt.AlignmentFlag.AlignTop)
+        配置.addWidget(self.ナビ)
         配置.addWidget(self.ページ, 1)
         self.概要, 概要欄 = パネル()
         self.指標 = [ラベル("", "section") for _ in range(4)]
@@ -318,10 +314,6 @@ class 結果ビュー(QWidget):
                 self.ページ.addWidget(画面)
                 self.ナビ.addItem("抽出内容" if 名前 == "保存ファイル" else 名前)
             self.画面一覧[名前] = 画面
-
-    def showEvent(self, event):
-        super().showEvent(event)
-        self.ナビ.setFixedHeight(sum(self.ナビ.sizeHintForRow(i) for i in range(self.ナビ.count())))
 
     def クリア(self):
         self.ナビ.setCurrentRow(0)
