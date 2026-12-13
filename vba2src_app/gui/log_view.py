@@ -12,6 +12,7 @@ from PySide6.QtGui import QColor, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import QDialog, QFileDialog, QPlainTextEdit, QVBoxLayout, QWidget
 
 from .animated_widgets import チェックボックス
+from .path_click import PathClick
 from .widgets import ボタン, ラベル, 横並び
 
 ログ分類 = ("アプリ", "抽出", "比較", "検索", "Git", "設定")
@@ -77,6 +78,8 @@ class ログ画面(QWidget):
             チェック.toggled.connect(self.全件を更新)
         self.すべて.toggled.connect(self.全件を切り替える)
         self.本文 = QPlainTextEdit()
+        self.path_click = PathClick(self.本文)
+        self.本文.setToolTip("Ctrl+クリックでパスのフォルダを開きます")
         self.本文.setObjectName("runtimeLog")
         self.本文.setAccessibleName("実行ログ")
         self.本文.setReadOnly(True)

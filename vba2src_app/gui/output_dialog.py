@@ -1,10 +1,23 @@
-"""比較結果の出力先と出力後の動作を選ぶ。"""
+"""抽出・比較結果の出力先と出力後の動作を選ぶ。"""
+
+from dataclasses import replace
+from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QPushButton, QVBoxLayout
 
+from ..preferences import 設定を保存
 from .animated_widgets import チェックボックス
-from .widgets import パス入力値, パス欄, フォルダ入力, ボタン, ラベル, 出力オプションを配置, 横並び
+from .widgets import (
+    パスを開く,
+    パス入力値,
+    パス欄,
+    フォルダ入力,
+    ボタン,
+    ラベル,
+    出力オプションを配置,
+    横並び,
+)
 
 
 class OutputButton(QPushButton):
@@ -12,7 +25,8 @@ class OutputButton(QPushButton):
         super().__init__(title)
         self.export = export
         self.setAcceptDrops(True)
-        self.setToolTip("クリックで出力先を選択。フォルダをドロップすると直接出力します。")
+        hint = "ブラウザーで閲覧できるHTMLを保存します。" if title == "HTML出力" else "全件の結果をフォルダに保存します。"
+        self.setToolTip(hint + "\nクリックで出力先を選択。フォルダをドロップすると直接出力します。")
         self.clicked.connect(lambda: export(None))
 
     def dragEnterEvent(self, event):
@@ -30,7 +44,7 @@ class OutputButton(QPushButton):
 class OutputDialog(QDialog):
     def __init__(self, parent, html, initial, name, open_after, office):
         super().__init__(parent)
-        self.setWindowTitle("HTML出力" if html else "ファイル出力")
+        self.setWindowTitle("HTML出力" if html else "全ファイル出力")
         self.setMinimumWidth(500)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 18, 20, 18)
@@ -46,7 +60,7 @@ class OutputDialog(QDialog):
         else:
             self.modules.hide()
             self.logs.hide()
-        self.open_after = チェックボックス("出力後、ファイルを開く" if html else "出力後、フォルダを開く", 青=True)
+        self.open_after = チェックボックス("出力完了後にファイルを開く" if html else "出力完了後にフォルダを開く", 青=True)
         self.open_after.setChecked(open_after)
         layout.addWidget(self.open_after)
         submit = ボタン("出力", self.accept, 強調=True)
@@ -54,3 +68,37 @@ class OutputDialog(QDialog):
         self.folder.textChanged.connect(lambda: submit.setEnabled(bool(パス入力値(self.folder))))
         submit.setEnabled(bool(パス入力値(self.folder)))
         横並び(layout, None, ボタン("キャンセル", self.reject), submit)
+
+
+def run_export(app, html, folder, initial, name, office, writer):
+    settings = app.設定
+    key = "HTMLを開く" if html else "比較フォルダを開く"
+    open_after = getattr(settings, key)
+    modules = logs = False
+    if folder is None:
+        dialog = OutputDialog(app, html, initial, name, open_after, office)
+        dialog.finished.connect(dialog.deleteLater)
+        if not dialog.exec():
+            return
+        folder = パス入力値(dialog.folder)
+        modules, logs = dialog.modules.isChecked(), dialog.logs.isChecked()
+        if dialog.open_after.isChecked() != open_after:
+            open_after = dialog.open_after.isChecked()
+            settings = replace(settings, **{key: open_after})
+            try:
+                設定を保存(settings)
+            except OSError as error:
+                app.状態を表示(f"出力設定を保存できません。{error}", 水準="ERROR")
+                return
+            app.設定 = settings
+
+    def write():
+        return writer(Path(folder).resolve(), modules, logs)
+
+    def done(path):
+        message = "出力しました。"
+        if open_after and not パスを開く(path):
+            message = "出力しましたが、開けませんでした。"
+        app.状態を表示(f"{message} {path}", 通知=True)
+
+    app.処理を開始("結果を出力しています…", write, done)

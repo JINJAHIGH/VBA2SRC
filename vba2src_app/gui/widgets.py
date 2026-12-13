@@ -118,24 +118,28 @@ def パス欄(配置, 名前, 初期値="", *, ファイル=False, 選択形式=
     return 入力
 
 
-def 読み込み欄(タブ, 名前, 読み込む, *, 初期値="", 案内="", 概要="", フォルダドロップ=False, HTML選択=None):
-    画面, 配置 = パネル()
-    カード, 内容 = パネル(余白=18, 種類="card")
+def 読み込み欄(配置, 名前, 読み込む, *, 初期値=""):
+    カード, 内容 = パネル(余白=16, 種類="card")
     配置.addWidget(カード)
-    if 概要:
-        内容.addWidget(ラベル(概要, "muted"))
-    if HTML選択:
-        横並び(内容, ボタン("HTMLを開く", HTML選択), None)
-    入力 = パス欄(内容, 名前, 初期値, フォルダドロップ=フォルダドロップ)
-    if 案内:
-        内容.addWidget(ラベル(案内, "muted"))
+    内容.addWidget(ラベル("保存した結果を読み込む", "section"))
+    入力 = 結果入力()
+    入力.setAccessibleName(名前)
+    入力.setPlaceholderText(名前 + "を入力またはドロップ")
+
+    def browse(html):
+        if html:
+            path, _ = QFileDialog.getOpenFileName(カード, "HTMLを選択", 初期値, "HTML (*.html *.htm)")
+        else:
+            path = QFileDialog.getExistingDirectory(カード, "結果フォルダを選択", 初期値)
+        if path:
+            入力.setText(path)
+
     def 操作():
         読み込む(パス入力値(入力))
 
+    横並び(内容, 入力, ボタン("フォルダ参照", lambda: browse(False)), ボタン("HTML参照", lambda: browse(True)))
     横並び(内容, None, ボタン("読み込む", 操作, 強調=True))
     入力.returnPressed.connect(操作)
-    配置.addStretch()
-    タブ.addTab(画面, "読み込み")
     return 入力
 
 
@@ -253,7 +257,7 @@ def ローカルパス(イベント):
 
 class FolderDrop:
     @staticmethod
-    def ドロップ先(イベント):
+    def ドロップ先(イベント, html=False):
         data = イベント.mimeData()
         urls = data.urls()
         if urls:
@@ -262,8 +266,10 @@ class FolderDrop:
             value = data.text().strip().strip('"')
             if value.lower().startswith("file:"):
                 value = QUrl(value).toLocalFile()
-        if value and Path(value).is_absolute() and Path(value).is_dir():
-            return value
+        if value and Path(value).is_absolute() and (Path(value).is_dir() or (
+            html and Path(value).suffix.lower() in (".html", ".htm") and Path(value).is_file()
+        )):
+            return str(Path(value))
         return None
 
     def dragEnterEvent(self, イベント):
@@ -295,6 +301,12 @@ class FolderDrop:
 
 class フォルダ入力(FolderDrop, QLineEdit):
     pass
+
+
+class 結果入力(フォルダ入力):
+    @staticmethod
+    def ドロップ先(event):
+        return FolderDrop.ドロップ先(event, html=True)
 
 
 class 出力先入力(FolderDrop, QPlainTextEdit):

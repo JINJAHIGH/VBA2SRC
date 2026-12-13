@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QFrame, QGraphicsOpacityEffect, QHBoxLayout, QVBox
 
 from .icon_button import icon, アイコンラベル
 from .motion import 動きを開始, 画面の動き
+from .path_click import PathClick
 from .widgets import ボタン, ラベル
 
 
@@ -36,6 +37,7 @@ class 通知カード(QFrame):
         内容.addWidget(ラベル(見出し, "toastTitle"))
         概要 = " ".join(本文.split())
         説明 = ラベル(概要 if len(概要) <= 155 else 概要[:154] + "…", "toastBody")
+        self.path_click = PathClick(説明, 本文)
         説明.setWordWrap(True)
         説明.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         内容.addWidget(説明)

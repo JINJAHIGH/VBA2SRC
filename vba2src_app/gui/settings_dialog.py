@@ -59,9 +59,9 @@ class 設定画面(QDialog):
         self.names = {}
         form = QFormLayout()
         解析内容.addLayout(form)
-        for key, label in (("出力フォルダ名", "抽出・フォルダ"), ("比較フォルダ名", "比較・フォルダ"),
-                           ("比較HTML名", "比較・HTML"), ("検索フォルダ名", "検索・フォルダ"),
-                           ("GitHTML名", "Git・HTML")):
+        for key, label in (("出力フォルダ名", "抽出・フォルダ"), ("抽出HTML名", "抽出・HTML"),
+                           ("比較フォルダ名", "比較・フォルダ"), ("比較HTML名", "比較・HTML"),
+                           ("検索フォルダ名", "検索・フォルダ"), ("GitHTML名", "Git・HTML")):
             field = QLineEdit()
             field.setPlaceholderText(既定名[key])
             field.setAccessibleName(label)
@@ -71,8 +71,8 @@ class 設定画面(QDialog):
                   "{YYYYMMDD} 日付、{HHmmss} 時刻を組み合わせます。空欄は既定名を使用します。", "hint")
         hint.setWordWrap(True)
         解析内容.addWidget(hint)
-        self.open_html = チェックボックス("HTML出力後、ファイルを開く")
-        self.open_folder = チェックボックス("ファイル出力後、フォルダを開く")
+        self.open_html = チェックボックス("HTML出力完了後にファイルを開く")
+        self.open_folder = チェックボックス("全ファイル出力完了後にフォルダを開く")
         横並び(解析内容, self.open_html, self.open_folder, None)
         self.シートを含む = チェックボックス("Excelシートの内容を取得する")
         解析内容.addWidget(self.シートを含む)

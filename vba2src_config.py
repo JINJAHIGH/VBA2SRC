@@ -20,6 +20,7 @@ Git実行ファイル = ""
 # GUIの既定の出力名。固定の文字列と {filename} {stem} {ext} {YYYYMMDD} {HHmmss} {user} を組み合わせられます。
 出力フォルダ名 = "{filename}_{YYYYMMDD}_{HHmmss}"
 比較フォルダ名 = "比較結果_{YYYYMMDD}_{HHmmss}"
+抽出HTML名 = "{stem}_抽出_{YYYYMMDD}_{HHmmss}.html"
 比較HTML名 = "比較データ_{YYYYMMDD}_{HHmmss}.html"
 検索フォルダ名 = "検索作業_{YYYYMMDD}_{HHmmss}"
 GitHTML名 = "比較データ_{YYYYMMDD}_{HHmmss}.html"

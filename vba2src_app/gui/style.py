@@ -164,9 +164,9 @@ def 外観を適用(設定):
         QLineEdit, QPlainTextEdit, QTableView, QListView {{
             background: {面}; border: 1px solid {枠}; border-radius: 8px; padding: 4px;
         }}
-        QListWidget#resultNavigation::item {{ padding: 8px 7px; border-radius: 6px; }}
-        QListWidget#resultNavigation::item:selected {{ color: {強調}; background: {選択}; }}
-        QListWidget#resultNavigation::item:hover {{ background: {選択}; }}
+        QListWidget#resultNavigation::item {{ padding: 10px 12px; border-radius: 6px; }}
+        QListWidget#resultNavigation::item:selected {{ color: {強調}; background: transparent; }}
+        QListWidget#resultNavigation::item:hover:!selected {{ background: {選択}; }}
         QListWidget#gitCommitHistory::item {{ border-radius: 6px; }}
         QListWidget#gitCommitHistory::item:selected {{ background: {選択}; }}
         QTableWidget::item:selected {{ background: {選択}; color: {文字}; }}

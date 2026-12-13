@@ -12,6 +12,9 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
+    QComboBox,
+    QDialog,
+    QFileDialog,
     QLineEdit,
     QMainWindow,
     QMenu,
@@ -25,26 +28,27 @@ from PySide6.QtWidgets import (
 )
 
 from .. import __version__, preferences
-from ..paths import 結果フォルダ名
+from ..paths import HTML出力名, 結果フォルダ名
 from ..preferences import 設定を保存, 設定を読む
-from .animated_widgets import タブウィジェット, チェックボックス, 進行ラベル
+from .animated_widgets import タブウィジェット, 進行ラベル
 from .icon_button import 丸アイコンボタン
 from .log_view import ログの別窓, 実行ログ
 from .motion import 画面の動き
+from .output_dialog import OutputButton, run_export
+from .path_click import PathClick
 from .sidebar import ThemeReveal, サイドバー
 from .style import 外観を適用
 from .toast import 画面通知
 from .update import 更新確認
 from .widgets import (
+    スクロール欄,
     ドロップ枠,
     パスを開く,
     パス入力値,
-    パス欄,
     パネル,
     ボタン,
     ラベル,
     全形式,
-    出力オプションを配置,
     対応形式,
     横並び,
     読み込み欄,
@@ -97,6 +101,7 @@ class メイン画面(QMainWindow):
         self.進捗.setAccessibleName("処理の進捗")
         self.処理案内 = 進行ラベル()
         self.処理案内.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.path_click = PathClick(self.statusBar())
         self.statusBar().addWidget(self.進捗)
         self.statusBar().addWidget(self.処理案内, 1)
         self.進捗.hide()
@@ -180,161 +185,177 @@ class メイン画面(QMainWindow):
         ドロップ = ドロップ枠()
         ドロップ.ドロップ.connect(self.対象をドロップ)
         入力欄 = QVBoxLayout(ドロップ)
-        入力欄.setContentsMargins(24, 28, 24, 22)
-        入力欄.addWidget(ラベル("Officeファイルをドロップ", "dropTitle"))
-        入力欄.addWidget(ラベル("Excel・Word・Access", "muted"))
-        入力欄.addSpacing(6)
-        self.対象 = パス欄(
-            入力欄, "対象のOfficeファイル", ファイル=True, 選択形式=f"{対応形式};;{全形式}", 見出し=False,
-        )
+        ドロップ.setObjectName("card")
+        入力欄.setContentsMargins(16, 16, 16, 16)
+        入力欄.addWidget(ラベル("対象ファイル・フォルダ", "section"))
+        self.対象 = QLineEdit()
+        self.対象.setAccessibleName("対象ファイル・フォルダ")
         self.対象.setAcceptDrops(False)
-        self.対象.setPlaceholderText("ファイルのパスを入力")
+        self.対象.setPlaceholderText("Officeファイルまたはフォルダを入力またはドロップ")
         self.対象.returnPressed.connect(self.抽出を開始)
-        内容.addWidget(ドロップ)
 
-        オプション, 設定配置 = パネル(余白=18, 種類="card")
-        self.ファイル出力 = チェックボックス("ファイル出力", 青=True)
-        設定配置.addWidget(self.ファイル出力)
-        保存欄, 保存配置 = パネル(余白=0)
-        self.保存先 = パス欄(保存配置, "出力先フォルダ", self.設定.保存先, 出力先=True)
-        self.保存先.setPlaceholderText("空欄の場合は対象ファイルと同じフォルダ")
-        self.出力フォルダ名 = QLineEdit(self.設定.出力フォルダ名)
-        self.出力フォルダ名.setAccessibleName("出力フォルダ名の書式")
-        self.出力フォルダ名.setPlaceholderText(preferences.既定名["出力フォルダ名"])
-        横並び(保存配置, ラベル("出力フォルダ名"), self.出力フォルダ名)
-        タグ = ラベル(
-            "{filename} ファイル名（拡張子付き）  ／  {stem} 拡張子なし  ／  {ext} 拡張子\n"
-            "{YYYYMMDD} 日付  ／  {HHmmss} 時刻  ／  {YYYY} 年  {MM} 月  {DD} 日  {HH} 時  {mm} 分  {ss} 秒",
-            "hint",
-        )
-        タグ.setWordWrap(True)
-        保存配置.addWidget(タグ)
-        self.出力名プレビュー = ラベル("", "muted")
-        self.出力名プレビュー.setWordWrap(True)
-        保存配置.addWidget(self.出力名プレビュー)
-        self.出力フォルダ名.textChanged.connect(self.出力名を更新)
-        self.対象.textChanged.connect(self.出力名を更新)
-        self.出力名を更新()
-        self.まとめ = チェックボックス("モジュール別テキストファイル生成")
-        self.ログ = チェックボックス("詳細ログを保存する")
-        出力オプションを配置(保存配置, self.まとめ, self.ログ)
-        設定配置.addWidget(保存欄)
-        保存欄.hide()
-        内容.addWidget(オプション)
-        実行 = ボタン("抽出して表示", self.抽出を開始, 強調=True)
-        self.ファイル出力.toggled.connect(lambda 保存: (
-            保存欄.setVisible(保存), 実行.setText("出力を実行" if 保存 else "抽出して表示")
-        ))
-        横並び(内容, None, 実行)
+        def browse(folder):
+            if folder:
+                path = QFileDialog.getExistingDirectory(self, "対象フォルダを選択")
+            else:
+                path, _ = QFileDialog.getOpenFileName(self, "対象ファイルを選択", "", f"{対応形式};;{全形式}")
+            if path:
+                self.対象.setText(path)
+
+        横並び(入力欄, self.対象, ボタン("ファイル参照", lambda: browse(False)), ボタン("フォルダ参照", lambda: browse(True)))
+        for formats in (
+            "Excel 97以降　.xls .xla　／　2007以降　.xlsx .xlsm .xlsb .xltm .xlam .xltx",
+            "Word 97以降　.doc .dot　／　2007以降　.docx .docm .dotx .dotm",
+            "Access 2002–2003形式　.mdb　／　2007以降　.accdb",
+        ):
+            label = ラベル(formats, "muted")
+            label.setWordWrap(True)
+            入力欄.addWidget(label)
+        内容.addWidget(ドロップ)
+        横並び(内容, None, ボタン("抽出を実行", self.抽出を開始, 強調=True))
+        self.結果パス = 読み込み欄(内容, "抽出HTMLまたは抽出結果フォルダ", self.結果を読む, 初期値=self.設定.保存先)
         内容.addStretch()
-        タブ.addTab(抽出, "抽出設定")
+        タブ.addTab(スクロール欄(抽出), "抽出設定")
 
         結果, 結果配置 = パネル()
         self.結果ビュー = None
         self.結果配置 = 結果配置
-        self.結果案内 = ラベル("「抽出設定」で抽出するか、「読み込み」で保存済みの結果を選択してください。", "muted")
+        self.結果案内 = ラベル("「抽出設定」で抽出するか、保存済みのフォルダまたはHTMLを読み込んで表示してください。", "muted")
         self.結果操作 = QWidget()
         操作 = QVBoxLayout(self.結果操作)
         操作.setContentsMargins(0, 0, 0, 0)
-        self.結果フォルダ = ボタン("出力フォルダを開く", lambda: self.フォルダを表示(self.結果ビュー.結果.フォルダ))
-        self.プロジェクト配置 = 横並び(操作, ラベル("プロジェクト"), None,
-             self.結果フォルダ, ボタン("クリア", self.結果をクリア))
+        self.items = []
+        self.sources = QComboBox()
+        self.sources.setMinimumContentsLength(24)
+        self.sources.setAccessibleName("抽出対象ファイル")
+        self.sources.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.sources.currentIndexChanged.connect(self.show_source)
+        self.全出力 = OutputButton("全ファイル出力", lambda folder: self.export(False, folder))
+        self.HTML出力 = OutputButton("HTML出力", lambda folder: self.export(True, folder))
+        self.HTML出力.setObjectName("accent")
+        横並び(操作, self.sources, self.全出力, self.HTML出力, ボタン("クリア", self.結果をクリア)).setStretch(0, 1)
+        self.プロジェクト配置 = 横並び(操作, ラベル("プロジェクト"), None)
         self.結果操作.hide()
         結果配置.addWidget(self.結果案内)
         結果配置.addWidget(self.結果操作)
         結果配置.addStretch()
         タブ.addTab(結果, "結果")
-        self.結果パス = 読み込み欄(
-            タブ, "抽出結果フォルダ", self.結果を読む, 初期値=self.設定.保存先,
-            概要="過去に保存した抽出結果フォルダを読み込み、画面に表示します。",
-            案内="「入力情報.json」があるフォルダを指定するか、入力欄へドロップしてください。",
-            フォルダドロップ=True,
-        )
         return 画面
 
     def 対象をドロップ(self, 一覧):
-        if len(一覧) != 1 or not Path(一覧[0]).is_file():
-            self.状態を表示("対象ファイルを1件だけドロップしてください。")
+        if len(一覧) != 1 or not Path(一覧[0]).exists():
+            self.状態を表示("ファイルかフォルダを1件だけドロップしてください。")
             return
         self.対象.setText(一覧[0])
         self.状態を表示("抽出する準備ができました。")
 
-    def 出力名を更新(self):
-        try:
-            名前 = 結果フォルダ名(Path(パス入力値(self.対象)).name or "ツール名.xlsm",
-                         self.出力フォルダ名.text().strip() or preferences.既定名["出力フォルダ名"])
-            self.出力名プレビュー.setText("フォルダ名の例  " + 名前)
-        except ValueError:
-            self.出力名プレビュー.setText("フォルダ名のタグと波括弧を確認してください。")
+    def confirm(self, message, first, second):
+        dialog = QDialog(self)
+        dialog.setWindowTitle("抽出の確認")
+        layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(24, 20, 24, 20)
+        layout.setSpacing(18)
+        layout.addWidget(ラベル(message))
+        primary = ボタン(second, dialog.accept, 強調=True)
+        primary.setDefault(True)
+        横並び(layout, None, ボタン(first, lambda: dialog.done(2)), primary)
+        result = dialog.exec()
+        dialog.deleteLater()
+        return result
 
     def 抽出を開始(self):
-        対象 = パス入力値(self.対象)
-        if not 対象:
-            self.状態を表示("対象ファイルを指定してください。")
-            self.対象.setFocus()
+        from .extraction import scan
+
+        value = パス入力値(self.対象)
+        if not value:
+            self.状態を表示("対象ファイルまたはフォルダを指定してください。")
             return
-        保存 = self.ファイル出力.isChecked()
-        保存先 = パス入力値(self.保存先) or None
-        ログ, まとめ = self.ログ.isChecked(), self.まとめ.isChecked()
-        シートを含む = self.設定.シートを含む
-        出力名 = self.出力フォルダ名.text().strip() or preferences.既定名["出力フォルダ名"]
-        if 保存:
-            try:
-                結果フォルダ名(Path(対象).name, 出力名)
-            except ValueError:
-                self.状態を表示("出力フォルダ名のタグと波括弧を確認してください。")
-                self.出力フォルダ名.setFocus()
-                return
-            if 出力名 != self.設定.出力フォルダ名:
-                try:
-                    設定を保存(replace(設定を読む(), 出力フォルダ名=出力名))
-                    self.設定 = replace(self.設定, 出力フォルダ名=出力名)
-                except OSError:
-                    self.状態を表示("出力フォルダ名の設定を保存できませんでした。")
-
-        def 処理():
-            from ..run import 抽出を実行
-            from .results import 結果を読む, 閲覧結果を作成
-
-            実行 = 抽出を実行(
-                対象, 保存先, 詳細ログ=ログ, 種類別出力=まとめ, 保存=保存,
-                出力名=出力名, シートを含む=シートを含む,
-            )
-            結果 = None
-            if 実行.フォルダ and (実行.フォルダ / "入力情報.json").is_file():
-                結果 = 結果を読む(実行.フォルダ)
-            elif not 保存 and 実行.結果 is not None:
-                結果 = 閲覧結果を作成(実行.結果)
-            return 実行, 結果
-
-        self.処理を開始("VBAソースと設定を抽出しています…", 処理, self.抽出を完了)
-
-    def 抽出を完了(self, 応答):
-        実行, 結果 = 応答
-        if 結果:
-            self.結果を表示(結果)
-        if 実行.メッセージ:
-            案内 = 実行.メッセージ + (f"  保存先：{実行.フォルダ}" if 実行.フォルダ else "")
+        root = Path(value)
+        if root.is_dir():
+            self.処理を開始("対象ファイルを数えています…", lambda: scan(root),
+                        lambda result: self.choose_files(root, *result))
         else:
-            案内 = f"抽出結果：{実行.結果.状態}"
-            if 結果 and 結果.フォルダ is None:
-                案内 += "  ・  閲覧のみ"
-            if 実行.終了コード == 3:
-                案内 += "  ・  概要の「事象の詳細」を確認してください。"
-        水準 = "ERROR" if 実行.メッセージ or 実行.結果.状態 == "失敗" else "WARNING" if 実行.終了コード == 3 else "INFO"
-        self.状態を表示(案内 + (f"  ・  {実行.設定の注意}" if 実行.設定の注意 else ""), 水準=水準)
+            self.start_files(root, [root])
+
+    def choose_files(self, root, direct, nested, subfolders):
+        if subfolders:
+            answer = self.confirm(
+                f"サブフォルダもすべて対象にしますか？\n\nはい　　{len(direct) + len(nested)}ファイル（サブフォルダを含む）"
+                f"\nいいえ　{len(direct)}ファイル（直下のみ）", "はい", "いいえ")
+            if not answer:
+                self.状態を表示("抽出をキャンセルしました。")
+                return
+            if answer == 2:
+                direct = direct + nested
+        self.start_files(root, direct)
+
+    def start_files(self, root, paths):
+        from .extraction import extract
+
+        if not paths:
+            self.状態を表示("対象のOfficeファイルがありません。", 水準="WARNING")
+            return
+        if len(paths) >= 5 and self.confirm(
+                f"{len(paths)}ファイルを抽出しようとしています。\n続行しますか？", "キャンセル", "続行") != 1:
+            self.状態を表示("抽出をキャンセルしました。")
+            return
+        sheets = self.設定.シートを含む
+
+        def done(result):
+            items, warnings = result
+            if items:
+                self.show_items(items, root)
+            message = f"抽出結果：{len(items)}ファイル"
+            if len(items) == 1:
+                message += "　" + items[0].view.入力.get("取得状態", "")
+            if warnings:
+                message += f"　要確認 {len(warnings)}件\n" + "\n".join(warnings)
+            self.状態を表示(message, 水準="WARNING" if warnings else "INFO")
+
+        self.処理を開始("VBAソースと設定を抽出しています…",
+                    lambda: extract(paths, sheets, self.進捗を通知, root), done)
 
     def 結果を読む(self, パス):
-        from .results import 結果を読む
+        from .extraction import load
 
-        if パス:
-            self.処理を開始("結果フォルダを読み込んでいます…", lambda: 結果を読む(パス), self.読込を完了)
-        else:
-            self.状態を表示("結果フォルダを指定してください。")
+        if not パス:
+            self.状態を表示("抽出HTMLまたは結果フォルダを指定してください。")
+            return
 
-    def 読込を完了(self, 結果):
-        self.結果を表示(結果)
-        self.状態を表示(f"{結果.入力.get('元ファイル名', 結果.フォルダ.name)} の結果を表示しています。")
+        def done(items):
+            self.show_items(items, Path(パス))
+            self.結果パス.setText(str(パス))
+            self.状態を表示(f"{len(items)}ファイルを読み込みました。 {パス}")
+
+        self.処理を開始("抽出結果を読み込んでいます…", lambda: load(パス), done)
+
+    def show_items(self, items, source):
+        self.items = items
+        self.source = source
+        self.結果パス.clear()
+        self.sources.clear()
+        self.sources.addItems([f"{index} / {len(items)}　{item.label or item.name}" for index, item in enumerate(items, 1)])
+        self.sources.setToolTip("対象を切り替えて表示します。出力には全件を含めます。")
+
+    def show_source(self, index):
+        if index >= 0:
+            self.結果を表示(self.items[index].view)
+
+    def export(self, html, folder):
+        from .extraction import export
+
+        if self.処理中 or not self.items:
+            return
+        items, settings = self.items, self.設定
+        source = items[0].name if len(items) == 1 else self.source.stem
+        name = (HTML出力名(source, settings.抽出HTML名) if html else
+                結果フォルダ名(source, settings.出力フォルダ名))
+        initial = settings.保存先 or str(self.source.parent)
+
+        def write(root, modules, logs):
+            return export(root, items, source, settings, html, modules, logs)
+
+        run_export(self, html, folder, initial, name, bool(items[0].log), write)
 
     def 結果を表示(self, 結果):
         if self.結果ビュー is None:
@@ -351,8 +372,6 @@ class メイン画面(QMainWindow):
             self.結果配置.takeAt(self.結果配置.count() - 1)
             self.結果配置.addWidget(self.結果ビュー, 1)
         self.結果ビュー.結果を表示(結果)
-        self.結果パス.setText(str(結果.フォルダ) if 結果.フォルダ else "")
-        self.結果フォルダ.setEnabled(結果.フォルダ is not None)
         self.検索ボタン.setEnabled(bool(結果.保存ファイル))
         self.結果案内.hide()
         self.結果操作.show()
@@ -360,6 +379,8 @@ class メイン画面(QMainWindow):
         self.抽出タブ.setCurrentIndex(1)
 
     def 結果をクリア(self):
+        self.items = []
+        self.sources.clear()
         self.結果ビュー.クリア()
         self.結果ビュー.hide()
         self.結果操作.hide()
@@ -594,11 +615,9 @@ class メイン画面(QMainWindow):
     def 設定を反映(self, 設定, *, 通知=True, reveal=False):
         self.theme_reveal.clear()
         snapshot = self.grab() if reveal and 設定.アニメーション and self.isVisible() else None
-        for 欄 in (self.保存先, *(画面.出力先 for 画面 in self.一括 if 画面 is not None and 画面.検索)):
+        for 欄 in (画面.出力先 for 画面 in self.一括 if 画面 is not None and 画面.検索):
             if パス入力値(欄) == self.設定.保存先:
                 欄.setText(設定.保存先)
-        if self.出力フォルダ名.text() == self.設定.出力フォルダ名:
-            self.出力フォルダ名.setText(設定.出力フォルダ名)
         解析設定変更 = (
             self.設定.シートを含む != 設定.シートを含む
             or self.設定.VBA保存差分を無視 != 設定.VBA保存差分を無視

@@ -4,8 +4,8 @@ import json
 from collections import defaultdict
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, QSignalBlocker, Qt
-from PySide6.QtGui import QColor, QTextCursor
+from PySide6.QtCore import QEasingCurve, QPoint, QRectF, QSignalBlocker, Qt, QVariantAnimation
+from PySide6.QtGui import QColor, QPainter, QTextCursor
 from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
@@ -20,10 +20,12 @@ from PySide6.QtWidgets import (
 )
 
 from ..console import 表示値
+from .animated_widgets import glass_selection
 from .code_language import UTF16長, コードの言語
 from .code_navigation import コード欄
 from .diagnostics import VBA取得状況を取得, 診断の詳細を取得
 from .minimap import ミニマップ
+from .motion import 動きを開始
 from .results import 保存パスを取得
 from .style import コード書体
 from .widgets import パネル, ラベル, 横並び, 表, 表を更新, 読み取り欄
@@ -226,6 +228,34 @@ class 一覧画面(QWidget):
         self.詳細を表示(内容)
 
 
+class ResultNavigation(QListWidget):
+    def __init__(self):
+        super().__init__()
+        self.slide = QVariantAnimation(self, duration=245)
+        self.slide.setEasingCurve(QEasingCurve.Type.InOutCubic)
+        self.slide.valueChanged.connect(lambda _: self.viewport().update())
+        self.currentItemChanged.connect(self.move_selection)
+        self.verticalScrollBar().valueChanged.connect(lambda _: self.slide.stop())
+
+    def move_selection(self, item, previous):
+        if previous is None or item is None or not self.isVisible():
+            return
+        start = self.slide.currentValue() if self.slide.state() == self.slide.State.Running else self.visualItemRect(previous)
+        self.slide.stop()
+        self.slide.setStartValue(start)
+        self.slide.setEndValue(self.visualItemRect(item))
+        動きを開始(self.slide)
+
+    def paintEvent(self, event):
+        if self.currentItem() is not None:
+            rect = (self.slide.currentValue() if self.slide.state() == self.slide.State.Running
+                    else self.visualItemRect(self.currentItem()))
+            painter = QPainter(self.viewport())
+            glass_selection(painter, QRectF(rect).adjusted(4, 3, -4, -4), 11)
+            painter.end()
+        super().paintEvent(event)
+
+
 class 結果ビュー(QWidget):
     def __init__(self, 設定, 処理を開始=None):
         super().__init__()
@@ -240,7 +270,7 @@ class 結果ビュー(QWidget):
         self.プロジェクト欄.currentIndexChanged.connect(self.プロジェクトを表示)
         配置 = QHBoxLayout(self)
         配置.setContentsMargins(0, 0, 0, 0)
-        self.ナビ = QListWidget()
+        self.ナビ = ResultNavigation()
         self.ナビ.setAccessibleName("抽出結果の表示項目")
         self.ナビ.setObjectName("resultNavigation")
         self.ナビ.setFixedWidth(max(150, self.fontMetrics().horizontalAdvance("条件付きコンパイル") + 38))
@@ -320,7 +350,7 @@ class 結果ビュー(QWidget):
         閲覧 = 結果.閲覧内容 is not None
         画面.行を設定(
             [(パス.as_posix(),) for パス in 結果.保存ファイル],
-            "閲覧のみ" if 閲覧 else "結果フォルダ内の出力",
+            "抽出内容" if 閲覧 else "結果フォルダ内の出力",
             lambda 番号: self.ファイルを読む(結果.保存ファイル[番号]),
             パス一覧=結果.保存ファイル, 識別子=結果.フォルダ or 結果.入力.get("元ファイル名"),
             全文を取得=lambda 番号: ファイル本文を読む(結果, 結果.保存ファイル[番号], 全文=True),

@@ -21,6 +21,7 @@ def 既定名を読む():
     names = {
         "出力フォルダ名": 既定の結果フォルダ名,
         "比較フォルダ名": "比較結果_{YYYYMMDD}_{HHmmss}",
+        "抽出HTML名": "{stem}_抽出_{YYYYMMDD}_{HHmmss}.html",
         "比較HTML名": "比較データ_{YYYYMMDD}_{HHmmss}.html",
         "検索フォルダ名": "検索作業_{YYYYMMDD}_{HHmmss}",
         "GitHTML名": "比較データ_{YYYYMMDD}_{HHmmss}.html",
@@ -58,6 +59,7 @@ class GUI設定:
     シートを含む: bool = True
     出力フォルダ名: str = 既定名["出力フォルダ名"]
     比較フォルダ名: str = 既定名["比較フォルダ名"]
+    抽出HTML名: str = 既定名["抽出HTML名"]
     比較HTML名: str = 既定名["比較HTML名"]
     検索フォルダ名: str = 既定名["検索フォルダ名"]
     GitHTML名: str = 既定名["GitHTML名"]
