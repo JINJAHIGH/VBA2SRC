@@ -9,10 +9,8 @@ from PySide6.QtGui import (
     QBrush,
     QColor,
     QFontMetricsF,
-    QKeySequence,
     QPainter,
     QPen,
-    QShortcut,
     QTextCursor,
     QTextFormat,
 )
@@ -173,12 +171,6 @@ class 差分コード(コード欄):
         self.配色を反映(設定.外観 == "dark")
         self.updateRequest.connect(self.スクロール更新)
         self.verticalScrollBar().valueChanged.connect(self.表示位置を更新)
-        if コメントを開く:
-            for key in ("Ctrl+Return", "Ctrl+Enter"):
-                shortcut = QShortcut(QKeySequence(key), self)
-                shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
-                shortcut.setAutoRepeat(False)
-                shortcut.activated.connect(self.選択範囲を開く)
         self.番号欄を配置()
 
     def 配色を反映(self, ダーク):
@@ -491,6 +483,15 @@ class 差分コード(コード欄):
             メニュー.addAction(コメント印(), "コメントを追加\tCtrl+Enter", lambda: self.コメントを開く(*範囲))
         メニュー.exec(イベント.globalPos())
         メニュー.deleteLater()
+
+    def keyPressEvent(self, event):
+        if (self.コメントを開く and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+                and event.modifiers() & Qt.KeyboardModifier.ControlModifier and self.textCursor().hasSelection()):
+            event.accept()
+            if not event.isAutoRepeat():
+                self.選択範囲を開く()
+            return
+        super().keyPressEvent(event)
 
     def 選択範囲を開く(self):
         範囲 = self.選択範囲()

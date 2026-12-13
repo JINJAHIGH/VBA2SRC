@@ -76,7 +76,7 @@ class メイン画面(QMainWindow):
         for _ in range(3):
             self.ページ.addWidget(QWidget())
         self.ナビボタン = QButtonGroup(self)
-        pages = (("ファイル抽出", "file-code"), ("比較", "clone"),
+        pages = (("ファイル抽出", "file-lines"), ("比較", "clone"),
                  ("検索", "magnifying-glass"), ("Git", "code-branch"))
         for 番号, (名前, symbol) in enumerate(pages):
             選択 = 本体.追加(名前, symbol, lambda _, i=番号: self.画面を切り替える(i), beta=番号 >= 2)
@@ -196,7 +196,7 @@ class メイン画面(QMainWindow):
         self.ファイル出力 = チェックボックス("ファイル出力", 青=True)
         設定配置.addWidget(self.ファイル出力)
         保存欄, 保存配置 = パネル(余白=0)
-        self.保存先 = パス欄(保存配置, "出力先フォルダ", self.設定.保存先)
+        self.保存先 = パス欄(保存配置, "出力先フォルダ", self.設定.保存先, 出力先=True)
         self.保存先.setPlaceholderText("空欄の場合は対象ファイルと同じフォルダ")
         self.出力フォルダ名 = QLineEdit(self.設定.出力フォルダ名)
         self.出力フォルダ名.setAccessibleName("出力フォルダ名の書式")
@@ -261,7 +261,8 @@ class メイン画面(QMainWindow):
 
     def 出力名を更新(self):
         try:
-            名前 = 結果フォルダ名(Path(パス入力値(self.対象)).name or "ツール名.xlsm", self.出力フォルダ名.text().strip())
+            名前 = 結果フォルダ名(Path(パス入力値(self.対象)).name or "ツール名.xlsm",
+                         self.出力フォルダ名.text().strip() or preferences.既定名["出力フォルダ名"])
             self.出力名プレビュー.setText("フォルダ名の例  " + 名前)
         except ValueError:
             self.出力名プレビュー.setText("フォルダ名のタグと波括弧を確認してください。")

@@ -4,10 +4,12 @@ import json
 from dataclasses import dataclass, field
 from datetime import datetime
 from difflib import SequenceMatcher
+from io import StringIO
 from pathlib import Path
 
 from .file_content import 通常ファイル情報
 from .formats import 対応拡張子 as 対応拡張子
+from .model import 抽出結果
 from .output import 抽出出力を列挙
 from .paths import 安全な保存名, 日本時間
 from .run import 抽出を実行
@@ -28,6 +30,7 @@ class 抽出項目:
     比較対象外: frozenset = frozenset()
     更新日時: str | None = None
     元ファイル情報: dict[Path, tuple[str, int]] = field(default_factory=dict)
+    保存用抽出: list[tuple[Path, 抽出結果 | None, str]] = field(default_factory=list, repr=False)
 
 
 def パス一覧を読む(本文, *, フォルダを許可=False):
@@ -146,7 +149,9 @@ def 一括抽出(パス一覧, フォルダ, 進捗, *, まとめ=False, 詳細�
 
 
 def Officeを抽出(パス, フォルダ, *, まとめ=False, 詳細ログ=False, シートを含む=False, VBA保存差分を無視=False):
-    実行 = 抽出を実行(パス, フォルダ, 種類別出力=まとめ, 詳細ログ=詳細ログ, 保存=フォルダ is not None,
+    log = StringIO() if フォルダ is None else None
+    実行 = 抽出を実行(パス, フォルダ, 種類別出力=まとめ, 詳細ログ=詳細ログ or log is not None,
+                 ログ出力=log, 保存=フォルダ is not None,
                  シートを含む=シートを含む)
     診断 = 実行.メッセージ
     if 実行.結果:
@@ -164,7 +169,8 @@ def Officeを抽出(パス, フォルダ, *, まとめ=False, 詳細ログ=False
     except (OSError, ValueError) as 例外:
         比較, 検索 = {}, {}
         状態, 診断 = "失敗", f"抽出内容を読み込めませんでした。{例外}"
-    return 抽出項目(パス, 実行.フォルダ, 状態, 診断, 比較, 検索)
+    data = [(パス, 実行.結果, log.getvalue())] if log is not None else []
+    return 抽出項目(パス, 実行.フォルダ, 状態, 診断, 比較, 検索, 保存用抽出=data)
 
 
 def 比較に使う内容(基準, 対象):

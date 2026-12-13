@@ -54,7 +54,7 @@ class 設定画面(QDialog):
         タブ.addTab(self.保護設定, "定型パスワード")
         self.ログ = ログ画面(親.実行ログ, 別窓を開く=親.ログを開く)
         タブ.addTab(self.ログ, "ログ")
-        self.保存先 = パス欄(解析内容, "既定の出力先フォルダ", フォルダドロップ=True)
+        self.保存先 = パス欄(解析内容, "既定の出力先フォルダ", 出力先=True)
         解析内容.addWidget(ラベル("既定の出力フォルダ名・ファイル名", "section"))
         self.names = {}
         form = QFormLayout()

@@ -72,9 +72,11 @@ def フォルダ結果を作成(フォルダ, 結果一覧, モード):
     内容 = {}
     除外 = set()
     明細 = []
+    exports = []
     成功数 = 0
     要確認数 = 0
     for 結果 in 結果一覧:
+        exports.extend(結果.保存用抽出)
         パス = 結果.パス
         相対 = パス.relative_to(フォルダ)
         VBA抽出 = モード == "自動" and パス.suffix.lower() in 対応拡張子
@@ -93,7 +95,7 @@ def フォルダ結果を作成(フォルダ, 結果一覧, モード):
             内容[相対] = 結果.比較内容[ファイル内容]
     状態 = "成功" if not 要確認数 else ("一部成功" if 成功数 else "失敗")
     診断 = f"確認が必要なファイル {要確認数} 件" if 要確認数 else ""
-    return 抽出項目(フォルダ, None, 状態, 診断, 内容, {}, tuple(明細), frozenset(除外))
+    return 抽出項目(フォルダ, None, 状態, 診断, 内容, {}, tuple(明細), frozenset(除外), 保存用抽出=exports)
 
 
 def 比較を実行(本文, モード, 出力先, 出力名, 進捗, *, まとめ=False, 詳細ログ=False, シートを含む=False, VBA保存差分を無視=True):

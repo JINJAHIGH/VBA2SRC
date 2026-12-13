@@ -1,6 +1,7 @@
 """比較と検索の入力を組み立て、共通処理の結果を画面に結びつける。"""
 
 from collections import Counter, defaultdict
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
@@ -33,8 +34,8 @@ from .comparison_list import 差分状態役割, 比較パスの描画
 from .git_controls import 絞り込みアイコン
 from .icon_button import icon, アイコンのヒント, 丸アイコンボタン
 from .motion import 動きを開始
+from .output_dialog import OutputButton, OutputDialog
 from .widgets import (
-    比較HTML保存先を選ぶ,
     コメント印,
     スクロール欄,
     パスを開く,
@@ -153,7 +154,7 @@ class 一括画面(QWidget):
         if self.検索:
             出力枠, 出力配置 = パネル(余白=16, 種類="card")
             配置.addWidget(出力枠)
-            self.出力先 = パス欄(出力配置, "出力先フォルダ", self.アプリ.設定.保存先)
+            self.出力先 = パス欄(出力配置, "出力先フォルダ", self.アプリ.設定.保存先, 出力先=True)
             self.まとめ = チェックボックス("モジュール別テキストファイル生成")
             self.ログ = チェックボックス("詳細ログを保存する")
             横並び(出力配置, self.まとめ, self.ログ, None)
@@ -329,12 +330,14 @@ class 一括画面(QWidget):
         非表示.setCheckable(True)
         非表示.toggled.connect(self.印を切替)
         コメント設定.setMenu(メニュー)
-        self.HTMLボタン = ボタン("HTML出力", self.HTMLを出力, 強調=True)
+        self.HTMLボタン = OutputButton("HTML出力", self.HTMLを出力)
+        self.HTMLボタン.setObjectName("accent")
+        self.ファイル出力ボタン = OutputButton("ファイル出力", lambda folder: self.export(False, folder))
         self.コメント一覧ボタン = ボタン("コメント一覧", self.コメント欄を切替)
         self.コメント一覧ボタン.hide()
         コメント設定.hide()
         self.検索ボタン = 丸アイコンボタン("magnifying-glass", "比較内を検索 (Ctrl+F)", self.検索を開く, 白背景=True)
-        横並び(配置, self.全件, None, self.検索ボタン, self.コメント一覧ボタン, コメント設定, self.HTMLボタン)
+        横並び(配置, self.全件, None, self.検索ボタン, self.コメント一覧ボタン, コメント設定, self.ファイル出力ボタン, self.HTMLボタン)
         self.元ファイル = {}
         self.並び順 = QComboBox()
         self.並び順.setAccessibleName("ファイルの並び順")
@@ -526,6 +529,7 @@ class 一括画面(QWidget):
         self.元ファイル = {}
         self.表示パス = None
         self.HTMLボタン.setEnabled(基準 >= 0 and 対象 >= 0)
+        self.ファイル出力ボタン.setEnabled(基準 >= 0 and 対象 >= 0)
         self.入替ボタン.setEnabled(基準 >= 0 and 対象 >= 0 and 基準 != 対象
                               and self.記録 is not None and self.記録.旧版差分 is None)
         アイコンのヒント(
@@ -544,7 +548,7 @@ class 一括画面(QWidget):
                 左, 右 = (self.結果[番号] for 番号 in self.比較組)
                 self.元ファイル = 元ファイルの一覧(self.比較ファイル, 左, 右, self.記録.モード)
                 件数 = sum(項目.状態 != "同一" for 項目 in self.比較ファイル.values())
-                案内 = "保存済み差分  ・  " if 旧版 else "HTML出力で保存  ・  " if self.ルート is None else ""
+                案内 = "保存済み差分  ・  " if 旧版 else "出力ボタンで保存  ・  " if self.ルート is None else ""
                 self.案内.setText(f"{案内}差分のあるファイル {件数} 件 / 全 {len(self.比較ファイル)} 件")
         self.検索ボタン.setEnabled(bool(self.比較ファイル))
         self.並び順.setEnabled(bool(self.元ファイル))
@@ -790,25 +794,57 @@ class 一括画面(QWidget):
         親 = self.差分.別窓 if self.差分.別窓.isVisible() else self
         コメント画面(親, 位置, 既存, 確定).exec()
 
-    def HTMLを出力(self):
-        from ..comparison_html import 現在の比較をHTML保存
+    def HTMLを出力(self, folder=None):
+        self.export(True, folder)
 
-        if self.記録 is None or self.アプリ.処理中:
+    def export(self, html, folder):
+        from ..comparison_export import export_folder, export_html
+        from ..paths import HTML出力名, 結果フォルダ名
+        from ..preferences import 設定を保存
+
+        app = self.アプリ
+        if app.処理中 or self.記録 is None:
             return
-        パス = 比較HTML保存先を選ぶ(self, Path(self.ルート or self.アプリ.設定.保存先 or "."))
-        if パス is None:
-            return
-        記録, 比較組, 全件, 表示パス = self.記録, self.比較組, self.全件.isChecked(), self.表示パス
+        settings = app.設定
+        record = self.記録
+        pair, show_all, selected = self.比較組, self.全件.isChecked(), self.表示パス
+        key = "HTMLを開く" if html else "比較フォルダを開く"
+        open_after = getattr(settings, key)
+        modules = logs = False
+        if folder is None:
+            source = record.結果[pair[0] if html else 0].パス
+            name = (HTML出力名(source.name, settings.比較HTML名) if html else
+                    結果フォルダ名(source.name, settings.比較フォルダ名))
+            initial = settings.保存先 or str(self.ルート or "")
+            if not initial and record.旧版差分 is None:
+                initial = str(source.parent)
+            dialog = OutputDialog(self, html, initial, name, open_after,
+                                  any(item.保存用抽出 for item in record.結果))
+            dialog.finished.connect(dialog.deleteLater)
+            if not dialog.exec():
+                return
+            folder = パス入力値(dialog.folder)
+            modules, logs = dialog.modules.isChecked(), dialog.logs.isChecked()
+            if dialog.open_after.isChecked() != open_after:
+                open_after = dialog.open_after.isChecked()
+                settings = replace(settings, **{key: open_after})
+                try:
+                    設定を保存(settings)
+                except OSError as error:
+                    app.状態を表示(f"出力設定を保存できません。{error}", 水準="ERROR")
+                    return
+                app.設定 = settings
 
-        他の対象 = tuple(i for i in range(1, len(記録.結果))
-                     if 記録.旧版差分 is not None and i != 比較組[1])
+        def write():
+            root = Path(folder).resolve()
+            if html:
+                return export_html(root, settings, record, pair, show_all, selected)
+            return export_folder(root, settings, record, modules, logs)
 
-        def 完了(_):
-            案内 = "HTMLを保存しました。" if パスを開く(パス) else "HTMLを保存しました。ブラウザーで開けませんでした。"
-            self.アプリ.状態を表示(f"{案内}{パス}", 通知=True)
+        def done(path):
+            message = "出力しました。"
+            if open_after and not パスを開く(path):
+                message = "出力しましたが、開けませんでした。"
+            app.状態を表示(f"{message} {path}", 通知=True)
 
-        self.アプリ.処理を開始(
-            "現在の比較をHTMLに出力しています…",
-            lambda: 現在の比較をHTML保存(パス, 記録, *比較組, 全件=全件, 選択=表示パス, 他の対象=他の対象),
-            完了,
-        )
+        app.処理を開始("比較結果を出力しています…", write, done)

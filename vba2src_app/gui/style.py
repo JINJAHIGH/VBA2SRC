@@ -102,10 +102,9 @@ def 外観を適用(設定):
         QPushButton#sidebarToggle:hover {{ background: {選択}; border-color: {選択枠}; }}
         QLabel#brand {{ font-size: 13pt; font-weight: 700; }}
         QLabel#sidebarVersion {{ color: {補助}; font-size: 8pt; }}
-        QFrame#comparisonFileFilter {{ background: {面}; border: 1px solid {枠}; border-radius: 12px; }}
         QFrame#filterHighlight {{ background: {選択}; border-radius: 7px; }}
         QToolButton#filterArrow {{ background: transparent; padding: 0; border: none; }}
-        QScrollArea#comparisonFilterChildren {{ background: {面}; border: 1px solid {枠}; border-radius: 8px; }}
+        QScrollArea#comparisonFilterChildren {{ background: {面}; border: none; }}
         QLabel#heading {{ font-size: 22pt; font-weight: 700; }}
         QLabel#dropTitle {{ font-size: 13pt; font-weight: 650; }}
         QLabel#beta {{ background: {選択}; color: {強調}; border-radius: 9px;

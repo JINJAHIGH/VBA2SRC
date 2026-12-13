@@ -33,7 +33,7 @@ class 実行結果:
     設定の注意: str = ""
 
 
-def 抽出を実行(対象パス, 保存先=None, *, 詳細ログ=False, 種類別出力=False, 保存=True, シートを含む=False, 出力名=既定の結果フォルダ名):
+def 抽出を実行(対象パス, 保存先=None, *, 詳細ログ=False, 種類別出力=False, 保存=True, シートを含む=False, 出力名=既定の結果フォルダ名, ログ出力=None):
     """入力を読み取り専用で処理し、画面に依存しない実行結果を返す。"""
     フォルダ = None
     結果 = None
@@ -70,11 +70,14 @@ def 抽出を実行(対象パス, 保存先=None, *, 詳細ログ=False, 種類�
             親 = 保存先の親を決定(対象, 保存先)
             処理段階 = "結果フォルダの作成"
             フォルダ = 結果フォルダを作成(親, 対象.name, 書式=出力名)
-        if 保存 and 詳細ログ:
+        if 詳細ログ and (保存 or ログ出力 is not None):
             処理段階 = "詳細ログの準備"
-            ログフォルダ = フォルダ / "ログ"
-            ログフォルダ.mkdir()
-            ログハンドラー = LFログハンドラー(ログフォルダ / "実行ログ.txt", encoding="utf-8")
+            if 保存:
+                ログフォルダ = フォルダ / "ログ"
+                ログフォルダ.mkdir()
+                ログハンドラー = LFログハンドラー(ログフォルダ / "実行ログ.txt", encoding="utf-8")
+            elif ログ出力 is not None:
+                ログハンドラー = logging.StreamHandler(ログ出力)
             書式 = logging.Formatter("%(asctime)s %(levelname)s %(message)s")
             書式.converter = lambda 時刻: datetime.fromtimestamp(時刻, 日本時間).timetuple()
             ログハンドラー.setFormatter(書式)
@@ -129,7 +132,7 @@ def 抽出を実行(対象パス, 保存先=None, *, 詳細ログ=False, 種類�
             except OSError:
                 ログハンドラー.書込み失敗 = True
 
-    if ログハンドラー and ログハンドラー.書込み失敗 and not メッセージ:
+    if ログハンドラー and getattr(ログハンドラー, "書込み失敗", False) and not メッセージ:
         終了コード = 1
         メッセージ = "LOG_WRITE_FAILED：実行ログを書き込めません。保存先の接続と権限を確認してください。"
     return 実行結果(終了コード, フォルダ, 結果, メッセージ, time.monotonic() - 開始時刻, 設定の注意)

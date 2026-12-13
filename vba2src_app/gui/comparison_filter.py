@@ -14,6 +14,7 @@ from PySide6.QtCore import (
     QVariantAnimation,
     Signal,
 )
+from PySide6.QtGui import QColor, QPainter, QPalette
 from PySide6.QtWidgets import (
     QFrame,
     QGraphicsOpacityEffect,
@@ -87,7 +88,7 @@ class ファイル絞り込み(QFrame):
     変更 = Signal()
 
     def __init__(self, 親):
-        super().__init__(親, Qt.WindowType.Popup)
+        super().__init__(親, Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint)
         self.setObjectName("comparisonFileFilter")
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.highlight = QFrame(self)
@@ -96,7 +97,7 @@ class ファイル絞り込み(QFrame):
         self.highlight.hide()
         self.slide = QPropertyAnimation(self.highlight, b"geometry", self, duration=140)
         self.slide.setEasingCurve(QEasingCurve.Type.OutCubic)
-        self.setFrameShape(QFrame.Shape.StyledPanel)
+        self.setFrameShape(QFrame.Shape.NoFrame)
         self.分類 = [set(), set()]
         self.選択 = set()
         self.親チェック = []
@@ -108,8 +109,8 @@ class ファイル絞り込み(QFrame):
         self.待機 = QTimer(self, interval=260, singleShot=True, timerType=Qt.TimerType.PreciseTimer)
         self.待機.timeout.connect(self.ホバーで展開)
         配置 = QHBoxLayout(self)
-        配置.setContentsMargins(7, 7, 7, 7)
-        配置.setSpacing(5)
+        配置.setContentsMargins(12, 12, 12, 12)
+        配置.setSpacing(15)
         配置.setAlignment(Qt.AlignmentFlag.AlignTop)
         親欄 = QVBoxLayout()
         親欄.setSpacing(3)
@@ -153,6 +154,24 @@ class ファイル絞り込み(QFrame):
         self.透明度.setEasingCurve(QEasingCurve.Type.OutCubic)
         self.透明度.valueChanged.connect(self.位置を更新)
         self.透明度.finished.connect(self.表示を確定)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        palette = self.palette()
+        panel = self.rect().adjusted(5, 4, -5, -7)
+        panel.setRight(self.行[0].geometry().right() + 6)
+        for rect in (panel, self.子欄.geometry().adjusted(-3, -4, 3, 4) if self.子欄.isVisible() else None):
+            if not rect:
+                continue
+            painter.setPen(Qt.PenStyle.NoPen)
+            for size, alpha in ((4, 5), (2, 9), (1, 16)):
+                painter.setBrush(QColor(0, 0, 0, alpha))
+                painter.drawRoundedRect(rect.adjusted(-size, 1-size, size, size+1), 12, 12)
+            painter.setPen(palette.color(QPalette.ColorRole.Mid))
+            painter.setBrush(palette.base())
+            painter.drawRoundedRect(rect, 11, 11)
+        painter.end()
 
     def 対象を設定(self, 一覧):
         self.hide()
@@ -305,6 +324,7 @@ class ファイル絞り込み(QFrame):
     def 大きさを更新(self):
         self.resize(self.layout().sizeHint().expandedTo(self.minimumSizeHint()))
         self.位置を更新(self.windowOpacity())
+        self.update()
 
     def 位置を更新(self, 透明度):
         範囲 = self.parentWidget().screen().availableGeometry()

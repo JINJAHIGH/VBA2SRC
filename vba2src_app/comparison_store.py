@@ -138,7 +138,7 @@ def 入力を保存形式に変換(項目):
     }
 
 
-def 比較記録を保存(記録):
+def 比較記録を保存(記録, *, report=None):
     フォルダ = 記録.フォルダ
     with ファイルを書き出す(フォルダ / 日時ファイル) as ファイル:
         ファイル.write(記録.日時 + "\n")
@@ -148,6 +148,7 @@ def 比較記録を保存(記録):
         フォルダ / 結果ファイル,
         {"schema": 比較形式, "version": 形式バージョン, "id": 記録.識別子,
          "compared_at": 記録.日時, "mode": 記録.モード,
+         **({"report_file": report} if report else {}),
          "targets": [入力を保存形式に変換(項目) for 項目 in 記録.結果]},
     )
 
@@ -254,6 +255,16 @@ def 比較記録を読む(フォルダ):
         記録 = 旧版の比較結果を読む(フォルダ)
     else:
         try:
+            if "report_file" in 値:
+                from .comparison_import import 比較HTMLを読む
+
+                report = フォルダ / 相対パスを読む(値["report_file"])
+                値を確認(report.suffix.lower() in (".html", ".htm") and report.resolve().parent == フォルダ)
+                記録 = 比較HTMLを読む(report)
+                値を確認(記録.識別子 == 値["id"])
+                記録.フォルダ = フォルダ
+                記録.コメント = コメントを読む(記録)
+                return 記録
             日時を確認(値["compared_at"])
             値を確認(値["mode"] in ("自動", "Officeファイル", "通常ファイル"))
             識別子 = str(UUID(値["id"]))

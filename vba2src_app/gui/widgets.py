@@ -3,8 +3,8 @@
 from functools import cache
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, Qt, QUrl, Signal
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtCore import QEvent, QPoint, Qt, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QTextOption
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QFileDialog,
@@ -95,10 +95,13 @@ def スクロール欄(部品):
     return 欄
 
 
-def パス欄(配置, 名前, 初期値="", *, ファイル=False, 選択形式=全形式, 見出し=True, フォルダドロップ=False):
-    入力 = フォルダ入力(初期値) if フォルダドロップ else QLineEdit(初期値)
+def パス欄(配置, 名前, 初期値="", *, ファイル=False, 選択形式=全形式, 見出し=True, フォルダドロップ=False, 出力先=False):
+    if 出力先:
+        入力 = 出力先入力(初期値)
+    else:
+        入力 = フォルダ入力(初期値) if フォルダドロップ else QLineEdit(初期値)
+        入力.setClearButtonEnabled(True)
     入力.setAccessibleName(名前)
-    入力.setClearButtonEnabled(True)
     if 見出し:
         配置.addWidget(ラベル(名前, "section"))
 
@@ -248,18 +251,23 @@ def ローカルパス(イベント):
     return [URL.toLocalFile() for URL in イベント.mimeData().urls() if URL.isLocalFile()]
 
 
-class フォルダ入力(QLineEdit):
+class FolderDrop:
     @staticmethod
     def ドロップ先(イベント):
-        URL一覧 = イベント.mimeData().urls()
-        if len(URL一覧) == 1 and URL一覧[0].isLocalFile():
-            パス = URL一覧[0].toLocalFile()
-            if Path(パス).is_dir():
-                return パス
+        data = イベント.mimeData()
+        urls = data.urls()
+        if urls:
+            value = urls[0].toLocalFile() if len(urls) == 1 and urls[0].isLocalFile() else ""
+        else:
+            value = data.text().strip().strip('"')
+            if value.lower().startswith("file:"):
+                value = QUrl(value).toLocalFile()
+        if value and Path(value).is_absolute() and Path(value).is_dir():
+            return value
         return None
 
     def dragEnterEvent(self, イベント):
-        if not イベント.mimeData().hasUrls():
+        if not イベント.mimeData().hasUrls() and not self.ドロップ先(イベント):
             super().dragEnterEvent(イベント)
         elif self.ドロップ先(イベント):
             イベント.setDropAction(Qt.DropAction.CopyAction)
@@ -268,14 +276,14 @@ class フォルダ入力(QLineEdit):
             イベント.ignore()
 
     def dragMoveEvent(self, イベント):
-        if イベント.mimeData().hasUrls():
+        if self.ドロップ先(イベント):
             イベント.setDropAction(Qt.DropAction.CopyAction)
             イベント.accept()
         else:
             super().dragMoveEvent(イベント)
 
     def dropEvent(self, イベント):
-        if not イベント.mimeData().hasUrls():
+        if not イベント.mimeData().hasUrls() and not self.ドロップ先(イベント):
             super().dropEvent(イベント)
         elif パス := self.ドロップ先(イベント):
             self.setText(パス)
@@ -283,6 +291,47 @@ class フォルダ入力(QLineEdit):
             イベント.accept()
         else:
             イベント.ignore()
+
+
+class フォルダ入力(FolderDrop, QLineEdit):
+    pass
+
+
+class 出力先入力(FolderDrop, QPlainTextEdit):
+    """長いフォルダパスを3行で折り返し、入力値は1件に保つ。"""
+
+    def __init__(self, value):
+        super().__init__()
+        self.setTabChangesFocus(True)
+        self.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        self.setText(value)
+        self.adjust_height()
+
+    def adjust_height(self):
+        self.setFixedHeight(3 * self.fontMetrics().lineSpacing() + 2 * self.frameWidth() + 10)
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() in (QEvent.Type.FontChange, QEvent.Type.StyleChange):
+            self.adjust_height()
+
+    def text(self):
+        return self.toPlainText()
+
+    def setText(self, value):
+        self.setPlainText("".join(value.splitlines()))
+
+    def insertFromMimeData(self, data):
+        if data.hasUrls() and len(data.urls()) == 1 and data.urls()[0].isLocalFile():
+            self.setText(data.urls()[0].toLocalFile())
+        elif data.hasText():
+            self.insertPlainText("".join(data.text().strip().splitlines()))
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key.Key_Enter, Qt.Key.Key_Return):
+            event.ignore()
+            return
+        super().keyPressEvent(event)
 
 
 class ドロップ枠(QFrame):
