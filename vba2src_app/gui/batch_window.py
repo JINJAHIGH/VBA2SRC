@@ -11,7 +11,6 @@ from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
     QFileDialog,
-    QHeaderView,
     QLineEdit,
     QMenu,
     QPlainTextEdit,
@@ -352,9 +351,6 @@ class 一括画面(QWidget):
         self.差分一覧 = 表(("ファイル",))
         self.差分一覧.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.差分一覧.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        見出し = self.差分一覧.horizontalHeader()
-        見出し.setStretchLastSection(False)
-        見出し.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.差分一覧.setItemDelegate(比較パスの描画(self.差分一覧))
         self.差分一覧.setMinimumWidth(120)
         self.差分一覧.currentCellChanged.connect(self.差分を表示)
@@ -591,7 +587,8 @@ class 一括画面(QWidget):
             計測 = self.差分一覧.fontMetrics()
             幅 = max((計測.horizontalAdvance(名前) for 名前, in 行一覧), default=0)
             # パスの左右余白と変更状態のアイコンの分も確保する。
-            self.差分一覧.horizontalHeader().setMinimumSectionSize(max(80, 幅 + 42))
+            self.差分一覧.grid.last_default = max(80, 幅 + 42)
+            self.差分一覧.grid.fit()
             表を更新(self.差分一覧, 行一覧)
             印 = コメント印()
             for 番号, パス in enumerate(self.表示ファイル):

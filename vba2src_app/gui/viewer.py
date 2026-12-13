@@ -9,7 +9,6 @@ from PySide6.QtGui import QColor, QPainter, QTextCursor
 from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
-    QHeaderView,
     QListWidget,
     QPlainTextEdit,
     QSplitter,
@@ -180,6 +179,9 @@ class 一覧画面(QWidget):
         self.状態.setText(状態)
         with QSignalBlocker(self.一覧):
             表を更新(self.一覧, 行)
+            if self.一覧.grid.fit_first and self.一覧.rowCount():
+                self.一覧.grid.initial_width(0)
+                self.一覧.grid.fit()
         self.詳細.clear()
         if self.言語:
             self.詳細.コピー本文 = self.詳細.toPlainText
@@ -283,7 +285,16 @@ class 結果ビュー(QWidget):
         配置.addWidget(self.ページ, 1)
         self.概要, 概要欄 = パネル()
         self.指標 = [ラベル("", "section") for _ in range(4)]
-        横並び(概要欄, *self.指標, None)
+        indicators = 横並び(概要欄)
+        indicators.setSpacing(12)
+        for index, label in enumerate(self.指標):
+            if index:
+                line = QWidget()
+                line.setObjectName("metricDivider")
+                line.setFixedSize(1, 17)
+                indicators.addWidget(line)
+            indicators.addWidget(label)
+        indicators.addStretch()
         self.詳細一覧 = 表(("項目", "値"))
         self.詳細一覧.setColumnWidth(0, 180)
         概要欄.addWidget(self.詳細一覧, 1)
@@ -308,7 +319,7 @@ class 結果ビュー(QWidget):
                 画面.一覧.setWordWrap(False)
                 見出し = 画面.一覧.horizontalHeader()
                 見出し.setResizeContentsPrecision(-1)
-                見出し.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+                画面.一覧.grid.fit_first = True
             if 名前 == "名前定義":
                 self.Excelシート = シートと名前定義(画面, 設定)
                 self.ページ.addWidget(self.Excelシート)
@@ -477,7 +488,7 @@ class 結果ビュー(QWidget):
             全文を取得=lambda 番号: ファイル本文を読む(結果, self.モジュールパス[番号], 全文=True),
         )
         self.画面一覧["参照設定"].行を設定(
-            [(行.get("表示名") or 行.get("名前"), 行.get("保存パス") or 行.get("外部プロジェクト相対パス"))
+            [(" ".join((行.get("表示名") or 行.get("名前") or "").splitlines()), 行.get("保存パス") or 行.get("外部プロジェクト相対パス"))
              for 行 in 参照],
             参照情報.get("取得状態", "情報なし"),
             lambda 番号: 明細文字列(参照[番号]),

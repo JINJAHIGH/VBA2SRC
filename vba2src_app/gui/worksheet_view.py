@@ -6,10 +6,8 @@ import re
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QSignalBlocker, Qt
 from PySide6.QtWidgets import (
     QComboBox,
-    QHeaderView,
     QLineEdit,
     QSplitter,
-    QTableView,
     QVBoxLayout,
     QWidget,
 )
@@ -19,7 +17,7 @@ from ..worksheet import JSON行, シート一覧パス, セル値を表示, セ�
 from ..worksheet_compare import シート内容を読む, シート項目順, 目次を読む
 from .animated_widgets import タブウィジェット, チェックボックス
 from .code_language import コードの言語
-from .result_table import ResultTable
+from .result_table import ResultTable, SheetView, filter_icon
 from .results import 保存パスを取得
 from .widgets import パネル, ボタン, ラベル, 横並び, 読み取り欄
 
@@ -53,7 +51,9 @@ class 行モデル(QAbstractTableModel):
 
     def headerData(self, 列, 方向, 役割):
         if 役割 == Qt.ItemDataRole.DisplayRole and 方向 == Qt.Orientation.Horizontal:
-            return self.列[列] + (" ▾" if 列 in self.filtered else "")
+            return self.列[列]
+        if 方向 == Qt.Orientation.Horizontal and 役割 == Qt.ItemDataRole.DecorationRole and 列 in self.filtered:
+            return filter_icon()
         return None
 
     def data(self, 位置, 役割):
@@ -72,12 +72,11 @@ class シート表(QWidget):
         self.状態 = ラベル("", "muted")
         self.状態.setWordWrap(True)
         self.配置.addWidget(self.状態)
-        self.一覧 = QTableView()
+        self.一覧 = SheetView()
         self.一覧.setAlternatingRowColors(True)
         self.一覧.setWordWrap(False)
         self.一覧.verticalHeader().hide()
         self.一覧.verticalHeader().setDefaultSectionSize(27)
-        self.一覧.horizontalHeader().setStretchLastSection(True)
         self.モデル = 行モデル(self)
         self.一覧.setModel(self.モデル)
         ResultTable(self.一覧, sheet=True)
@@ -103,6 +102,7 @@ class シート表(QWidget):
         self.明細 = 明細
         self.一覧.grid.reset()
         self.モデル.更新(列, 行)
+        self.一覧.grid.fit()
         if 行:
             self.一覧.setCurrentIndex(self.モデル.index(0, 0))
 
@@ -243,7 +243,8 @@ class シートと名前定義(タブウィジェット):
                         value["値"] if value["型"] == "文字列" else セル値を表示(value))
                 elif isinstance(row.get("数式"), dict):
                     self.内容.モデル.clipboard_values[index, 1] = row["数式"].get("式", "")
-            self.内容.一覧.setColumnWidth(1, 320)
+            self.内容.一覧.grid.initial_width(1, 320)
+            self.内容.一覧.grid.fit()
         elif 種類 == "保護":
             番号 = self.シート.currentIndex()
             シート保護 = self.シート一覧[番号].get("保護") if 番号 >= 0 else None
@@ -325,9 +326,9 @@ class シート差分表(シート表):
                         self.モデル.clipboard_values[index, column] = json.loads(text)
                     except ValueError:
                         pass
-        見出し = self.一覧.horizontalHeader()
-        見出し.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
-        見出し.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        self.一覧.grid.initial_width(2)
+        self.一覧.grid.initial_width(3, 240)
+        self.一覧.grid.fit()
 
 
 def 条件付き書式の概要(値):

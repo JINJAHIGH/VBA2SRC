@@ -10,13 +10,11 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QFrame,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QLineEdit,
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
-    QTableWidget,
     QTableWidgetItem,
     QToolButton,
     QVBoxLayout,
@@ -166,6 +164,7 @@ class ヘルプボタン(QToolButton):
         配置.setContentsMargins(12, 9, 12, 9)
         self.説明 = ラベル(説明)
         self.説明.setWordWrap(True)
+        self.説明.setMargin(3)
         配置.addWidget(self.説明)
 
     def enterEvent(self, イベント):
@@ -176,7 +175,7 @@ class ヘルプボタン(QToolButton):
         文字幅 = self.説明.fontMetrics().horizontalAdvance
         自然幅 = max(文字幅(行) for 行 in self.説明.text().split("\n"))
         本文幅 = min(max(自然幅 + 4, 120), 380, 画面.width() - 24)
-        幅, 高さ = 本文幅 + 24, self.説明.heightForWidth(本文幅) + 18
+        幅, 高さ = 本文幅 + 32, self.説明.heightForWidth(本文幅 + 6) + 24
         X = min(max(起点.x(), 画面.left()), 画面.right() + 1 - 幅)
         Y = 起点.y() + self.height() + 6
         if Y + 高さ > 画面.bottom() + 1:
@@ -208,17 +207,15 @@ def パスを開く(パス):
 
 
 def 表(見出し):
-    欄 = QTableWidget(0, len(見出し))
+    from .result_table import ResultTable, ResultWidget
+
+    欄 = ResultWidget(0, len(見出し))
     欄.setHorizontalHeaderLabels(見出し)
     欄.verticalHeader().hide()
     欄.verticalHeader().setDefaultSectionSize(27)
     欄.setAlternatingRowColors(True)
     欄.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-    from .result_table import ResultTable
-
     ResultTable(欄)
-    欄.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
-    欄.horizontalHeader().setStretchLastSection(True)
     return 欄
 
 

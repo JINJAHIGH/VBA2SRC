@@ -1,8 +1,8 @@
 """Qtの標準部品に、ライト・ダーク共通の余白と形状を適用する。"""
 
-from PySide6.QtCore import QLibraryInfo, Qt, QTranslator
+from PySide6.QtCore import QEvent, QLibraryInfo, QObject, Qt, QTranslator
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QPalette
-from PySide6.QtWidgets import QApplication, QPlainTextEdit, QStyleFactory
+from PySide6.QtWidgets import QApplication, QLineEdit, QPlainTextEdit, QStyleFactory, QTextEdit
 
 from .motion import 画面の動き
 
@@ -14,7 +14,28 @@ def 標準画面書体():
     return QFontDatabase.systemFont(QFontDatabase.SystemFont.GeneralFont).family()
 
 
+class CompositionHints(QObject):
+    """未確定文字がある間だけ入力例を隠し、確定・取消時には元に戻す。"""
+
+    def eventFilter(self, target, event):
+        kind = event.type()
+        if kind in (QEvent.Type.InputMethod, QEvent.Type.FocusOut) and isinstance(
+                target, (QLineEdit, QPlainTextEdit, QTextEdit)):
+            if kind == QEvent.Type.InputMethod and event.preeditString():
+                if target.placeholderText():
+                    target._ime_hint = target.placeholderText()
+                    target.setPlaceholderText("")
+            elif hasattr(target, "_ime_hint"):
+                if not target.placeholderText():
+                    target.setPlaceholderText(target._ime_hint)
+                del target._ime_hint
+        return False
+
+
 def 基本スタイル(アプリ):
+    if not hasattr(アプリ, "composition_hints"):
+        アプリ.composition_hints = CompositionHints(アプリ)
+        アプリ.installEventFilter(アプリ.composition_hints)
     # WindowsではQtのWindows 11スタイルを使う。
     アプリ.setStyle("windows11" if "windows11" in QStyleFactory.keys() else "Fusion")
     if not hasattr(アプリ, "Qt日本語訳"):
@@ -170,8 +191,10 @@ def 外観を適用(設定):
         QListWidget#resultNavigation::item:selected {{ color: {強調}; background: transparent; }}
         QListWidget#gitCommitHistory::item {{ border-radius: 6px; }}
         QListWidget#gitCommitHistory::item:selected {{ background: {選択}; }}
-        QTableWidget::item:selected {{ background: {選択}; color: {文字}; }}
-        QTableView#worksheetDiff::item:selected {{ background: {選択}; color: {文字}; }}
+        QTableView {{ outline: none; selection-color: {文字}; selection-background-color: {選択}; }}
+        QTableView::item:selected {{ background: {選択}; color: {文字}; border-radius: 0; padding: 0 5px; }}
+        QDialog#columnDialog {{ background: {面}; border: 1px solid {枠}; }}
+        QWidget#metricDivider {{ background: {補助}; }}
         QLineEdit {{ min-height: 20px; padding: 4px 8px; }}
         QComboBox, QSpinBox {{ min-height: 26px; }}
         QTabWidget::pane {{ border: none; background: transparent; }}

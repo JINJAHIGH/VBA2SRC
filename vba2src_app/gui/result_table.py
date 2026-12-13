@@ -6,19 +6,33 @@ from decimal import Decimal
 from html import escape
 from io import StringIO
 
-from PySide6.QtCore import QAbstractListModel, QMimeData, QModelIndex, QObject, QRectF, QSize, Qt
-from PySide6.QtGui import QIcon, QKeySequence, QPainter, QPalette, QPixmap, QShortcut
+from PySide6.QtCore import (
+    QAbstractListModel,
+    QEvent,
+    QMimeData,
+    QModelIndex,
+    QObject,
+    QRectF,
+    QSize,
+    Qt,
+    QTimer,
+)
+from PySide6.QtGui import QCursor, QIcon, QKeySequence, QPainter, QPalette, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
+    QDialog,
     QHBoxLayout,
+    QHeaderView,
+    QLabel,
     QLineEdit,
     QListView,
-    QMenu,
     QPushButton,
+    QSpinBox,
+    QTableView,
+    QTableWidget,
     QVBoxLayout,
     QWidget,
-    QWidgetAction,
 )
 
 from .animated_widgets import チェックボックス
@@ -61,6 +75,38 @@ def copy_values(rows):
     QApplication.clipboard().setMimeData(data)
 
 
+def filter_icon():
+    return icon("filter", QApplication.palette().color(QPalette.ColorRole.Accent))
+
+
+class SelectionFrame:
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if not self.selectionModel() or not self.selectionModel().hasSelection():
+            return
+        # 選択範囲を結合して外周だけを描く。複数列の内側に枠を重ねない。
+        region = self.visualRegionForSelection(self.selectionModel().selection())
+        inside = region
+        for dx, dy in ((2, 0), (-2, 0), (0, 2), (0, -2)):
+            inside = inside.intersected(region.translated(dx, dy))
+        painter = QPainter(self.viewport())
+        painter.setClipRegion(region.subtracted(inside))
+        painter.fillRect(event.rect(), self.palette().color(QPalette.ColorRole.Accent))
+        painter.end()
+
+    def selectionChanged(self, selected, deselected):
+        super().selectionChanged(selected, deselected)
+        self.viewport().update()
+
+
+class ResultWidget(SelectionFrame, QTableWidget):
+    pass
+
+
+class SheetView(SelectionFrame, QTableView):
+    pass
+
+
 class ResultTable(QObject):
     def __init__(self, table, *, sheet=False):
         super().__init__(table)
@@ -72,15 +118,62 @@ class ResultTable(QObject):
         table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectItems)
         table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         header = table.horizontalHeader()
+        self.manual = set()
+        self.fit_first = False
+        self.fitting = False
+        self.last_default = 100
         header.setSectionsClickable(True)
-        header.setToolTip("クリックで列選択、右クリックで並べ替え・フィルター")
+        header.setMinimumSectionSize(32)
+        header.setStretchLastSection(False)
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        header.sectionResized.connect(self.resized)
+        table.viewport().installEventFilter(self)
+        table.setWordWrap(False)
+        table.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        header.setToolTip("クリックで列選択、ダブルクリックで列幅、右クリックで並べ替え・フィルター")
         header.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         header.customContextMenuRequested.connect(self.menu)
-        table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        table.customContextMenuRequested.connect(self.cell_menu)
+        header.sectionDoubleClicked.connect(self.edit_width)
+        header.installEventFilter(self)
         self.shortcut = QShortcut(QKeySequence.StandardKey.Copy, table)
         self.shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
         self.shortcut.activated.connect(self.copy)
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Type.PaletteChange and self.filters and not self.sheet:
+            for column in self.filters:
+                item = self.table.horizontalHeaderItem(column)
+                if item:
+                    item.setIcon(filter_icon())
+        if event.type() in (QEvent.Type.Resize, QEvent.Type.Show) and obj is self.table.viewport():
+            self.fit()
+        return False
+
+    def resized(self, column, old, new):
+        if self.fitting or old <= 0 or new <= 0:
+            return
+        self.manual.add(column)
+        self.fit()
+
+    def fit(self):
+        table = self.table
+        last = table.horizontalHeader().count() - 1
+        if last < 0 or last in self.manual or self.fitting:
+            return
+        available = table.viewport().width() - sum(table.columnWidth(i) for i in range(last))
+        self.initial_width(last, max(self.last_default, available))
+
+    def initial_width(self, column, width=None):
+        if column in self.manual:
+            return
+        self.fitting = True
+        try:
+            if width is None:
+                self.table.resizeColumnToContents(column)
+            else:
+                self.table.setColumnWidth(column, width)
+        finally:
+            self.fitting = False
 
     def reset(self):
         if self.filters or self.sort:
@@ -128,33 +221,32 @@ class ResultTable(QObject):
         copy_values([cells[row].get(c, "") for c in columns]
                     for row in sorted(cells, key=table.verticalHeader().visualIndex))
 
-    def cell_menu(self, pos):
-        if self.table.columnAt(pos.x()) < 0:
-            return
-        self.menu(pos, cell=True)
-
-    def menu(self, pos, cell=False):
-        table = self.table
-        header = table.horizontalHeader()
-        column = header.logicalIndexAt(pos.x())
+    def edit_width(self, column):
         if column < 0:
             return
-        menu = QMenu(table)
-        if cell:
-            menu.addAction(icon("copy"), "コピー\tCtrl+C", self.copy)
-            menu.addSeparator()
-        for reverse, title, symbol in ((False, "昇順", "arrow-up"), (True, "降順", "arrow-down")):
-            menu.addAction(icon(symbol), title, lambda checked=False, rev=reverse: self.sort_by(column, rev))
-        menu.addAction("この列のフィルターを解除", lambda: self.filter_by(column, None)).setEnabled(column in self.filters)
-        menu.addAction("すべての条件を解除", self.reset_all).setEnabled(bool(self.filters or self.sort))
-        menu.addSeparator()
-        action = QWidgetAction(menu)
-        controls = FilterList(self, column, menu)
-        action.setDefaultWidget(controls)
-        menu.addAction(action)
-        menu.aboutToHide.connect(menu.deleteLater)
-        menu.popup((table if cell else header).viewport().mapToGlobal(pos))
-        controls.search.setFocus()
+        self.open_dialog(column, self.table.horizontalHeader().viewport().mapFromGlobal(QCursor.pos()), True)
+
+    def menu(self, pos):
+        self.open_dialog(self.table.horizontalHeader().logicalIndexAt(pos.x()), pos, False)
+
+    def open_dialog(self, column, pos, width_only):
+        header = self.table.horizontalHeader()
+        if column < 0:
+            return
+        dialog = ColumnDialog(self, column, width_only)
+        self.dialog = dialog
+        point = header.viewport().mapToGlobal(pos)
+        bounds = header.screen().availableGeometry()
+        dialog.adjustSize()
+        dialog.move(max(bounds.left(), min(point.x(), bounds.right() - dialog.width())),
+                    max(bounds.top(), min(point.y(), bounds.bottom() - dialog.height())))
+        dialog.show()
+        dialog.activateWindow()
+        if width_only:
+            dialog.width_field.setFocus()
+            dialog.width_field.selectAll()
+        else:
+            dialog.controls.search.setFocus()
 
     def sort_by(self, column, reverse):
         self.sort = column, reverse
@@ -194,7 +286,7 @@ class ResultTable(QObject):
                 table.setCurrentIndex(model.index(0, 0))
             else:
                 for col in range(table.columnCount()):
-                    table.horizontalHeaderItem(col).setIcon(icon("filter") if col in self.filters else QIcon())
+                    table.horizontalHeaderItem(col).setIcon(filter_icon() if col in self.filters else QIcon())
                 vertical = table.verticalHeader()
                 for index, row in enumerate(order):
                     if vertical.visualIndex(row) != index:
@@ -205,6 +297,8 @@ class ResultTable(QObject):
             table.scrollToTop()
         finally:
             table.setUpdatesEnabled(True)
+            table.viewport().update()
+            header.viewport().update()
 
 
 def check_icon(checked):
@@ -257,6 +351,68 @@ class Values(QAbstractListModel):
         query = query.casefold()
         self.shown = [v for v in self.values if query in (v or "（空白）").casefold()]
         self.endResetModel()
+
+
+class ColumnDialog(QDialog):
+    """IMEの入力先を持つ通常のツールウィンドウ。メニューのキー処理を経由しない。"""
+
+    def __init__(self, grid, column, width_only=False):
+        super().__init__(grid.table, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint)
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        self.setObjectName("columnDialog")
+        self.setWindowTitle("列の操作")
+        layout = QVBoxLayout(self)
+        layout.setSpacing(5)
+
+        def button(label, action, symbol=None):
+            control = QPushButton(label)
+            control.setAutoDefault(False)
+            if symbol:
+                control.setIcon(icon(symbol))
+            control.clicked.connect(lambda: (self.close(), action()))
+            return control
+
+        row = QHBoxLayout()
+        row.addWidget(button("昇順", lambda: grid.sort_by(column, False), "arrow-up"))
+        row.addWidget(button("降順", lambda: grid.sort_by(column, True), "arrow-down"))
+        layout.addLayout(row)
+        if width_only:
+            for index in range(row.count()):
+                row.itemAt(index).widget().hide()
+        width = self.width_field = QSpinBox()
+        width.setAccessibleName("列幅")
+        width.setRange(grid.table.horizontalHeader().minimumSectionSize(), 10000)
+        width.setSuffix(" px")
+        width.setValue(grid.table.columnWidth(column))
+        sizing = QHBoxLayout()
+        sizing.addWidget(QLabel("列幅"))
+        sizing.addWidget(width, 1)
+        apply = button("適用", lambda: grid.table.setColumnWidth(column, width.value()))
+        sizing.addWidget(apply)
+        layout.addLayout(sizing)
+        if width_only:
+            apply.setDefault(True)
+            return
+        clear = button("この列のフィルターを解除", lambda: grid.filter_by(column, None))
+        clear.setEnabled(column in grid.filters)
+        layout.addWidget(clear)
+        reset = button("すべての条件を解除", grid.reset_all)
+        reset.setEnabled(bool(grid.filters or grid.sort))
+        layout.addWidget(reset)
+        self.controls = FilterList(grid, column, self)
+        self.controls.layout().setContentsMargins(0, 4, 0, 0)
+        layout.addWidget(self.controls)
+        for child in self.findChildren(QPushButton):
+            child.setAutoDefault(False)
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.ActivationChange and self.isVisible() and not self.isActiveWindow():
+            QTimer.singleShot(0, self.dismiss)
+
+    def dismiss(self):
+        if self.isVisible() and not self.isActiveWindow():
+            self.close()
 
 
 class FilterList(QWidget):
