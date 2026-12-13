@@ -66,16 +66,16 @@ class 差分表示行:
     左右: list[tuple[int | None, int | None]]
     文字差分: dict[int, list[tuple[int, int]]]
 
-    def 元の行(自身, 列):
-        return [自身.統合番号[組[列]] if 組[列] is not None else None for 組 in 自身.左右]
+    def 元の行(self, 列):
+        return [self.統合番号[組[列]] if 組[列] is not None else None for 組 in self.左右]
 
-    def 側の行(自身, 列):
-        for 組 in 自身.左右:
+    def 側の行(self, 列):
+        for 組 in self.左右:
             番号 = 組[列]
             if 番号 is None:
                 yield 空き行
                 continue
-            種類, 旧, 新, 本文 = 自身.全行[番号]
+            種類, 旧, 新, 本文 = self.全行[番号]
             yield (種類, 旧, "", 本文) if 列 == 0 else (種類, "", 新, 本文)
 
 
@@ -124,24 +124,24 @@ class 差分項目:
     既存行: tuple | None = None
     注記: str = ""
 
-    def 行を列挙(自身):
-        if 自身.既存行 is not None:
-            yield from 自身.既存行
-        elif 自身.種類 == シート差分の種類:
-            if 自身.注記:
-                for 行 in 自身.注記.splitlines():
+    def 行を列挙(self):
+        if self.既存行 is not None:
+            yield from self.既存行
+        elif self.種類 == シート差分の種類:
+            if self.注記:
+                for 行 in self.注記.splitlines():
                     yield "項目", "", "", 行
-            行一覧 = sorted(差分行(自身.左 or {}, 自身.右 or {}), key=lambda 行: シート項目順(行[1]))
+            行一覧 = sorted(差分行(self.左 or {}, self.右 or {}), key=lambda 行: シート項目順(行[1]))
             yield from 明細行を整形(行一覧, 項目表示=True)
         else:
-            左, 右 = 表示内容を取得(自身.左, 自身.右)
-            yield from 表示行(左, 右, 自身.状態)
+            左, 右 = 表示内容を取得(self.左, self.右)
+            yield from 表示行(左, 右, self.状態)
 
-    def 全文の行(自身, 行一覧):
-        左, 右 = 表示内容を取得(自身.左, 自身.右)
+    def 全文の行(self, 行一覧):
+        左, 右 = 表示内容を取得(self.左, self.右)
         統合番号 = list(range(len(行一覧)))
-        シート = 自身.種類 == シート差分の種類
-        if (自身.状態 == "同一" and not シート) or not (isinstance(左, dict) or isinstance(右, dict)):
+        シート = self.種類 == シート差分の種類
+        if (self.状態 == "同一" and not シート) or not (isinstance(左, dict) or isinstance(右, dict)):
             return 行一覧, 統合番号
         項目番号 = {行[3]: 番号 for 番号, 行 in enumerate(行一覧) if 行[0] == "項目"}
         明細 = 差分行(左, 右, 同一の項目を含む=True)
@@ -161,10 +161,10 @@ class 差分項目:
             if 元 is not None:
                 元 += 1
         # 改行コードやBOMだけが異なるテキストでは、ハッシュに加えて本文も左右に表示する。
-        if all(isinstance(版, 通常ファイル情報) and 版.本文 is not None for 版 in (自身.左, 自身.右)):
+        if all(isinstance(版, 通常ファイル情報) and 版.本文 is not None for 版 in (self.左, self.右)):
             全行.append(("項目", "", "", "ファイル内容"))
             対応.append(None)
-            for 番号, 本文 in enumerate(自身.左.本文.splitlines(), 1):
+            for 番号, 本文 in enumerate(self.左.本文.splitlines(), 1):
                 全行.append(("同一", 番号, 番号, 本文))
                 対応.append(None)
         return 全行, 対応

@@ -155,49 +155,49 @@ def 読み込み欄(タブ, 名前, 読み込む, *, 初期値="", 案内="", �
 
 
 class ヘルプボタン(QToolButton):
-    def __init__(自身, 項目, 説明):
+    def __init__(self, 項目, 説明):
         super().__init__()
-        自身.setText("?")
-        自身.setObjectName("helpIcon")
-        自身.setFixedSize(20, 20)
-        自身.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        自身.setAccessibleName(f"{項目}のヘルプ")
-        自身.setAccessibleDescription(説明)
+        self.setText("?")
+        self.setObjectName("helpIcon")
+        self.setFixedSize(20, 20)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setAccessibleName(f"{項目}のヘルプ")
+        self.setAccessibleDescription(説明)
 
-        自身.吹き出し = QFrame(
-            自身, Qt.WindowType.ToolTip | Qt.WindowType.FramelessWindowHint
+        self.吹き出し = QFrame(
+            self, Qt.WindowType.ToolTip | Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowDoesNotAcceptFocus | Qt.WindowType.WindowTransparentForInput,
         )
-        自身.吹き出し.setObjectName("helpBubble")
-        自身.吹き出し.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-        配置 = QVBoxLayout(自身.吹き出し)
+        self.吹き出し.setObjectName("helpBubble")
+        self.吹き出し.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        配置 = QVBoxLayout(self.吹き出し)
         配置.setContentsMargins(12, 9, 12, 9)
-        自身.説明 = ラベル(説明)
-        自身.説明.setWordWrap(True)
-        配置.addWidget(自身.説明)
+        self.説明 = ラベル(説明)
+        self.説明.setWordWrap(True)
+        配置.addWidget(self.説明)
 
-    def enterEvent(自身, イベント):
+    def enterEvent(self, イベント):
         super().enterEvent(イベント)
-        画面 = 自身.screen().availableGeometry()
-        起点 = 自身.mapToGlobal(QPoint(0, 0))
-        自身.説明.ensurePolished()
-        文字幅 = 自身.説明.fontMetrics().horizontalAdvance
-        自然幅 = max(文字幅(行) for 行 in 自身.説明.text().split("\n"))
+        画面 = self.screen().availableGeometry()
+        起点 = self.mapToGlobal(QPoint(0, 0))
+        self.説明.ensurePolished()
+        文字幅 = self.説明.fontMetrics().horizontalAdvance
+        自然幅 = max(文字幅(行) for 行 in self.説明.text().split("\n"))
         本文幅 = min(max(自然幅 + 4, 120), 380, 画面.width() - 24)
-        幅, 高さ = 本文幅 + 24, 自身.説明.heightForWidth(本文幅) + 18
+        幅, 高さ = 本文幅 + 24, self.説明.heightForWidth(本文幅) + 18
         X = min(max(起点.x(), 画面.left()), 画面.right() + 1 - 幅)
-        Y = 起点.y() + 自身.height() + 6
+        Y = 起点.y() + self.height() + 6
         if Y + 高さ > 画面.bottom() + 1:
             Y = max(画面.top(), 起点.y() - 高さ - 6)
-        自身.吹き出し.setGeometry(X, Y, 幅, 高さ)
-        自身.吹き出し.show()
+        self.吹き出し.setGeometry(X, Y, 幅, 高さ)
+        self.吹き出し.show()
 
-    def leaveEvent(自身, イベント):
-        自身.吹き出し.hide()
+    def leaveEvent(self, イベント):
+        self.吹き出し.hide()
         super().leaveEvent(イベント)
 
-    def hideEvent(自身, イベント):
-        自身.吹き出し.hide()
+    def hideEvent(self, イベント):
+        self.吹き出し.hide()
         super().hideEvent(イベント)
 
 
@@ -274,27 +274,27 @@ class フォルダ入力(QLineEdit):
                 return パス
         return None
 
-    def dragEnterEvent(自身, イベント):
+    def dragEnterEvent(self, イベント):
         if not イベント.mimeData().hasUrls():
             super().dragEnterEvent(イベント)
-        elif 自身.ドロップ先(イベント):
+        elif self.ドロップ先(イベント):
             イベント.setDropAction(Qt.DropAction.CopyAction)
             イベント.accept()
         else:
             イベント.ignore()
 
-    def dragMoveEvent(自身, イベント):
+    def dragMoveEvent(self, イベント):
         if イベント.mimeData().hasUrls():
             イベント.setDropAction(Qt.DropAction.CopyAction)
             イベント.accept()
         else:
             super().dragMoveEvent(イベント)
 
-    def dropEvent(自身, イベント):
+    def dropEvent(self, イベント):
         if not イベント.mimeData().hasUrls():
             super().dropEvent(イベント)
-        elif パス := 自身.ドロップ先(イベント):
-            自身.setText(パス)
+        elif パス := self.ドロップ先(イベント):
+            self.setText(パス)
             イベント.setDropAction(Qt.DropAction.CopyAction)
             イベント.accept()
         else:
@@ -304,34 +304,34 @@ class フォルダ入力(QLineEdit):
 class ドロップ枠(QFrame):
     ドロップ = Signal(list)
 
-    def __init__(自身):
+    def __init__(self):
         super().__init__()
-        自身.setObjectName("drop")
-        自身.setAcceptDrops(True)
+        self.setObjectName("drop")
+        self.setAcceptDrops(True)
 
-    def dragEnterEvent(自身, イベント):
+    def dragEnterEvent(self, イベント):
         if ローカルパス(イベント):
             イベント.acceptProposedAction()
 
-    def dropEvent(自身, イベント):
-        自身.ドロップ.emit(ローカルパス(イベント))
+    def dropEvent(self, イベント):
+        self.ドロップ.emit(ローカルパス(イベント))
         イベント.acceptProposedAction()
 
 
 class パス一覧入力(QPlainTextEdit):
     ドロップ = Signal(list)
 
-    def insertFromMimeData(自身, データ):
+    def insertFromMimeData(self, データ):
         if データ.hasUrls():
             パス一覧 = [URL.toLocalFile() for URL in データ.urls() if URL.isLocalFile()]
             if パス一覧:
-                自身.ドロップ.emit(パス一覧)
+                self.ドロップ.emit(パス一覧)
                 return
         super().insertFromMimeData(データ)
 
-    def 追加(自身, 一覧):
+    def 追加(self, 一覧):
         # 手入力した最後の行に追加分が連結しないよう、改行を補う。
-        本文 = 自身.toPlainText()
-        自身.moveCursor(自身.textCursor().MoveOperation.End)
-        自身.insertPlainText(("\n" if 本文 and not 本文.endswith("\n") else "") + "\n".join(一覧) + "\n")
-        自身.setFocus()
+        本文 = self.toPlainText()
+        self.moveCursor(self.textCursor().MoveOperation.End)
+        self.insertPlainText(("\n" if 本文 and not 本文.endswith("\n") else "") + "\n".join(一覧) + "\n")
+        self.setFocus()

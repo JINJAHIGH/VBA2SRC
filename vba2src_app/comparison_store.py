@@ -45,9 +45,9 @@ class 行参照:
     end_line: int | None = None
     end_column: int | None = None
 
-    def 行表示(自身):
-        終了行 = 自身.end_line or 自身.line
-        return f"{自身.line}行" if 終了行 == 自身.line else f"{自身.line}–{終了行}行"
+    def 行表示(self):
+        終了行 = self.end_line or self.line
+        return f"{self.line}行" if 終了行 == self.line else f"{self.line}–{終了行}行"
 
 
 def コメント範囲を割り当て(行一覧, コメント一覧):
@@ -88,10 +88,10 @@ class 比較記録:
     コメント: dict[行参照, 行コメント] = field(default_factory=dict)
     旧版差分: dict | None = None
 
-    def ファイルのコメント(自身, 基準, 対象, パス):
+    def ファイルのコメント(self, 基準, 対象, パス):
         return {
             位置: コメント
-            for 位置, コメント in 自身.コメント.items()
+            for 位置, コメント in self.コメント.items()
             if (位置.base, 位置.target, 位置.path) == (基準, 対象, パス.as_posix())
         }
 

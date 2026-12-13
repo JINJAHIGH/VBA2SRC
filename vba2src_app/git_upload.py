@@ -32,13 +32,13 @@ class 取り込み差分:
     削除フォルダ: tuple[Path, ...]
 
     @property
-    def 差分あり(自身):
-        return bool(自身.追加 or 自身.更新 or 自身.削除 or 自身.作成フォルダ or 自身.削除フォルダ)
+    def 差分あり(self):
+        return bool(self.追加 or self.更新 or self.削除 or self.作成フォルダ or self.削除フォルダ)
 
-    def 件数を表示(自身):
-        件数 = f"追加 {len(自身.追加)}、変更 {len(自身.更新)}、削除 {len(自身.削除)}"
-        if 自身.作成フォルダ or 自身.削除フォルダ:
-            件数 += f"（フォルダ追加 {len(自身.作成フォルダ)}、削除 {len(自身.削除フォルダ)}）"
+    def 件数を表示(self):
+        件数 = f"追加 {len(self.追加)}、変更 {len(self.更新)}、削除 {len(self.削除)}"
+        if self.作成フォルダ or self.削除フォルダ:
+            件数 += f"（フォルダ追加 {len(self.作成フォルダ)}、削除 {len(self.削除フォルダ)}）"
         return 件数
 
 

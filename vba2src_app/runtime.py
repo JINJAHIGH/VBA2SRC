@@ -12,12 +12,12 @@ class LFログハンドラー(logging.FileHandler):
 
     書込み失敗 = False
 
-    def _open(自身):
-        return open(自身.baseFilename, 自身.mode, encoding=自身.encoding, errors=自身.errors, newline="\n")
+    def _open(self):
+        return open(self.baseFilename, self.mode, encoding=self.encoding, errors=self.errors, newline="\n")
 
-    def handleError(自身, レコード):
+    def handleError(self, レコード):
         # 共有切断時も元の例外を隠さず、ログ内容の二次的なダンプを抑止する。
-        自身.書込み失敗 = True
+        self.書込み失敗 = True
 
 
 def 標準ストリームを補完():

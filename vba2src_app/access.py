@@ -19,60 +19,60 @@ class Accessストレージ:
     pyOpenVBAの内部RawRow APIは、このアダプター内だけで使用する。
     """
 
-    def __init__(自身, テーブル):
-        自身.テーブル = テーブル
-        自身.行一覧 = {}
-        自身.子一覧 = {}
-        自身.生行一覧 = {}
+    def __init__(self, テーブル):
+        self.テーブル = テーブル
+        self.行一覧 = {}
+        self.子一覧 = {}
+        self.生行一覧 = {}
         長値列 = テーブル.definition.column("Lv").number
         for ページ, スロット, データ in テーブル.raw_rows():
             生行 = split_row(テーブル.definition, データ)
             行 = テーブル.decode(replace(生行, values={**生行.values, 長値列: None}))
             識別子 = 行["Id"]
-            if 識別子 in 自身.行一覧:
+            if 識別子 in self.行一覧:
                 raise 解析エラー("ACCESS_STORAGE_DUPLICATE_ID")
-            自身.行一覧[識別子] = 行
-            自身.生行一覧[識別子] = 生行
-            自身.子一覧.setdefault(行["ParentId"], []).append(識別子)
+            self.行一覧[識別子] = 行
+            self.生行一覧[識別子] = 生行
+            self.子一覧.setdefault(行["ParentId"], []).append(識別子)
         ルート一覧 = [
             行["Id"]
-            for 行 in 自身.行一覧.values()
+            for 行 in self.行一覧.values()
             if 行["Name"] == "MSysAccessStorage_ROOT" and 行["Type"] == 1
         ]
         if len(ルート一覧) != 1:
             raise 解析エラー("ACCESS_STORAGE_ROOT_INVALID")
-        自身.ルート = ルート一覧[0]
-        自身.プロジェクト = 自身.子を取得(自身.子を取得(自身.ルート, "VBA"), "VBAProject")
+        self.ルート = ルート一覧[0]
+        self.プロジェクト = self.子を取得(self.子を取得(self.ルート, "VBA"), "VBAProject")
 
-    def 子を取得(自身, 親, 名前):
+    def 子を取得(self, 親, 名前):
         if 親 is None:
             return None
         候補 = [
             i
-            for i in 自身.子一覧.get(親, [])
-            if i != 親 and 自身.行一覧[i]["Name"].casefold() == 名前.casefold()
+            for i in self.子一覧.get(親, [])
+            if i != 親 and self.行一覧[i]["Name"].casefold() == 名前.casefold()
         ]
         if len(候補) > 1:
             raise 解析エラー("ACCESS_STORAGE_DUPLICATE_NAME")
         return 候補[0] if 候補 else None
 
-    def 項目を取得(自身, パス):
+    def 項目を取得(self, パス):
         パーツ一覧 = パス.split("/") if isinstance(パス, str) else パス
-        現在 = 自身.プロジェクト
+        現在 = self.プロジェクト
         for パーツ in パーツ一覧:
-            if 現在 is None or 自身.行一覧[現在]["Type"] != 1:
+            if 現在 is None or self.行一覧[現在]["Type"] != 1:
                 return None
-            現在 = 自身.子を取得(現在, パーツ)
+            現在 = self.子を取得(現在, パーツ)
         return 現在
 
-    def exists(自身, パス):
-        return 自身.項目を取得(パス) is not None
+    def exists(self, パス):
+        return self.項目を取得(パス) is not None
 
-    def openstream(自身, パス):
-        識別子 = 自身.項目を取得(パス)
-        if 識別子 is None or 自身.行一覧[識別子]["Type"] != 2:
+    def openstream(self, パス):
+        識別子 = self.項目を取得(パス)
+        if 識別子 is None or self.行一覧[識別子]["Type"] != 2:
             raise 解析エラー("ACCESS_STREAM_MISSING")
-        データ = 自身.テーブル.decode(自身.生行一覧[識別子])["Lv"]
+        データ = self.テーブル.decode(self.生行一覧[識別子])["Lv"]
         if not isinstance(データ, bytes):
             raise 解析エラー("ACCESS_STREAM_VALUE_MISSING")
         return io.BytesIO(データ)

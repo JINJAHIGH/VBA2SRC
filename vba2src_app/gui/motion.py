@@ -19,29 +19,29 @@ from shiboken6 import isValid
 class 動きの設定(QObject):
     変更 = Signal()
 
-    def __init__(自身, アプリ):
+    def __init__(self, アプリ):
         super().__init__(アプリ)
-        自身.有効 = True
-        自身.短い動き = WeakSet()
+        self.有効 = True
+        self.短い動き = WeakSet()
         # ポップアップの効果を二重にかけないよう、Qt標準の効果を止める。
         for 効果 in (Qt.UIEffect.UI_AnimateMenu, Qt.UIEffect.UI_FadeMenu, Qt.UIEffect.UI_AnimateCombo,
                    Qt.UIEffect.UI_AnimateTooltip, Qt.UIEffect.UI_FadeTooltip):
             アプリ.setEffectEnabled(効果, False)
-        アプリ.installEventFilter(自身)
+        アプリ.installEventFilter(self)
 
-    def 設定する(自身, 有効):
-        if 自身.有効 == 有効:
+    def 設定する(self, 有効):
+        if self.有効 == 有効:
             return
-        自身.有効 = 有効
+        self.有効 = 有効
         if not 有効:
-            for 動き in tuple(自身.短い動き):
+            for 動き in tuple(self.短い動き):
                 if isValid(動き) and 動き.state() == QAbstractAnimation.State.Running:
                     動き.setCurrentTime(動き.duration())
-        自身.変更.emit()
+        self.変更.emit()
 
-    def eventFilter(自身, 部品, イベント):
+    def eventFilter(self, 部品, イベント):
         種類 = イベント.type()
-        if (自身.有効 and 種類 in (QEvent.Type.MouseButtonRelease, QEvent.Type.KeyRelease)
+        if (self.有効 and 種類 in (QEvent.Type.MouseButtonRelease, QEvent.Type.KeyRelease)
                 and isinstance(部品, (QPushButton, QToolButton)) and 部品.isDown()
                 and 部品.graphicsEffect() is None):
             効果 = ボタンのバウンド(部品)
@@ -59,7 +59,7 @@ class 動きの設定(QObject):
                 動き.stop()
                 部品.setWindowOpacity(1.0)
             return False
-        if not 自身.有効:
+        if not self.有効:
             return False
         if 動き is None:
             動き = QPropertyAnimation(部品, b"windowOpacity", 部品)
@@ -74,27 +74,27 @@ class 動きの設定(QObject):
 
 
 class ボタンのバウンド(QGraphicsEffect):
-    def __init__(自身, ボタン):
+    def __init__(self, ボタン):
         super().__init__(ボタン)
-        自身.倍率 = 0.96
-        自身.動き = QVariantAnimation(自身, duration=210)
-        自身.動き.setStartValue(自身.倍率)
-        自身.動き.setEndValue(1.0)
-        自身.動き.setEasingCurve(QEasingCurve.Type.OutBack)
-        自身.動き.valueChanged.connect(自身.倍率を更新)
-        自身.動き.finished.connect(lambda: ボタン.setGraphicsEffect(None))
+        self.倍率 = 0.96
+        self.動き = QVariantAnimation(self, duration=210)
+        self.動き.setStartValue(self.倍率)
+        self.動き.setEndValue(1.0)
+        self.動き.setEasingCurve(QEasingCurve.Type.OutBack)
+        self.動き.valueChanged.connect(self.倍率を更新)
+        self.動き.finished.connect(lambda: ボタン.setGraphicsEffect(None))
 
-    def 倍率を更新(自身, 値):
-        自身.倍率 = 値
-        自身.update()
+    def 倍率を更新(self, 値):
+        self.倍率 = 値
+        self.update()
 
-    def draw(自身, 筆):
-        中央 = 自身.sourceBoundingRect().center()
+    def draw(self, 筆):
+        中央 = self.sourceBoundingRect().center()
         筆.save()
         筆.translate(中央)
-        筆.scale(自身.倍率, 自身.倍率)
+        筆.scale(self.倍率, self.倍率)
         筆.translate(-中央)
-        自身.drawSource(筆)
+        self.drawSource(筆)
         筆.restore()
 
 

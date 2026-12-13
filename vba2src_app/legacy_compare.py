@@ -12,60 +12,60 @@ from .diff_rows import 差分項目, 明細行を整形
 
 
 class 旧版パーサー(HTMLParser):
-    def __init__(自身):
+    def __init__(self):
         super().__init__()
-        自身.タイトル = None
-        自身.セクション = []
-        自身.領域 = None
-        自身.ファイル = None
-        自身.行 = None
-        自身.要素 = None
-        自身.本文 = []
+        self.タイトル = None
+        self.セクション = []
+        self.領域 = None
+        self.ファイル = None
+        self.行 = None
+        self.要素 = None
+        self.本文 = []
 
-    def handle_starttag(自身, タグ, 属性):
+    def handle_starttag(self, タグ, 属性):
         if タグ == "section":
-            値を確認(自身.領域 is None)
-            自身.領域 = {"title": None, "sources": [], "files": []}
-        elif タグ == "details" and 自身.領域 is not None:
-            値を確認(自身.ファイル is None)
-            自身.ファイル = {"name": None, "rows": []}
-        elif タグ == "tr" and 自身.ファイル is not None:
-            自身.行 = []
+            値を確認(self.領域 is None)
+            self.領域 = {"title": None, "sources": [], "files": []}
+        elif タグ == "details" and self.領域 is not None:
+            値を確認(self.ファイル is None)
+            self.ファイル = {"name": None, "rows": []}
+        elif タグ == "tr" and self.ファイル is not None:
+            self.行 = []
         if タグ in {"title", "h2", "p", "summary", "td"}:
-            自身.要素 = タグ
-            自身.本文 = []
+            self.要素 = タグ
+            self.本文 = []
 
-    def handle_data(自身, 内容):
-        if 自身.要素 is not None:
-            自身.本文.append(内容)
+    def handle_data(self, 内容):
+        if self.要素 is not None:
+            self.本文.append(内容)
 
-    def handle_endtag(自身, タグ):
-        if タグ == 自身.要素:
-            内容 = "".join(自身.本文)
-            自身.要素 = None
+    def handle_endtag(self, タグ):
+        if タグ == self.要素:
+            内容 = "".join(self.本文)
+            self.要素 = None
             if タグ == "title":
-                自身.タイトル = 内容
-            elif タグ == "h2" and 自身.領域 is not None:
-                自身.領域["title"] = 内容
-            elif タグ == "p" and 自身.領域 is not None and 自身.ファイル is None:
-                if len(自身.領域["sources"]) < 2:
-                    自身.領域["sources"].append(内容)
-            elif タグ == "summary" and 自身.ファイル is not None:
-                自身.ファイル["name"] = 内容
-            elif タグ == "td" and 自身.行 is not None:
-                自身.行.append(内容)
-        if タグ == "tr" and 自身.行 is not None:
-            if 自身.行:
-                値を確認(len(自身.行) == 5 and 自身.行[0] in {"同一", "変更", "追加", "削除"})
-                自身.ファイル["rows"].append(自身.行)
-            自身.行 = None
-        elif タグ == "details" and 自身.ファイル is not None:
-            自身.領域["files"].append(自身.ファイル)
-            自身.ファイル = None
-        elif タグ == "section" and 自身.領域 is not None:
-            値を確認(自身.ファイル is None)
-            自身.セクション.append(自身.領域)
-            自身.領域 = None
+                self.タイトル = 内容
+            elif タグ == "h2" and self.領域 is not None:
+                self.領域["title"] = 内容
+            elif タグ == "p" and self.領域 is not None and self.ファイル is None:
+                if len(self.領域["sources"]) < 2:
+                    self.領域["sources"].append(内容)
+            elif タグ == "summary" and self.ファイル is not None:
+                self.ファイル["name"] = 内容
+            elif タグ == "td" and self.行 is not None:
+                self.行.append(内容)
+        if タグ == "tr" and self.行 is not None:
+            if self.行:
+                値を確認(len(self.行) == 5 and self.行[0] in {"同一", "変更", "追加", "削除"})
+                self.ファイル["rows"].append(self.行)
+            self.行 = None
+        elif タグ == "details" and self.ファイル is not None:
+            self.領域["files"].append(self.ファイル)
+            self.ファイル = None
+        elif タグ == "section" and self.領域 is not None:
+            値を確認(self.ファイル is None)
+            self.セクション.append(self.領域)
+            self.領域 = None
 
 
 def 旧版項目を読む(パス, 内容):

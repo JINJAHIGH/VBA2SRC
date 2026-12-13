@@ -10,9 +10,9 @@ from .git_controls import ファイルアイコン
 
 
 class 比較パスの描画(QStyledItemDelegate):
-    def paint(自身, 筆, オプション, 位置):
+    def paint(self, 筆, オプション, 位置):
         表示 = QStyleOptionViewItem(オプション)
-        自身.initStyleOption(表示, 位置)
+        self.initStyleOption(表示, 位置)
         スタイル = 表示.widget.style() if 表示.widget else QApplication.style()
         矩形 = スタイル.subElementRect(QStyle.SubElement.SE_ItemViewItemText, 表示, 表示.widget)
         接頭部, 区切り, ファイル名 = 表示.text.rpartition("/")

@@ -24,78 +24,78 @@ from .widgets import パネル, ボタン, ラベル, 横並び, 読み取り欄
 
 
 class 行モデル(QAbstractTableModel):
-    def __init__(自身, 親):
+    def __init__(self, 親):
         super().__init__(親)
-        自身.列, 自身.行 = (), []
+        self.列, self.行 = (), []
 
-    def 更新(自身, 列, 行):
-        自身.beginResetModel()
-        自身.列, 自身.行 = 列, 行
-        自身.endResetModel()
+    def 更新(self, 列, 行):
+        self.beginResetModel()
+        self.列, self.行 = 列, 行
+        self.endResetModel()
 
-    def rowCount(自身, 親=QModelIndex()):
-        return 0 if 親.isValid() else len(自身.行)
+    def rowCount(self, 親=QModelIndex()):
+        return 0 if 親.isValid() else len(self.行)
 
-    def columnCount(自身, 親=QModelIndex()):
-        return 0 if 親.isValid() else len(自身.列)
+    def columnCount(self, 親=QModelIndex()):
+        return 0 if 親.isValid() else len(self.列)
 
-    def headerData(自身, 列, 方向, 役割):
+    def headerData(self, 列, 方向, 役割):
         if 役割 == Qt.ItemDataRole.DisplayRole and 方向 == Qt.Orientation.Horizontal:
-            return 自身.列[列]
+            return self.列[列]
         return None
 
-    def data(自身, 位置, 役割):
+    def data(self, 位置, 役割):
         if 位置.isValid() and 役割 == Qt.ItemDataRole.DisplayRole:
-            値 = 自身.行[位置.row()][位置.column()]
+            値 = self.行[位置.row()][位置.column()]
             # 全文は選択行の詳細欄へ表示する。
             return str(値).replace("\n", " ↵ ")[:350]
         return None
 
 
 class シート表(QWidget):
-    def __init__(自身, 設定):
+    def __init__(self, 設定):
         super().__init__()
-        自身.配置 = QVBoxLayout(自身)
-        自身.操作 = 横並び(自身.配置)
-        自身.状態 = ラベル("", "muted")
-        自身.状態.setWordWrap(True)
-        自身.配置.addWidget(自身.状態)
-        自身.一覧 = QTableView()
-        自身.一覧.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows)
-        自身.一覧.setSelectionMode(QTableView.SelectionMode.SingleSelection)
-        自身.一覧.setAlternatingRowColors(True)
-        自身.一覧.setWordWrap(False)
-        自身.一覧.verticalHeader().hide()
-        自身.一覧.verticalHeader().setDefaultSectionSize(27)
-        自身.一覧.horizontalHeader().setStretchLastSection(True)
-        自身.モデル = 行モデル(自身)
-        自身.一覧.setModel(自身.モデル)
-        自身.一覧.selectionModel().currentRowChanged.connect(自身.詳細を更新)
-        自身.分割 = QSplitter(Qt.Orientation.Vertical)
-        自身.分割.setChildrenCollapsible(False)
-        自身.分割.addWidget(自身.一覧)
-        自身.詳細 = 読み取り欄(設定)
-        自身.言語 = コードの言語(自身.詳細)
-        自身.詳細.setMinimumHeight(88)
-        自身.分割.addWidget(自身.詳細)
-        自身.分割.setSizes([360, 155])
-        自身.配置.addWidget(自身.分割, 1)
-        自身.配置.addWidget(自身.言語, 0, Qt.AlignmentFlag.AlignRight)
-        自身.明細 = []
+        self.配置 = QVBoxLayout(self)
+        self.操作 = 横並び(self.配置)
+        self.状態 = ラベル("", "muted")
+        self.状態.setWordWrap(True)
+        self.配置.addWidget(self.状態)
+        self.一覧 = QTableView()
+        self.一覧.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows)
+        self.一覧.setSelectionMode(QTableView.SelectionMode.SingleSelection)
+        self.一覧.setAlternatingRowColors(True)
+        self.一覧.setWordWrap(False)
+        self.一覧.verticalHeader().hide()
+        self.一覧.verticalHeader().setDefaultSectionSize(27)
+        self.一覧.horizontalHeader().setStretchLastSection(True)
+        self.モデル = 行モデル(self)
+        self.一覧.setModel(self.モデル)
+        self.一覧.selectionModel().currentRowChanged.connect(self.詳細を更新)
+        self.分割 = QSplitter(Qt.Orientation.Vertical)
+        self.分割.setChildrenCollapsible(False)
+        self.分割.addWidget(self.一覧)
+        self.詳細 = 読み取り欄(設定)
+        self.言語 = コードの言語(self.詳細)
+        self.詳細.setMinimumHeight(88)
+        self.分割.addWidget(self.詳細)
+        self.分割.setSizes([360, 155])
+        self.配置.addWidget(self.分割, 1)
+        self.配置.addWidget(self.言語, 0, Qt.AlignmentFlag.AlignRight)
+        self.明細 = []
 
-    def 詳細を表示(自身, 本文):
-        自身.言語.対象を設定("シート詳細.json" if 本文 else None)
-        自身.詳細.setPlainText(本文)
+    def 詳細を表示(self, 本文):
+        self.言語.対象を設定("シート詳細.json" if 本文 else None)
+        self.詳細.setPlainText(本文)
 
-    def 行を設定(自身, 列, 行, 明細):
-        自身.明細 = 明細
-        自身.詳細を表示("")
-        自身.モデル.更新(列, 行)
+    def 行を設定(self, 列, 行, 明細):
+        self.明細 = 明細
+        self.詳細を表示("")
+        self.モデル.更新(列, 行)
         if 行:
-            自身.一覧.selectRow(0)
+            self.一覧.selectRow(0)
 
-    def 詳細を更新(自身, 現在, _以前):
-        自身.詳細を表示(自身.明細[現在.row()]() if 現在.isValid() else "")
+    def 詳細を更新(self, 現在, _以前):
+        self.詳細を表示(self.明細[現在.row()]() if 現在.isValid() else "")
 
 
 def JSON詳細(値):
@@ -129,102 +129,102 @@ def 範囲に含まれる(番地, 範囲):
 
 
 class シートと名前定義(タブウィジェット):
-    def __init__(自身, 名前定義画面, 設定):
+    def __init__(self, 名前定義画面, 設定):
         super().__init__()
-        自身.名前定義画面 = 名前定義画面
-        自身.内容 = シート表(設定)
-        自身.addTab(自身.内容, "シート内容")
-        自身.addTab(名前定義画面, "名前定義")
-        自身.シート = QComboBox()
-        自身.シート.setAccessibleName("シート名")
-        自身.シート.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
-        自身.シート.view().setTextElideMode(Qt.TextElideMode.ElideNone)
-        自身.種類 = QComboBox()
-        自身.種類.addItems(("セル", *範囲項目, "保護"))
-        自身.番地 = QLineEdit()
-        自身.番地.setPlaceholderText("セル番地")
-        自身.番地.returnPressed.connect(自身.番地に移動)
+        self.名前定義画面 = 名前定義画面
+        self.内容 = シート表(設定)
+        self.addTab(self.内容, "シート内容")
+        self.addTab(名前定義画面, "名前定義")
+        self.シート = QComboBox()
+        self.シート.setAccessibleName("シート名")
+        self.シート.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        self.シート.view().setTextElideMode(Qt.TextElideMode.ElideNone)
+        self.種類 = QComboBox()
+        self.種類.addItems(("セル", *範囲項目, "保護"))
+        self.番地 = QLineEdit()
+        self.番地.setPlaceholderText("セル番地")
+        self.番地.returnPressed.connect(self.番地に移動)
         分割 = QSplitter(Qt.Orientation.Horizontal)
         分割.setChildrenCollapsible(False)
-        分割.addWidget(自身.シート)
+        分割.addWidget(self.シート)
         操作, 操作配置 = パネル(余白=0)
-        横並び(操作配置, 自身.種類, 自身.番地, ボタン("移動", 自身.番地に移動))
+        横並び(操作配置, self.種類, self.番地, ボタン("移動", self.番地に移動))
         分割.addWidget(操作)
         分割.setStretchFactor(1, 1)
         分割.handle(1).setToolTip("左右にドラッグしてシート名の幅を調整")
-        自身.内容.操作.addWidget(分割)
-        自身.シート.currentIndexChanged.connect(自身.シートを表示)
-        自身.種類.currentIndexChanged.connect(自身.表を表示)
-        自身.結果 = None
-        自身.シート一覧 = []
-        自身.ブック保護 = None
-        自身.表示状態 = ""
-        自身.セル, 自身.範囲 = [], []
+        self.内容.操作.addWidget(分割)
+        self.シート.currentIndexChanged.connect(self.シートを表示)
+        self.種類.currentIndexChanged.connect(self.表を表示)
+        self.結果 = None
+        self.シート一覧 = []
+        self.ブック保護 = None
+        self.表示状態 = ""
+        self.セル, self.範囲 = [], []
 
-    def 設定(自身, 結果):
-        自身.結果 = 結果
+    def 設定(self, 結果):
+        self.結果 = 結果
         try:
-            本文 = 自身.本文を読む(シート一覧パス) if 結果 and シート一覧パス in 結果.保存ファイル else None
+            本文 = self.本文を読む(シート一覧パス) if 結果 and シート一覧パス in 結果.保存ファイル else None
             目次 = 目次を読む(本文)
-            自身.シート一覧 = 目次["シート一覧"]
-            自身.ブック保護 = 目次.get("ブックの保護")
-            自身.取得状態 = 目次["取得状態"] if 結果 else ""
+            self.シート一覧 = 目次["シート一覧"]
+            self.ブック保護 = 目次.get("ブックの保護")
+            self.取得状態 = 目次["取得状態"] if 結果 else ""
         except (OSError, KeyError, ValueError, TypeError):
-            自身.シート一覧 = []
-            自身.ブック保護 = None
-            自身.取得状態 = "シート一覧を読み込めません。"
-        with QSignalBlocker(自身.シート):
-            自身.シート.clear()
-            自身.シート.addItems([行["シート名"] for 行 in 自身.シート一覧])
-        自身.シートを表示()
+            self.シート一覧 = []
+            self.ブック保護 = None
+            self.取得状態 = "シート一覧を読み込めません。"
+        with QSignalBlocker(self.シート):
+            self.シート.clear()
+            self.シート.addItems([行["シート名"] for 行 in self.シート一覧])
+        self.シートを表示()
 
-    def 本文を読む(自身, パス):
-        if 自身.結果.閲覧内容 is not None:
-            return 自身.結果.閲覧内容[パス]
-        return 保存パスを取得(自身.結果.フォルダ, パス).read_text(encoding="utf-8-sig")
+    def 本文を読む(self, パス):
+        if self.結果.閲覧内容 is not None:
+            return self.結果.閲覧内容[パス]
+        return 保存パスを取得(self.結果.フォルダ, パス).read_text(encoding="utf-8-sig")
 
-    def シートを表示(自身, *_):
-        番号 = 自身.シート.currentIndex()
-        自身.セル, 自身.範囲 = [], []
-        自身.表示状態 = 自身.取得状態
+    def シートを表示(self, *_):
+        番号 = self.シート.currentIndex()
+        self.セル, self.範囲 = [], []
+        self.表示状態 = self.取得状態
         if 番号 >= 0:
-            シート = 自身.シート一覧[番号]
-            自身.表示状態 = f'{シート["表示状態"]}  ・  {シート["取得状態"]}'
+            シート = self.シート一覧[番号]
+            self.表示状態 = f'{シート["表示状態"]}  ・  {シート["取得状態"]}'
             注意 = [f"{項目}：{状態}" for 項目, 状態 in シート["項目別取得状態"].items() if 状態 != "取得済み"]
             if 注意:
-                自身.表示状態 += "  ・  " + "、".join(注意)
+                self.表示状態 += "  ・  " + "、".join(注意)
             try:
-                自身.セル, 自身.範囲 = (
-                    シート内容を読む(自身.本文を読む, シート["保存先"], 種類) for 種類 in ("セル", "範囲")
+                self.セル, self.範囲 = (
+                    シート内容を読む(self.本文を読む, シート["保存先"], 種類) for 種類 in ("セル", "範囲")
                 )
             except (OSError, ValueError, KeyError, TypeError):
-                自身.表示状態 = "シートの保存データを読み込めません。"
-        自身.表を表示()
+                self.表示状態 = "シートの保存データを読み込めません。"
+        self.表を表示()
 
-    def セル詳細(自身, 行):
-        設定 = [項目 for 項目 in 自身.範囲 if 範囲に含まれる(行["番地"], 項目["範囲"])]
+    def セル詳細(self, 行):
+        設定 = [項目 for 項目 in self.範囲 if 範囲に含まれる(行["番地"], 項目["範囲"])]
         return JSON詳細({**行, **({"適用範囲": 設定} if 設定 else {})})
 
-    def 表を表示(自身, *_):
-        種類 = 自身.種類.currentText()
-        自身.内容.状態.setText(自身.表示状態)
+    def 表を表示(self, *_):
+        種類 = self.種類.currentText()
+        self.内容.状態.setText(self.表示状態)
         if 種類 == "セル":
             行一覧 = [
                 (行["番地"], セル値を表示(行["値"]) if "値" in 行 else "", 短い表示(行.get("数式")),
                  "、".join(項目 for 項目 in ("メモ", "コメント", "リンク") if 項目 in 行))
-                for 行 in 自身.セル
+                for 行 in self.セル
             ]
-            自身.内容.行を設定(("セル番地", "値", "数式", "付加情報"), 行一覧,
-                              [lambda 行=行: 自身.セル詳細(行) for 行 in 自身.セル])
+            self.内容.行を設定(("セル番地", "値", "数式", "付加情報"), 行一覧,
+                              [lambda 行=行: self.セル詳細(行) for 行 in self.セル])
         elif 種類 == "保護":
-            番号 = 自身.シート.currentIndex()
-            シート保護 = 自身.シート一覧[番号].get("保護") if 番号 >= 0 else None
-            行一覧 = [(名前, 値) for 名前, 値 in (("ブック", 自身.ブック保護), ("シート", シート保護))
+            番号 = self.シート.currentIndex()
+            シート保護 = self.シート一覧[番号].get("保護") if 番号 >= 0 else None
+            行一覧 = [(名前, 値) for 名前, 値 in (("ブック", self.ブック保護), ("シート", シート保護))
                    if 値 is not None]
-            自身.内容.行を設定(("対象", "設定"), [(名前, 短い表示(値)) for 名前, 値 in 行一覧],
+            self.内容.行を設定(("対象", "設定"), [(名前, 短い表示(値)) for 名前, 値 in 行一覧],
                               [lambda 値=値: JSON詳細(値) for _, 値 in 行一覧])
         else:
-            範囲 = [行 for 行 in 自身.範囲 if 行["項目"] == 種類]
+            範囲 = [行 for 行 in self.範囲 if 行["項目"] == 種類]
             if 種類 == "条件付き書式":
                 列 = ("適用範囲", "ルール数", "ルールの種類")
                 行一覧 = [(行["範囲"], len(行["設定"]),
@@ -232,61 +232,61 @@ class シートと名前定義(タブウィジェット):
             else:
                 列 = ("範囲", "設定")
                 行一覧 = [(行["範囲"], 短い表示(行.get("設定"))) for 行 in 範囲]
-            自身.内容.行を設定(列, 行一覧, [lambda 行=行: JSON詳細(行) for 行 in 範囲])
+            self.内容.行を設定(列, 行一覧, [lambda 行=行: JSON詳細(行) for 行 in 範囲])
 
-    def 番地に移動(自身):
-        番地 = 自身.番地.text().strip().upper().replace("$", "")
+    def 番地に移動(self):
+        番地 = self.番地.text().strip().upper().replace("$", "")
         if not 番地:
             return
-        for 番号, 行 in enumerate(自身.内容.モデル.行):
+        for 番号, 行 in enumerate(self.内容.モデル.行):
             if 範囲に含まれる(番地, 行[0]):
-                自身.内容.一覧.selectRow(番号)
-                自身.内容.一覧.scrollTo(自身.内容.モデル.index(番号, 0))
-                自身.内容.状態.setText(自身.表示状態)
+                self.内容.一覧.selectRow(番号)
+                self.内容.一覧.scrollTo(self.内容.モデル.index(番号, 0))
+                self.内容.状態.setText(self.表示状態)
                 return
-        if 自身.種類.currentText() == "セル" and re.fullmatch(r"[A-Z]+[1-9][0-9]*", 番地):
-            自身.内容.状態.setText(f"{自身.表示状態}  ・  {番地} に保存されたセルデータはありません。")
-            自身.内容.詳細を表示(自身.セル詳細({"番地": 番地}))
+        if self.種類.currentText() == "セル" and re.fullmatch(r"[A-Z]+[1-9][0-9]*", 番地):
+            self.内容.状態.setText(f"{self.表示状態}  ・  {番地} に保存されたセルデータはありません。")
+            self.内容.詳細を表示(self.セル詳細({"番地": 番地}))
         else:
-            自身.内容.状態.setText(f"{自身.表示状態}  ・  {番地} に対応する行がありません。")
+            self.内容.状態.setText(f"{self.表示状態}  ・  {番地} に対応する行がありません。")
 
 
 class シート差分表(シート表):
-    def __init__(自身, 設定, テキストを表示):
+    def __init__(self, 設定, テキストを表示):
         super().__init__(設定)
-        自身.行 = []
-        自身.一覧.setObjectName("worksheetDiff")
-        自身.差分のみ = チェックボックス("差分のみ表示")
-        自身.絞り込み = QComboBox()
-        自身.絞り込み.addItems(("すべて", *セル項目, *範囲項目, "シート情報"))
-        自身.操作.addWidget(自身.絞り込み)
-        自身.操作.addWidget(自身.差分のみ)
-        自身.操作.addStretch()
-        自身.操作.addWidget(ボタン("テキスト差分", テキストを表示))
-        自身.絞り込み.currentIndexChanged.connect(自身.表を表示)
-        自身.差分のみ.toggled.connect(自身.表を表示)
+        self.行 = []
+        self.一覧.setObjectName("worksheetDiff")
+        self.差分のみ = チェックボックス("差分のみ表示")
+        self.絞り込み = QComboBox()
+        self.絞り込み.addItems(("すべて", *セル項目, *範囲項目, "シート情報"))
+        self.操作.addWidget(self.絞り込み)
+        self.操作.addWidget(self.差分のみ)
+        self.操作.addStretch()
+        self.操作.addWidget(ボタン("テキスト差分", テキストを表示))
+        self.絞り込み.currentIndexChanged.connect(self.表を表示)
+        self.差分のみ.toggled.connect(self.表を表示)
 
-    def 設定(自身, 項目):
-        自身.状態.setText(項目.注記 or ("同一" if 項目.状態 == "同一" else ""))
-        自身.行 = []
+    def 設定(self, 項目):
+        self.状態.setText(項目.注記 or ("同一" if 項目.状態 == "同一" else ""))
+        self.行 = []
         明細 = 差分行(項目.左 or {}, 項目.右 or {}, 同一の項目を含む=True)
         for 状態, キー, 旧, _, 新 in sorted(明細, key=lambda 行: シート項目順(行[1])):
             番地, _, 種類 = キー.partition(" / ")
-            自身.行.append((番地, 種類, 旧, 新, 状態))
-        自身.表を表示()
+            self.行.append((番地, 種類, 旧, 新, 状態))
+        self.表を表示()
 
-    def 表を表示(自身, *_):
-        種類 = 自身.絞り込み.currentText()
-        行一覧 = [行 for 行 in 自身.行 if (not 自身.差分のみ.isChecked() or 行[4] != "同一")
+    def 表を表示(self, *_):
+        種類 = self.絞り込み.currentText()
+        行一覧 = [行 for 行 in self.行 if (not self.差分のみ.isChecked() or 行[4] != "同一")
                and (種類 in ("すべて", 行[1]) or 種類 == "シート情報" and 行[0] in ("シート", "ブック"))]
         表示行 = [(番地, 項目, 状態, *(
             (条件付き書式の概要(旧), 条件付き書式の概要(新)) if 項目 == "条件付き書式" else (旧, 新)
         )) for 番地, 項目, 旧, 新, 状態 in 行一覧]
-        自身.行を設定(("番地・範囲", "項目", "状態", "基準", "比較対象"), 表示行, [
+        self.行を設定(("番地・範囲", "項目", "状態", "基準", "比較対象"), 表示行, [
             lambda 行=行: JSON詳細({"番地・範囲": 行[0], "項目": 行[1], "状態": 行[4],
                                 "基準": JSON値(行[2]), "比較対象": JSON値(行[3])}) for 行 in 行一覧
         ])
-        見出し = 自身.一覧.horizontalHeader()
+        見出し = self.一覧.horizontalHeader()
         見出し.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         見出し.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
 

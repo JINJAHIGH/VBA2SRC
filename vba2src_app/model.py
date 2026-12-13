@@ -66,24 +66,24 @@ class 抽出結果:
     SHA256: str | None = None
 
     @property
-    def 終了コード(自身):
+    def 終了コード(self):
         """有用な部分回収の有無と失敗状態から、0・1・3を決定する。"""
-        if 自身.致命的失敗:
+        if self.致命的失敗:
             return 1
-        if 自身.失敗一覧 or any(p.失敗一覧 for p in 自身.プロジェクト一覧):
+        if self.失敗一覧 or any(p.失敗一覧 for p in self.プロジェクト一覧):
             取得済み = any(
                 p.名前 is not None
                 or p.コードページ is not None
                 or any(m.コード is not None for m in p.モジュール一覧)
                 or p.保護情報.get("flags") is not None
-                for p in 自身.プロジェクト一覧
+                for p in self.プロジェクト一覧
             )
             # 名前定義だけの失敗では、確認済みのVBAなし判定も有用な回収結果とする。
-            取得済み = 取得済み or 自身.VBA有無 == "なし" or bool(自身.名前定義情報["items"] or 自身.シート内容一覧)
+            取得済み = 取得済み or self.VBA有無 == "なし" or bool(self.名前定義情報["items"] or self.シート内容一覧)
             return 3 if 取得済み else 1
         return 0
 
     @property
-    def 状態(自身):
+    def 状態(self):
         """終了コードをレポート用の固定表示へ変換する。"""
-        return {0: "成功", 1: "失敗", 3: "一部成功"}[自身.終了コード]
+        return {0: "成功", 1: "失敗", 3: "一部成功"}[self.終了コード]

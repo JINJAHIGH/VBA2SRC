@@ -71,29 +71,29 @@ def ファイル順(パス, 情報, 並び順):
 
 
 class 分類チェック(チェックボックス):
-    def nextCheckState(自身):
-        自身.setChecked(自身.checkState() != Qt.CheckState.Checked)
+    def nextCheckState(self):
+        self.setChecked(self.checkState() != Qt.CheckState.Checked)
 
 
 class ファイル絞り込み(QFrame):
     変更 = Signal()
 
-    def __init__(自身, 親):
+    def __init__(self, 親):
         super().__init__(親, Qt.WindowType.Popup)
-        自身.setObjectName("comparisonFileFilter")
-        自身.setAutoFillBackground(True)
-        自身.setFrameShape(QFrame.Shape.StyledPanel)
-        自身.分類 = [set(), set()]
-        自身.選択 = set()
-        自身.親チェック = []
-        自身.矢印 = []
-        自身.行 = []
-        自身.子チェック = {}
-        自身.展開中 = None
-        自身.待機中 = None
-        自身.待機 = QTimer(自身, interval=1000, singleShot=True, timerType=Qt.TimerType.PreciseTimer)
-        自身.待機.timeout.connect(自身.ホバーで展開)
-        配置 = QHBoxLayout(自身)
+        self.setObjectName("comparisonFileFilter")
+        self.setAutoFillBackground(True)
+        self.setFrameShape(QFrame.Shape.StyledPanel)
+        self.分類 = [set(), set()]
+        self.選択 = set()
+        self.親チェック = []
+        self.矢印 = []
+        self.行 = []
+        self.子チェック = {}
+        self.展開中 = None
+        self.待機中 = None
+        self.待機 = QTimer(self, interval=1000, singleShot=True, timerType=Qt.TimerType.PreciseTimer)
+        self.待機.timeout.connect(self.ホバーで展開)
+        配置 = QHBoxLayout(self)
         配置.setContentsMargins(5, 5, 5, 5)
         配置.setSpacing(5)
         配置.setAlignment(Qt.AlignmentFlag.AlignTop)
@@ -103,191 +103,191 @@ class ファイル絞り込み(QFrame):
             行 = QWidget()
             行.setObjectName("comparisonFilterRow")
             行.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-            行.installEventFilter(自身)
+            行.installEventFilter(self)
             行配置 = QHBoxLayout(行)
             行配置.setContentsMargins(7, 1, 3, 1)
             チェック = 分類チェック(名前, 青=True)
             チェック.setTristate(True)
-            チェック.checkStateChanged.connect(lambda 状態, 分類=番号: 自身.分類を選択(分類, 状態))
-            矢印 = 丸アイコンボタン("angles-left", f"{名前}の一覧", lambda _, 分類=番号: 自身.切替(分類))
+            チェック.checkStateChanged.connect(lambda 状態, 分類=番号: self.分類を選択(分類, 状態))
+            矢印 = 丸アイコンボタン("angles-left", f"{名前}の一覧", lambda _, 分類=番号: self.切替(分類))
             矢印.表示を設定("angles-left", f"{名前}の一覧", 傾き=180)
             行配置.addWidget(チェック, 1)
             行配置.addWidget(矢印)
             親欄.addWidget(行)
-            自身.行.append(行)
-            自身.親チェック.append(チェック)
-            自身.矢印.append(矢印)
+            self.行.append(行)
+            self.親チェック.append(チェック)
+            self.矢印.append(矢印)
         親欄.addStretch()
-        自身.子欄 = QScrollArea()
-        自身.子欄.setObjectName("comparisonFilterChildren")
-        自身.子の透明度 = QGraphicsOpacityEffect(自身.子欄, opacity=1.0)
-        自身.子欄.setGraphicsEffect(自身.子の透明度)
-        自身.子欄.setWidgetResizable(True)
-        自身.子欄.setMaximumHeight(248)
-        自身.子欄.hide()
-        配置.addWidget(自身.子欄)
-        自身.幅の動き = QVariantAnimation(自身, duration=155)
-        自身.幅の動き.setEasingCurve(QEasingCurve.Type.OutCubic)
-        自身.幅の動き.valueChanged.connect(自身.幅を更新)
-        自身.幅の動き.finished.connect(自身.幅を確定)
-        自身.透明度 = QPropertyAnimation(自身, b"windowOpacity", 自身, duration=125)
-        自身.透明度.setEasingCurve(QEasingCurve.Type.OutCubic)
-        自身.透明度.valueChanged.connect(自身.位置を更新)
-        自身.透明度.finished.connect(自身.表示を確定)
+        self.子欄 = QScrollArea()
+        self.子欄.setObjectName("comparisonFilterChildren")
+        self.子の透明度 = QGraphicsOpacityEffect(self.子欄, opacity=1.0)
+        self.子欄.setGraphicsEffect(self.子の透明度)
+        self.子欄.setWidgetResizable(True)
+        self.子欄.setMaximumHeight(248)
+        self.子欄.hide()
+        配置.addWidget(self.子欄)
+        self.幅の動き = QVariantAnimation(self, duration=155)
+        self.幅の動き.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self.幅の動き.valueChanged.connect(self.幅を更新)
+        self.幅の動き.finished.connect(self.幅を確定)
+        self.透明度 = QPropertyAnimation(self, b"windowOpacity", self, duration=125)
+        self.透明度.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self.透明度.valueChanged.connect(self.位置を更新)
+        self.透明度.finished.connect(self.表示を確定)
 
-    def 対象を設定(自身, 一覧):
-        自身.hide()
-        自身.分類 = [set(), set()]
+    def 対象を設定(self, 一覧):
+        self.hide()
+        self.分類 = [set(), set()]
         for 識別, _, _ in 一覧.values():
-            自身.分類[識別[0]].add(識別)
-        自身.選択 = 自身.分類[0] | 自身.分類[1]
-        for 番号, 候補 in enumerate(自身.分類):
-            自身.親チェック[番号].setEnabled(bool(候補))
-            自身.矢印[番号].setEnabled(bool(候補))
-            自身.分類を更新(番号)
+            self.分類[識別[0]].add(識別)
+        self.選択 = self.分類[0] | self.分類[1]
+        for 番号, 候補 in enumerate(self.分類):
+            self.親チェック[番号].setEnabled(bool(候補))
+            self.矢印[番号].setEnabled(bool(候補))
+            self.分類を更新(番号)
 
-    def 分類を更新(自身, 番号):
-        候補 = 自身.分類[番号]
-        選択数 = len(候補 & 自身.選択)
+    def 分類を更新(self, 番号):
+        候補 = self.分類[番号]
+        選択数 = len(候補 & self.選択)
         状態 = (Qt.CheckState.Unchecked if not 選択数 else
               Qt.CheckState.Checked if 選択数 == len(候補) else Qt.CheckState.PartiallyChecked)
-        チェック = 自身.親チェック[番号]
+        チェック = self.親チェック[番号]
         if チェック.checkState() != 状態:
             with QSignalBlocker(チェック):
                 チェック.setCheckState(状態)
             チェック.チェックを描く(状態)
 
-    def 分類を選択(自身, 番号, 状態):
-        候補 = 自身.分類[番号]
+    def 分類を選択(self, 番号, 状態):
+        候補 = self.分類[番号]
         if 状態 == Qt.CheckState.Checked:
-            自身.選択.update(候補)
+            self.選択.update(候補)
         else:
-            自身.選択.difference_update(候補)
-        if 自身.展開中 == 番号:
-            for 識別, チェック in 自身.子チェック.items():
+            self.選択.difference_update(候補)
+        if self.展開中 == 番号:
+            for 識別, チェック in self.子チェック.items():
                 with QSignalBlocker(チェック):
-                    チェック.setChecked(識別 in 自身.選択)
+                    チェック.setChecked(識別 in self.選択)
                 チェック.チェックを描く(チェック.checkState())
-        自身.変更.emit()
+        self.変更.emit()
 
-    def 個別に選択(自身, 識別, 選択済み):
+    def 個別に選択(self, 識別, 選択済み):
         if 選択済み:
-            自身.選択.add(識別)
+            self.選択.add(識別)
         else:
-            自身.選択.discard(識別)
-        自身.分類を更新(識別[0])
-        自身.変更.emit()
+            self.選択.discard(識別)
+        self.分類を更新(識別[0])
+        self.変更.emit()
 
-    def 開閉(自身):
-        自身.透明度.stop()
-        if 自身.isVisible():
-            開始, 終了 = 自身.windowOpacity(), 0.0
+    def 開閉(self):
+        self.透明度.stop()
+        if self.isVisible():
+            開始, 終了 = self.windowOpacity(), 0.0
         else:
             開始, 終了 = 0.0, 1.0
-            自身.parentWidget().setChecked(True)
-            自身.setWindowOpacity(開始)
-            自身.adjustSize()
-            自身.大きさを更新()
-            自身.show()
-            for チェック in 自身.親チェック:
+            self.parentWidget().setChecked(True)
+            self.setWindowOpacity(開始)
+            self.adjustSize()
+            self.大きさを更新()
+            self.show()
+            for チェック in self.親チェック:
                 if チェック.isEnabled():
                     チェック.setFocus()
                     break
-        自身.透明度.setStartValue(開始)
-        自身.透明度.setEndValue(終了)
-        動きを開始(自身.透明度)
+        self.透明度.setStartValue(開始)
+        self.透明度.setEndValue(終了)
+        動きを開始(self.透明度)
 
-    def 表示を確定(自身):
-        if 自身.windowOpacity() == 0:
-            自身.hide()
+    def 表示を確定(self):
+        if self.windowOpacity() == 0:
+            self.hide()
 
-    def hideEvent(自身, イベント):
-        自身.待機.stop()
-        自身.透明度.stop()
-        自身.幅の動き.stop()
-        自身.展開中 = None
-        自身.子欄.hide()
-        自身.子チェック.clear()
-        自身.parentWidget().setChecked(False)
+    def hideEvent(self, イベント):
+        self.待機.stop()
+        self.透明度.stop()
+        self.幅の動き.stop()
+        self.展開中 = None
+        self.子欄.hide()
+        self.子チェック.clear()
+        self.parentWidget().setChecked(False)
         super().hideEvent(イベント)
 
-    def mousePressEvent(自身, イベント):
-        ボタン = 自身.parentWidget()
+    def mousePressEvent(self, イベント):
+        ボタン = self.parentWidget()
         if ボタン.rect().contains(ボタン.mapFromGlobal(イベント.globalPosition().toPoint())):
-            自身.setAttribute(Qt.WidgetAttribute.WA_NoMouseReplay)
-            自身.開閉()
+            self.setAttribute(Qt.WidgetAttribute.WA_NoMouseReplay)
+            self.開閉()
             return
         super().mousePressEvent(イベント)
 
-    def eventFilter(自身, 対象, イベント):
-        if 対象 in 自身.行:
+    def eventFilter(self, 対象, イベント):
+        if 対象 in self.行:
             if イベント.type() == QEvent.Type.Enter:
-                自身.待機中 = 自身.行.index(対象)
-                自身.待機.start()
+                self.待機中 = self.行.index(対象)
+                self.待機.start()
             elif イベント.type() == QEvent.Type.Leave:
-                自身.待機.stop()
+                self.待機.stop()
         return super().eventFilter(対象, イベント)
 
-    def ホバーで展開(自身):
-        if 自身.待機中 != 自身.展開中:
-            自身.切替(自身.待機中)
+    def ホバーで展開(self):
+        if self.待機中 != self.展開中:
+            self.切替(self.待機中)
 
-    def 切替(自身, 番号):
-        自身.待機.stop()
-        if not 自身.分類[番号]:
+    def 切替(self, 番号):
+        self.待機.stop()
+        if not self.分類[番号]:
             return
-        開始 = 自身.子欄.width() if 自身.子欄.isVisible() else 0
-        自身.幅の動き.stop()
-        if 自身.展開中 == 番号:
-            自身.展開中 = None
+        開始 = self.子欄.width() if self.子欄.isVisible() else 0
+        self.幅の動き.stop()
+        if self.展開中 == 番号:
+            self.展開中 = None
             終了 = 0
         else:
-            自身.展開中 = 番号
+            self.展開中 = 番号
             中身 = QWidget()
             配置 = QVBoxLayout(中身)
             配置.setContentsMargins(6, 4, 6, 4)
-            自身.子チェック.clear()
-            for 識別 in sorted(自身.分類[番号], key=lambda 項目: 名前順(項目[1])):
+            self.子チェック.clear()
+            for 識別 in sorted(self.分類[番号], key=lambda 項目: 名前順(項目[1])):
                 名前 = 識別[1].as_posix()
                 チェック = チェックボックス(名前, 青=True)
                 チェック.setToolTip(名前)
-                チェック.setChecked(識別 in 自身.選択)
-                チェック.toggled.connect(lambda 選択, 項目=識別: 自身.個別に選択(項目, 選択))
+                チェック.setChecked(識別 in self.選択)
+                チェック.toggled.connect(lambda 選択, 項目=識別: self.個別に選択(項目, 選択))
                 配置.addWidget(チェック)
-                自身.子チェック[識別] = チェック
+                self.子チェック[識別] = チェック
             配置.addStretch()
-            自身.子欄.setWidget(中身)
-            自身.子欄.setFixedHeight(min(248, 中身.sizeHint().height() + 22))
+            self.子欄.setWidget(中身)
+            self.子欄.setFixedHeight(min(248, 中身.sizeHint().height() + 22))
             終了 = max(180, min(380, 中身.sizeHint().width() + 22))
-            自身.子の透明度.setOpacity(0.0)
-            自身.子欄.setFixedWidth(開始)
-            自身.子欄.show()
-        自身.子欄の目標幅 = 終了 or 開始
-        自身.幅の動き.setStartValue(開始)
-        自身.幅の動き.setEndValue(終了)
-        動きを開始(自身.幅の動き)
+            self.子の透明度.setOpacity(0.0)
+            self.子欄.setFixedWidth(開始)
+            self.子欄.show()
+        self.子欄の目標幅 = 終了 or 開始
+        self.幅の動き.setStartValue(開始)
+        self.幅の動き.setEndValue(終了)
+        動きを開始(self.幅の動き)
 
-    def 幅を更新(自身, 幅):
-        自身.子欄.setFixedWidth(幅)
-        自身.子の透明度.setOpacity(min(1.0, 幅 / max(1, 自身.子欄の目標幅)))
-        自身.大きさを更新()
+    def 幅を更新(self, 幅):
+        self.子欄.setFixedWidth(幅)
+        self.子の透明度.setOpacity(min(1.0, 幅 / max(1, self.子欄の目標幅)))
+        self.大きさを更新()
 
-    def 大きさを更新(自身):
-        自身.resize(自身.layout().sizeHint().expandedTo(自身.minimumSizeHint()))
-        自身.位置を更新(自身.windowOpacity())
+    def 大きさを更新(self):
+        self.resize(self.layout().sizeHint().expandedTo(self.minimumSizeHint()))
+        self.位置を更新(self.windowOpacity())
 
-    def 位置を更新(自身, 透明度):
-        範囲 = 自身.parentWidget().screen().availableGeometry()
-        基点 = 自身.parentWidget().mapToGlobal(QPoint(0, 自身.parentWidget().height() + 4))
-        下に表示 = 基点.y() + 自身.height() <= 範囲.bottom() + 1
-        上端 = 基点.y() if 下に表示 else 基点.y() - 自身.parentWidget().height() - 自身.height() - 8
+    def 位置を更新(self, 透明度):
+        範囲 = self.parentWidget().screen().availableGeometry()
+        基点 = self.parentWidget().mapToGlobal(QPoint(0, self.parentWidget().height() + 4))
+        下に表示 = 基点.y() + self.height() <= 範囲.bottom() + 1
+        上端 = 基点.y() if 下に表示 else 基点.y() - self.parentWidget().height() - self.height() - 8
         上端 += round((1.0 - 透明度) * (-6 if 下に表示 else 6))
-        自身.move(max(範囲.left(), min(基点.x(), 範囲.right() - 自身.width() + 1)),
-                max(範囲.top(), min(上端, 範囲.bottom() - 自身.height() + 1)))
+        self.move(max(範囲.left(), min(基点.x(), 範囲.right() - self.width() + 1)),
+                max(範囲.top(), min(上端, 範囲.bottom() - self.height() + 1)))
 
-    def 幅を確定(自身):
-        if 自身.展開中 is None:
-            自身.子欄.hide()
+    def 幅を確定(self):
+        if self.展開中 is None:
+            self.子欄.hide()
         else:
-            自身.子の透明度.setOpacity(1.0)
-        自身.大きさを更新()
+            self.子の透明度.setOpacity(1.0)
+        self.大きさを更新()

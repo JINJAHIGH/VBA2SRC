@@ -214,68 +214,68 @@ def 描画パス(名前):
 
 
 class 丸アイコンボタン(QPushButton):
-    def __init__(自身, アイコン, 名前, 処理, *, 白背景=False, アイコンサイズ=16, ボタンサイズ=32, 説明=""):
+    def __init__(self, アイコン, 名前, 処理, *, 白背景=False, アイコンサイズ=16, ボタンサイズ=32, 説明=""):
         super().__init__()
-        自身.白背景 = 白背景
-        自身.アイコンサイズ = アイコンサイズ
-        自身.交換 = None
-        自身.表示を設定(アイコン, 名前, 説明=説明)
-        自身.setFixedSize(ボタンサイズ, ボタンサイズ)
-        自身.clicked.connect(処理)
+        self.白背景 = 白背景
+        self.アイコンサイズ = アイコンサイズ
+        self.交換 = None
+        self.表示を設定(アイコン, 名前, 説明=説明)
+        self.setFixedSize(ボタンサイズ, ボタンサイズ)
+        self.clicked.connect(処理)
 
-    def 表示を設定(自身, アイコン, 名前, *, 傾き=0, 説明="", 交換時間=0, 回転=0):
+    def 表示を設定(self, アイコン, 名前, *, 傾き=0, 説明="", 交換時間=0, 回転=0):
         パス = 描画パス(アイコン)
-        if 自身.交換 is not None:
-            自身.交換.stop()
-        if 交換時間 and 自身.isVisible() and 画面の動き().有効 and 自身.アイコン != アイコン:
-            if 自身.交換 is None:
-                自身.交換 = QVariantAnimation(自身)
-                自身.交換.setStartValue(0.0)
-                自身.交換.setEndValue(1.0)
-                自身.交換.setEasingCurve(QEasingCurve.Type.OutCubic)
-                自身.交換.valueChanged.connect(自身.update)
-            自身.前のパス, 自身.回転 = 自身.パス, 回転
-            自身.交換.setDuration(交換時間)
-            動きを開始(自身.交換)
-        自身.アイコン = アイコン
-        自身.パス = QTransform().translate(8, 8).rotate(傾き).translate(-8, -8).map(パス) if 傾き else パス
-        アイコンのヒント(自身, 名前, 説明)
-        自身.update()
+        if self.交換 is not None:
+            self.交換.stop()
+        if 交換時間 and self.isVisible() and 画面の動き().有効 and self.アイコン != アイコン:
+            if self.交換 is None:
+                self.交換 = QVariantAnimation(self)
+                self.交換.setStartValue(0.0)
+                self.交換.setEndValue(1.0)
+                self.交換.setEasingCurve(QEasingCurve.Type.OutCubic)
+                self.交換.valueChanged.connect(self.update)
+            self.前のパス, self.回転 = self.パス, 回転
+            self.交換.setDuration(交換時間)
+            動きを開始(self.交換)
+        self.アイコン = アイコン
+        self.パス = QTransform().translate(8, 8).rotate(傾き).translate(-8, -8).map(パス) if 傾き else パス
+        アイコンのヒント(self, 名前, 説明)
+        self.update()
 
-    def paintEvent(自身, イベント):
-        配色 = 自身.palette()
-        背景 = QColor("#ffffff") if 自身.白背景 else 配色.color(QPalette.ColorRole.AlternateBase)
-        色 = QColor("#202128") if 自身.白背景 else 配色.color(QPalette.ColorRole.ButtonText)
-        if not 自身.isEnabled():
+    def paintEvent(self, イベント):
+        配色 = self.palette()
+        背景 = QColor("#ffffff") if self.白背景 else 配色.color(QPalette.ColorRole.AlternateBase)
+        色 = QColor("#202128") if self.白背景 else 配色.color(QPalette.ColorRole.ButtonText)
+        if not self.isEnabled():
             色.setAlpha(100)
-        if 自身.isEnabled():
-            if 自身.白背景:
-                if 自身.isDown():
+        if self.isEnabled():
+            if self.白背景:
+                if self.isDown():
                     背景 = QColor("#d5d7dc")
-                elif 自身.underMouse():
+                elif self.underMouse():
                     背景 = QColor("#e7e8ec")
-                elif 自身.hasFocus():
+                elif self.hasFocus():
                     色 = QColor("#0065ce")
-            elif 自身.underMouse() or 自身.hasFocus() or 自身.isDown():
+            elif self.underMouse() or self.hasFocus() or self.isDown():
                 背景 = 配色.color(QPalette.ColorRole.Highlight)
-                if 自身.isDown():
+                if self.isDown():
                     背景 = 背景.darker(110)
-        筆 = QPainter(自身)
+        筆 = QPainter(self)
         筆.setRenderHint(QPainter.RenderHint.Antialiasing)
         筆.setPen(Qt.PenStyle.NoPen)
         筆.setBrush(背景)
-        幅, 高さ = 自身.width(), 自身.height()
-        直径 = min(幅, 高さ) - (1 if 自身.白背景 else 0)
+        幅, 高さ = self.width(), self.height()
+        直径 = min(幅, 高さ) - (1 if self.白背景 else 0)
         筆.drawEllipse(QRectF((幅 - 直径) / 2, (高さ - 直径) / 2, 直径, 直径))
-        筆.translate((幅 - 自身.アイコンサイズ) / 2, (高さ - 自身.アイコンサイズ) / 2)
-        倍率 = 自身.アイコンサイズ / 16
+        筆.translate((幅 - self.アイコンサイズ) / 2, (高さ - self.アイコンサイズ) / 2)
+        倍率 = self.アイコンサイズ / 16
         筆.scale(倍率, 倍率)
-        if 自身.交換 is None or 自身.交換.state() != QVariantAnimation.State.Running:
-            筆.fillPath(自身.パス, 色)
+        if self.交換 is None or self.交換.state() != QVariantAnimation.State.Running:
+            筆.fillPath(self.パス, 色)
             return
-        進み = 自身.交換.currentValue()
-        for パス, 表示率, 角 in ((自身.前のパス, 1 - 進み, 自身.回転 * 進み),
-                             (自身.パス, 進み, -自身.回転 * (1 - 進み))):
+        進み = self.交換.currentValue()
+        for パス, 表示率, 角 in ((self.前のパス, 1 - 進み, self.回転 * 進み),
+                             (self.パス, 進み, -self.回転 * (1 - 進み))):
             筆.save()
             筆.setOpacity(表示率)
             筆.translate(8, 8)
@@ -288,24 +288,24 @@ class 丸アイコンボタン(QPushButton):
 
 
 class コピーボタン(丸アイコンボタン):
-    def __init__(自身, 名前, 本文を取得, **設定):
-        super().__init__("copy", 名前, 自身.コピーする, **設定)
-        自身.名前 = 名前
-        自身.本文を取得 = 本文を取得
-        自身.戻す = QTimer(自身, singleShot=True, interval=2300)
-        自身.戻す.timeout.connect(自身.元に戻す)
+    def __init__(self, 名前, 本文を取得, **設定):
+        super().__init__("copy", 名前, self.コピーする, **設定)
+        self.名前 = 名前
+        self.本文を取得 = 本文を取得
+        self.戻す = QTimer(self, singleShot=True, interval=2300)
+        self.戻す.timeout.connect(self.元に戻す)
 
-    def コピーする(自身):
-        本文 = 自身.本文を取得()
+    def コピーする(self):
+        本文 = self.本文を取得()
         if not 本文:
             return False
         クリップボード = QApplication.clipboard()
         クリップボード.setText(本文)
         if クリップボード.text() != 本文:
             return False
-        自身.表示を設定("check", "コピーしました", 交換時間=150)
-        自身.戻す.start()
+        self.表示を設定("check", "コピーしました", 交換時間=150)
+        self.戻す.start()
         return True
 
-    def 元に戻す(自身):
-        自身.表示を設定("copy", 自身.名前, 交換時間=150)
+    def 元に戻す(self):
+        self.表示を設定("copy", self.名前, 交換時間=150)

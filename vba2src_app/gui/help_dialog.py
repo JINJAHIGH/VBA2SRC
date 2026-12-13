@@ -56,11 +56,11 @@ from .widgets import パネル, ボタン, ラベル, 横並び
 
 
 class 使い方画面(QDialog):
-    def __init__(自身, 親):
+    def __init__(self, 親):
         super().__init__(親)
-        自身.setWindowTitle("VBA2SRC | 使い方・CLI")
-        自身.resize(820, 650)
-        配置 = QVBoxLayout(自身)
+        self.setWindowTitle("VBA2SRC | 使い方・CLI")
+        self.resize(820, 650)
+        配置 = QVBoxLayout(self)
         タブ = タブウィジェット()
         配置.addWidget(タブ, 1)
         本文欄 = QTextBrowser()
@@ -90,4 +90,4 @@ class 使い方画面(QDialog):
         本文.setWordWrap(True)
         例欄.addWidget(本文)
         例欄.addStretch()
-        横並び(配置, None, ボタン("閉じる", 自身.accept, 強調=True))
+        横並び(配置, None, ボタン("閉じる", self.accept, 強調=True))

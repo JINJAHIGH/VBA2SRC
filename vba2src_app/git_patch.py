@@ -22,8 +22,8 @@ class 行選択差分:
     ヘッダー: tuple[bytes, ...]
     行: tuple[パッチ行, ...]
 
-    def 選択欄(自身):
-        内容 = b"\n".join(行.内容 for 行 in 自身.行)
+    def 選択欄(self):
+        内容 = b"\n".join(行.内容 for 行 in self.行)
         文字コード = "utf-8"
         for 候補 in 文字コード候補(内容[:8192]):
             try:
@@ -33,7 +33,7 @@ class 行選択差分:
             文字コード = 候補
             break
         左, 右 = 0, 0
-        for 番号, 行 in enumerate(自身.行):
+        for 番号, 行 in enumerate(self.行):
             左 += 行.種別 != b"+"
             右 += 行.種別 != b"-"
             if 行.種別 != b" ":

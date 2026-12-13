@@ -19,33 +19,33 @@ class 解析エラー(ValueError):
 class バイナリ読取器:
     """境界を検査しながらリトルエンディアンのレコードを順に読み取る。"""
 
-    def __init__(自身, データ):
-        自身.データ = データ
-        自身.位置 = 0
+    def __init__(self, データ):
+        self.データ = データ
+        self.位置 = 0
 
-    def 読取(自身, 長さ):
-        if 長さ < 0 or 自身.位置 + 長さ > len(自身.データ):
+    def 読取(self, 長さ):
+        if 長さ < 0 or self.位置 + 長さ > len(self.データ):
             raise 解析エラー("TRUNCATED_RECORD")
-        値 = 自身.データ[自身.位置 : 自身.位置 + 長さ]
-        自身.位置 += 長さ
+        値 = self.データ[self.位置 : self.位置 + 長さ]
+        self.位置 += 長さ
         return 値
 
-    def u16(自身):
-        return struct.unpack("<H", 自身.読取(2))[0]
+    def u16(self):
+        return struct.unpack("<H", self.読取(2))[0]
 
-    def u32(自身):
-        return struct.unpack("<I", 自身.読取(4))[0]
+    def u32(self):
+        return struct.unpack("<I", self.読取(4))[0]
 
-    def 可変長データ(自身):
-        return 自身.読取(自身.u32())
+    def 可変長データ(self):
+        return self.読取(self.u32())
 
-    def 期待値を確認(自身, 実際値, 期待値):
+    def 期待値を確認(self, 実際値, 期待値):
         if 実際値 != 期待値:
             raise 解析エラー("UNEXPECTED_RECORD")
 
-    def レコード(自身, 識別子):
-        自身.期待値を確認(自身.u16(), 識別子)
-        return 自身.可変長データ()
+    def レコード(self, 識別子):
+        self.期待値を確認(self.u16(), 識別子)
+        return self.可変長データ()
 
 
 # ── 2. PROJECTと保存文字列 ──────────────────────────

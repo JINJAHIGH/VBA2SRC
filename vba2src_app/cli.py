@@ -16,10 +16,10 @@ class 引数エラー(Exception):
 class 引数解析器(argparse.ArgumentParser):
     """標準出力のないEXEでもヘルプ表示と引数エラーを安全に扱う。"""
 
-    def error(自身, メッセージ):
+    def error(self, メッセージ):
         raise 引数エラー(メッセージ)
 
-    def _print_message(自身, メッセージ, 対象ファイル=None):
+    def _print_message(self, メッセージ, 対象ファイル=None):
         if メッセージ:
             安全に表示(メッセージ.rstrip(), 例外情報=対象ファイル is sys.stderr)
 
