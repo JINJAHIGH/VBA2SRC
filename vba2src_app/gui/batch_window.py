@@ -75,7 +75,7 @@ class 一括画面(QWidget):
         self.結果プレースホルダー = QWidget()
         self.タブ.addTab(self.結果プレースホルダー, "結果")
         from .recent import Recent
-        self.recent = Recent("search" if self.検索 else "compare", self.replay)
+        self.recent = Recent("search" if self.検索 else "compare", self.replay, アプリ.設定)
         self.タブ.addTab(self.recent, "履歴")
         self.差分 = None
         self.タブ.setTabEnabled(1, not self.検索)
@@ -153,6 +153,8 @@ class 一括画面(QWidget):
             self.まとめ = チェックボックス("モジュール別テキストファイル生成")
             self.ログ = チェックボックス("詳細ログを保存する")
             横並び(出力配置, self.まとめ, self.ログ, None)
+        from .recent import RestoredOptions
+        self.restored = RestoredOptions(出力配置 if self.検索 else 内容)
         横並び(配置 if self.検索 else 内容, None, ボタン("検索を実行" if self.検索 else "比較を実行", self.開始, 強調=True))
         if not self.検索:
             self.読込パス = 読み込み欄(
@@ -198,7 +200,7 @@ class 一括画面(QWidget):
         else:
             self.アプリ.状態を表示("比較HTMLまたは比較結果フォルダを指定してください。")
 
-    def replay(self, opts):
+    def replay(self, opts, execute=True):
         self.タブ.setCurrentIndex(0)
         if self.検索:
             self.入力方式.setCurrentIndex(0 if opts["folder"] else 1)
@@ -217,7 +219,11 @@ class 一括画面(QWidget):
         else:
             self.比較モード.setCurrentText(opts["mode"])
             self.ファイル一覧.setPlainText(opts["paths"])
-        self.開始(saved=opts)
+        self.restored.hide()
+        if execute:
+            self.開始(saved=opts)
+        else:
+            self.restored.restore(opts)
 
     def 開始(self, *, saved=None):
         if self.検索 and not (出力先 := パス入力値(self.出力先)):
@@ -228,7 +234,7 @@ class 一括画面(QWidget):
         進捗 = self.アプリ.進捗を通知
         if self.検索:
             まとめ, ログ = self.まとめ.isChecked(), self.ログ.isChecked()
-            search_name = saved["name"] if saved else self.アプリ.設定.検索フォルダ名
+            search_name = saved["name"] if saved else self.restored.value("name", self.アプリ.設定.検索フォルダ名)
             キーワード = self.キーワード.text()
             if not キーワード.strip():
                 self.アプリ.状態を表示("検索キーワードを入力してください。")
@@ -263,8 +269,8 @@ class 一括画面(QWidget):
                 結果 = 一括抽出(一覧, フォルダ, 進捗, まとめ=まとめ, 詳細ログ=ログ)
                 return フォルダ, 結果, 一致箇所を検索(結果, キーワード, 種類, 進捗)
         else:
-            シートを含む = self.アプリ.設定.シートを含む
-            VBA保存差分を無視 = self.アプリ.設定.VBA保存差分を無視
+            シートを含む = self.restored.value("sheets", self.アプリ.設定.シートを含む)
+            VBA保存差分を無視 = self.restored.value("ignore", self.アプリ.設定.VBA保存差分を無視)
             mode = モード = self.比較モード.currentText()
             opts = saved or dict(paths=本文, mode=mode, sheets=シートを含む, ignore=VBA保存差分を無視)
 

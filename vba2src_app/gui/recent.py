@@ -4,35 +4,130 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from PySide6.QtWidgets import QHeaderView, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget
+from PySide6.QtCore import QRect, QSize, Qt, QTimer
+from PySide6.QtGui import QPalette
+from PySide6.QtWidgets import (
+    QHeaderView,
+    QStyle,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
 
 from .. import preferences
+from .animated_widgets import チェックボックス
 from .widgets import ボタン, ラベル, 横並び
 
 
+class PathDelegate(QStyledItemDelegate):
+    """区切りのない長い英数字も列幅で折り返す。"""
+
+    flags = int(Qt.TextFlag.TextWrapAnywhere) | int(Qt.AlignmentFlag.AlignVCenter)
+
+    def sizeHint(self, option, index):
+        if not option.widget.wordWrap():
+            return super().sizeHint(option, index)
+        width = option.widget.columnWidth(index.column())
+        bounds = QRect(0, 0, max(1, width - 20), 100000)
+        height = option.fontMetrics.boundingRect(bounds, self.flags, index.data()).height()
+        return QSize(width, height + 16)
+
+    def paint(self, painter, option, index):
+        if not option.widget.wordWrap():
+            return super().paint(painter, option, index)
+        style = QStyleOptionViewItem(option)
+        self.initStyleOption(style, index)
+        text, style.text = style.text, ""
+        style.widget.style().drawControl(QStyle.ControlElement.CE_ItemViewItem, style, painter, style.widget)
+        selected = style.state & QStyle.StateFlag.State_Selected
+        painter.save()
+        painter.setFont(style.font)
+        painter.setPen(style.palette.color(QPalette.ColorRole.HighlightedText if selected else QPalette.ColorRole.Text))
+        painter.drawText(style.rect.adjusted(8, 4, -8, -4), self.flags, text)
+        painter.restore()
+
+
+class RestoredOptions(QWidget):
+    """履歴からの一時的な上書き。個人設定には書き戻さない。"""
+
+    def __init__(self, layout):
+        super().__init__()
+        self.fields = {}
+        content = QVBoxLayout(self)
+        content.setContentsMargins(0, 0, 0, 0)
+        横並び(content, ラベル("履歴から復元した設定", "muted"), None, ボタン("現在の設定に戻す", self.hide))
+        for key, label in (("sheets", "Excelシートの内容を取得する"),
+                           ("recursive", "サブフォルダを含める"), ("ignore", "VBA保存差分を無視する")):
+            self.fields[key] = チェックボックス(label)
+            content.addWidget(self.fields[key])
+        self.name = ラベル("", "muted")
+        self.name.setWordWrap(True)
+        content.addWidget(self.name)
+        layout.addWidget(self)
+        self.hide()
+
+    def restore(self, opts):
+        for key, field in self.fields.items():
+            field.setVisible(key in opts and (key != "recursive" or opts.get("folder", False)))
+            field.setChecked(opts.get(key, False))
+        self.pattern = opts.get("name")
+        self.name.setVisible(bool(self.pattern))
+        self.name.setText(f"検索フォルダ名　{self.pattern}")
+        self.show()
+
+    def value(self, key, default):
+        if self.isHidden():
+            return default
+        if key == "name":
+            return self.pattern
+        field = self.fields[key]
+        return default if field.isHidden() else field.isChecked()
+
+
 class Recent(QWidget):
-    def __init__(self, page, replay):
+    def __init__(self, page, replay, settings=None):
         super().__init__()
         self.path = preferences.設定パス.with_name(f"recent-{page}.json")
         self.replay = replay
+        self.settings = settings or preferences.GUI設定()
         layout = QVBoxLayout(self)
         layout.setContentsMargins(18, 18, 18, 18)
         self.note = ラベル("", "muted")
         self.clear = ボタン("履歴を消去", lambda: self.save([]))
-        横並び(layout, self.note, None, self.clear)
-        table = self.table = QTableWidget(0, 6)
-        table.setHorizontalHeaderLabels(["実行日時", "モード", "対象", "ファイル数", "結果", ""])
-        table.setWordWrap(False)
+        self.note.setWordWrap(True)
+        self.detail = チェックボックス("フルパスを複数行で表示")
+        self.detail.setChecked(True)
+        self.detail.toggled.connect(self.refresh)
+        横並び(layout, self.note, self.clear).setStretch(0, 1)
+        layout.addWidget(self.detail)
+        table = self.table = QTableWidget(0, 5)
+        table.setHorizontalHeaderLabels(["実行日時", "モード", "対象", "ファイル数", "結果"])
+        table.setItemDelegateForColumn(2, PathDelegate(table))
+        table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        table.setVerticalScrollMode(QTableWidget.ScrollMode.ScrollPerPixel)
+        table.verticalHeader().setMinimumSectionSize(42)
         table.verticalHeader().hide()
         table.verticalHeader().setDefaultSectionSize(42)
         table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         header = table.horizontalHeader()
+        header.setMinimumSectionSize(52)
         header.setStretchLastSection(False)
-        header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
-        table.setColumnWidth(0, table.fontMetrics().horizontalAdvance("2000-12-31 23:59:59") + 32)
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        for i, sample in enumerate(("2000-12-31 23:59:59", "サブフォルダ含む", "対象", "ファイル数", "一部成功")):
+            table.setColumnWidth(i, 420 if i == 2 else table.fontMetrics().horizontalAdvance(sample) + 32)
+        self.resize_timer = QTimer(self)
+        self.resize_timer.setSingleShot(True)
+        self.resize_timer.timeout.connect(table.resizeRowsToContents)
+        header.sectionResized.connect(lambda *_: self.resize_timer.start(60))
         layout.addWidget(table)
+        self.restore = ボタン("条件を復元", lambda: self.action(False))
+        self.run_again = ボタン("再実行", lambda: self.action(True), 強調=True)
+        横並び(layout, None, self.restore, self.run_again)
+        table.itemSelectionChanged.connect(self.selection_changed)
         required = {
             "extract": {"folder", "recursive", "sheets"},
             "compare": {"mode", "sheets", "ignore"},
@@ -57,16 +152,29 @@ class Recent(QWidget):
         super().showEvent(event)
         self.refresh()
 
+    def selection_changed(self):
+        for button in (self.restore, self.run_again):
+            button.setEnabled(bool(self.table.selectedItems()))
+
+    def action(self, execute):
+        index = self.table.currentRow()
+        if 0 <= index < len(self.records) and self.table.selectedItems():
+            self.replay(self.records[index]["options"], execute)
+
     def refresh(self):
-        cutoff = (datetime.now() - timedelta(days=7)).isoformat(timespec="seconds")
-        rows = [r for r in self.records if r["time"] >= cutoff][:20]
+        days, limit = self.settings.履歴日数, self.settings.履歴件数
+        cutoff = (datetime.now() - timedelta(days=days)).isoformat(timespec="seconds")
+        rows = [r for r in self.records if r["time"] >= cutoff][:limit]
         if rows != self.records:
             self.records = rows
             self.persist()
         self.clear.setEnabled(bool(rows))
-        self.note.setText("過去7日間・最新20件まで。パスや検索語を含む実行条件と概要を端末に保存します。"
-                          if rows else "実行履歴はありません。")
+        state = "履歴の保存はオフです。" if not self.settings.履歴を保存 else ""
+        self.note.setText(state + f"過去{days}日間・最新{limit}件まで。"
+                          + ("行を選択してください。" if rows else "実行履歴はありません。"))
+        selected = self.table.currentRow()
         self.table.setRowCount(0)
+        self.table.setWordWrap(self.detail.isChecked())
         for i, row in enumerate(rows):
             self.table.insertRow(i)
             opts = row["options"]
@@ -76,16 +184,21 @@ class Recent(QWidget):
                 target += f" ほか{len(paths)-1}件"
             if "keyword" in opts:
                 target = f"「{opts['keyword']}」 {target}"
+            details = list(paths)
+            if "keyword" in opts:
+                details.insert(0, f"検索語：{opts['keyword']}")
+                details.append(f"出力先：{opts['output']}")
+            full = "\n".join(details) or "—"
+            if self.detail.isChecked():
+                target = full
             for j, value in enumerate((row["time"].replace("T", " "), row["mode"], target, row["count"], row["status"])):
                 item = QTableWidgetItem(value)
-                item.setToolTip(opts["paths"] if j == 2 else value)
+                item.setToolTip(full if j == 2 else value)
                 self.table.setItem(i, j, item)
-            button = ボタン("再実行", lambda checked=False, data=opts: self.replay(data))
-            cell = QWidget()
-            buttons = QVBoxLayout(cell)
-            buttons.setContentsMargins(8, 5, 8, 5)
-            buttons.addWidget(button)
-            self.table.setCellWidget(i, 5, cell)
+        self.table.resizeRowsToContents()
+        if rows:
+            self.table.selectRow(max(0, min(selected, len(rows)-1)))
+        self.selection_changed()
 
     def save(self, rows):
         self.records = rows
@@ -108,9 +221,11 @@ class Recent(QWidget):
         started = datetime.now().isoformat(timespec="seconds")
 
         def record(count=None, status="失敗"):
+            if not self.settings.履歴を保存:
+                return
             row = dict(time=started, mode=mode, options=options, status=status,
                        count=str(count) if count is not None else "—")
-            self.save([row, *self.records[:19]])
+            self.save([row, *self.records[:self.settings.履歴件数 - 1]])
 
         def complete(result):
             record(*summary(result))

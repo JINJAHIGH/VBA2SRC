@@ -207,6 +207,8 @@ class メイン画面(QMainWindow):
         横並び(入力欄, ラベル("対象ファイル・フォルダ", "extractHeading"), None,
             ボタン("ファイルを追加…", lambda: browse(False)), ボタン("フォルダを追加…", lambda: browse(True)))
         入力欄.addWidget(self.対象)
+        from .recent import RestoredOptions
+        self.restored = RestoredOptions(入力欄)
         formats = QWidget()
         labels = QGridLayout(formats)
         labels.setContentsMargins(0, 0, 0, 0)
@@ -266,7 +268,7 @@ class メイン画面(QMainWindow):
         結果配置.addStretch()
         タブ.addTab(結果, "結果")
         from .recent import Recent
-        self.recent = Recent("extract", self.replay_extract)
+        self.recent = Recent("extract", self.replay_extract, self.設定)
         タブ.addTab(self.recent, "履歴")
         タブ.currentChanged.connect(self.prepare_view)
         return 画面
@@ -307,7 +309,10 @@ class メイン画面(QMainWindow):
             self.start_files(root, [root])
 
     def choose_files(self, root, direct, nested):
-        if nested:
+        recursive = self.restored.value("recursive", None)
+        if recursive:
+            direct = direct + nested
+        if nested and recursive is None:
             answer = self.confirm(
                 "サブフォルダにもOfficeファイルが含まれています。\n\n抽出対象にサブフォルダも含みますか？\n\n"
                 f"直下のみ：{len(direct)}ファイル\n\nサブフォルダ含む：{len(direct) + len(nested)}ファイル",
@@ -319,12 +324,16 @@ class メイン画面(QMainWindow):
                 direct = direct + nested
         self.start_files(root, direct)
 
-    def replay_extract(self, opts):
+    def replay_extract(self, opts, execute=True):
         from .extraction import scan
 
         root = Path(opts["paths"])
         self.対象.setText(str(root))
         self.抽出タブ.setCurrentIndex(0)
+        self.restored.hide()
+        if not execute:
+            self.restored.restore(opts)
+            return
         if opts["folder"]:
             def selected(result):
                 direct, nested = result
@@ -345,8 +354,8 @@ class メイン画面(QMainWindow):
             return
         if opts is None:
             opts = dict(paths=str(root.absolute()), folder=root != paths[0],
-                        recursive=any(p != root and p.parent != root for p in paths),
-                        sheets=self.設定.シートを含む)
+                        recursive=root != paths[0] and self.restored.value("recursive", any(p.parent != root for p in paths)),
+                        sheets=self.restored.value("sheets", self.設定.シートを含む))
         sheets = opts["sheets"]
 
         def done(result):
@@ -694,6 +703,21 @@ class メイン画面(QMainWindow):
         self.状態を表示(f"元の設定を退避しました。{保存先}", 分類="設定", 通知=True)
         return True
 
+    def histories(self):
+        yield self.recent
+        for page in self.一括:
+            if page is not None:
+                yield page.recent
+
+    def clear_history(self):
+        for page in ("extract", "compare", "search"):
+            path = preferences.設定パス.with_name(f"recent-{page}.json")
+            path.unlink(missing_ok=True)
+            for history in self.histories():
+                if history.path == path:
+                    history.records = []
+                    history.refresh()
+
     def 設定を反映(self, 設定, *, 通知=True, reveal=False):
         self.theme_reveal.clear()
         snapshot = self.grab() if reveal and 設定.アニメーション and self.isVisible() else None
@@ -706,6 +730,9 @@ class メイン画面(QMainWindow):
         )
         前の設定 = self.設定
         self.設定 = 設定
+        for history in self.histories():
+            history.settings = 設定
+            history.refresh()
         if any(getattr(前の設定, 項目) != getattr(設定, 項目) for 項目 in (
             "外観", "アクセントカラー", "画面フォント", "画面サイズ", "コードフォント", "コードサイズ",
         )):

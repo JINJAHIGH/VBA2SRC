@@ -49,6 +49,29 @@ class 設定画面(QDialog):
         タブ.addTab(外観, "外観")
         解析, 解析内容 = パネル(余白=18)
         タブ.addTab(解析, "出力")
+        history, panel = パネル(余白=20)
+        タブ.addTab(history, "履歴")
+        panel.setSpacing(16)
+        panel.addWidget(ラベル("実行履歴", "section"))
+        self.履歴を保存 = チェックボックス("抽出・比較・検索の履歴を保存する")
+        panel.addWidget(self.履歴を保存)
+        self.履歴日数 = QSpinBox()
+        self.履歴件数 = QSpinBox()
+        for field, maximum, unit, title in (
+            (self.履歴日数, 365, " 日", "保存期間"),
+            (self.履歴件数, 200, " 件", "ページごとの上限"),
+        ):
+            field.setRange(1, maximum)
+            field.setSuffix(unit)
+            field.setMinimumWidth(110)
+            field.setAccessibleName(title)
+            横並び(panel, ラベル(title), field, None)
+        info = ラベル("履歴には入力パスや検索語が含まれます。保存をオフにしても既存の履歴は残ります。"
+                   "保存期間や件数を減らすと、保存時に上限を超えた履歴が削除されます。", "muted")
+        info.setWordWrap(True)
+        panel.addWidget(info)
+        横並び(panel, ボタン("すべての履歴を消去", self.clear_history), None)
+        panel.addStretch()
         self.保護設定 = 候補設定(設定.VBA候補)
         タブ.addTab(self.保護設定, "定型パスワード")
         self.ログ = None
@@ -145,7 +168,7 @@ class 設定画面(QDialog):
         初期化ボタン.setObjectName("resetDefaults")
         横並び(配置, 初期化ボタン, None,
              ボタン("キャンセル", self.reject), ボタン("保存", self.保存, 強調=True))
-        タブ.currentChanged.connect(lambda i: 初期化ボタン.setVisible(0 <= i < 4))
+        タブ.currentChanged.connect(lambda i: 初期化ボタン.setVisible(0 <= i < 5))
         self.設定を表示(設定)
         self.外観.toggled.connect(self.外観を変更)
         self.通知 = 画面通知(self, self.ログを選ぶ)
@@ -184,7 +207,22 @@ class 設定画面(QDialog):
         self.parent().状態を表示(本文, 分類="設定", 水準="ERROR", 通知=False)
         self.通知.表示(本文, "ERROR")
 
+    def clear_history(self):
+        if self.確認("履歴を消去", "抽出・比較・検索の履歴を今すぐすべて消去しますか？"):
+            try:
+                self.parent().clear_history()
+            except OSError as error:
+                self.エラーを表示(f"一部の履歴を消去できませんでした。{error}")
+            else:
+                self.案内.setText("すべての実行履歴を消去しました。")
+
+    def show_history(self, settings):
+        self.履歴を保存.setChecked(settings.履歴を保存)
+        self.履歴日数.setValue(settings.履歴日数)
+        self.履歴件数.setValue(settings.履歴件数)
+
     def 設定を表示(self, 設定):
+        self.show_history(設定)
         self.シートを含む.setChecked(設定.シートを含む)
         self.VBA保存差分を無視.setChecked(設定.VBA保存差分を無視)
         self.アニメーション.setChecked(設定.アニメーション)
@@ -256,6 +294,8 @@ class 設定画面(QDialog):
             self.フォントを初期化()
             self.色を選ぶ(defaults.アクセントカラー)
             self.外観.setChecked(defaults.外観 == "dark")
+        elif tab == "履歴":
+            self.show_history(defaults)
         elif tab == "出力":
             self.show_output(defaults)
             self.保存先.setText(defaults.保存先)
@@ -275,6 +315,7 @@ class 設定画面(QDialog):
             for 名前 in (書体.currentFont().family(),)
         )
         return GUI設定(
+            履歴を保存=self.履歴を保存.isChecked(), 履歴日数=self.履歴日数.value(), 履歴件数=self.履歴件数.value(),
             保存先=パス入力値(self.保存先), 外観="dark" if self.外観.isChecked() else "light",
             画面フォント=画面書体, 画面サイズ=画面サイズ,
             コードフォント=コード書体, コードサイズ=コードサイズ,

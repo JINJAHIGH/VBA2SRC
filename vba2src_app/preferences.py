@@ -56,6 +56,9 @@ class GUI設定:
     コードサイズ: int = 10
     VBA候補: list[str] | None = None
     外観: str = "light"
+    履歴を保存: bool = True
+    履歴日数: int = 7
+    履歴件数: int = 20
     シートを含む: bool = True
     出力フォルダ名: str = 既定名["出力フォルダ名"]
     比較フォルダ名: str = 既定名["比較フォルダ名"]
@@ -95,6 +98,9 @@ def 設定を変換(値, base):
         設定値 = 値.get(名前)
         if type(設定値) is type(既定):
             既定値[名前] = 設定値
+    for key, maximum in (("履歴日数", 365), ("履歴件数", 200)):
+        if not 1 <= 既定値[key] <= maximum:
+            既定値[key] = getattr(base, key)
     if not 9 <= 既定値["画面サイズ"] <= 14:
         既定値["画面サイズ"] = base.画面サイズ
     if not 8 <= 既定値["コードサイズ"] <= 24:
