@@ -16,3 +16,10 @@ Git実行ファイル = ""
 # リリースモードで使う絶対パス。UNC共有も指定できる。
 リリース先フォルダ = ""
 配布用フォルダ = ""
+
+# GUIの既定の出力名。固定の文字列と {filename} {stem} {ext} {YYYYMMDD} {HHmmss} {user} を組み合わせられます。
+出力フォルダ名 = "{filename}_{YYYYMMDD}_{HHmmss}"
+比較フォルダ名 = "比較結果_{YYYYMMDD}_{HHmmss}"
+比較HTML名 = "比較データ_{YYYYMMDD}_{HHmmss}.html"
+検索フォルダ名 = "検索作業_{YYYYMMDD}_{HHmmss}"
+GitHTML名 = "比較データ_{YYYYMMDD}_{HHmmss}.html"

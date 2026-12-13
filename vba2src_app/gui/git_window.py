@@ -1752,7 +1752,10 @@ class Git画面:
         if 範囲 is None or self.アプリ.処理中:
             return
         既定 = self.アプリ.設定.保存先 or QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
-        パス = 比較HTML保存先を選ぶ(self.画面, Path(既定 or "."), "Gitの比較をHTMLに保存")
+        from ..paths import HTML出力名
+
+        name = HTML出力名(self.リポジトリ.パス.name, self.アプリ.設定.GitHTML名)
+        パス = 比較HTML保存先を選ぶ(self.画面, Path(既定 or "."), "Gitの比較をHTMLに保存", name)
         if パス is None:
             return
         リポジトリ, 選択, 表示 = self.リポジトリ, self.HTML選択, self.HTML表示内容

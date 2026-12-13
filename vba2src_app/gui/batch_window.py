@@ -213,6 +213,7 @@ class 一括画面(QWidget):
         進捗 = self.アプリ.進捗を通知
         if self.検索:
             まとめ, ログ = self.まとめ.isChecked(), self.ログ.isChecked()
+            search_name = self.アプリ.設定.検索フォルダ名
             キーワード = self.キーワード.text()
             if not キーワード.strip():
                 self.アプリ.状態を表示("検索キーワードを入力してください。")
@@ -229,7 +230,6 @@ class 一括画面(QWidget):
                     フォルダを検索,
                     一括抽出,
                     一致箇所を検索,
-                    作業フォルダを作成,
                 )
 
                 if フォルダ方式 and not 入力フォルダ:
@@ -237,7 +237,9 @@ class 一括画面(QWidget):
                 一覧 = list(フォルダを検索(Path(入力フォルダ), 再帰, *除外)) if フォルダ方式 else パス一覧を読む(本文)
                 if not 一覧:
                     raise ValueError("検索対象のファイルがありません。")
-                フォルダ = 作業フォルダを作成(Path(出力先).resolve(), "", "検索作業")
+                from ..paths import 結果フォルダを作成
+
+                フォルダ = 結果フォルダを作成(Path(出力先).resolve(), 一覧[0].name, 書式=search_name)
                 結果 = 一括抽出(一覧, フォルダ, 進捗, まとめ=まとめ, 詳細ログ=ログ)
                 return フォルダ, 結果, 一致箇所を検索(結果, キーワード, 種類, 進捗)
         else:

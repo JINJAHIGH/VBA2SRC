@@ -1,16 +1,49 @@
 """ユーザーの一時フォルダに保存する利用者ごとの初期値。"""
 
+import ast
 import json
 import os
 import re
 from dataclasses import asdict, dataclass
+from datetime import datetime
+from getpass import getuser
 from pathlib import Path
 from tempfile import NamedTemporaryFile, gettempdir
 from uuid import uuid4
 
-from .paths import 既定の結果フォルダ名
+from . import __version__, candidate_config
+from .paths import 安全な保存名, 既定の結果フォルダ名, 日本時間, 結果フォルダ名
 
 設定パス = Path(gettempdir()) / "VBA2SRC" / "settings.json"
+
+
+def 既定名を読む():
+    names = {
+        "出力フォルダ名": 既定の結果フォルダ名,
+        "比較フォルダ名": "比較結果_{YYYYMMDD}_{HHmmss}",
+        "比較HTML名": "比較データ_{YYYYMMDD}_{HHmmss}.html",
+        "検索フォルダ名": "検索作業_{YYYYMMDD}_{HHmmss}",
+        "GitHTML名": "比較データ_{YYYYMMDD}_{HHmmss}.html",
+    }
+    try:
+        config = candidate_config.設定を読む()
+    except candidate_config.候補設定エラー:
+        return names
+    if config:
+        for key in names:
+            values = candidate_config.リテラル定義(config, key)
+            if len(values) == 1 and isinstance(values[0], ast.Constant):
+                value = values[0].value
+                if isinstance(value, str) and value.strip():
+                    try:
+                        結果フォルダ名("example.xlsm", value)
+                    except ValueError:
+                        continue
+                    names[key] = value
+    return names
+
+
+既定名 = 既定名を読む()
 
 
 @dataclass
@@ -23,7 +56,13 @@ class GUI設定:
     VBA候補: list[str] | None = None
     外観: str = "light"
     シートを含む: bool = True
-    出力フォルダ名: str = 既定の結果フォルダ名
+    出力フォルダ名: str = 既定名["出力フォルダ名"]
+    比較フォルダ名: str = 既定名["比較フォルダ名"]
+    比較HTML名: str = 既定名["比較HTML名"]
+    検索フォルダ名: str = 既定名["検索フォルダ名"]
+    GitHTML名: str = 既定名["GitHTML名"]
+    HTMLを開く: bool = True
+    比較フォルダを開く: bool = False
     VBA保存差分を無視: bool = True
     アニメーション: bool = True
     アクセントカラー: str = "#0065ce"
@@ -45,23 +84,36 @@ def 設定を診断():
         return GUI設定(), "設定ファイルを UTF-8 の JSON として解釈できませんでした。"
     if not isinstance(値, dict):
         return GUI設定(), "設定ファイルの最上位が JSON オブジェクトではありません。"
-    既定値 = asdict(GUI設定())
+    return 設定を変換(値, GUI設定()), ""
+
+
+def 設定を変換(値, base):
+    既定値 = asdict(base)
     for 名前, 既定 in 既定値.items():
         設定値 = 値.get(名前)
         if type(設定値) is type(既定):
             既定値[名前] = 設定値
     if not 9 <= 既定値["画面サイズ"] <= 14:
-        既定値["画面サイズ"] = 10
+        既定値["画面サイズ"] = base.画面サイズ
     if not 8 <= 既定値["コードサイズ"] <= 24:
-        既定値["コードサイズ"] = 10
+        既定値["コードサイズ"] = base.コードサイズ
     if 既定値["外観"] not in ("light", "dark"):
-        既定値["外観"] = "light"
+        既定値["外観"] = base.外観
     if not re.fullmatch(r"#[0-9a-fA-F]{6}", 既定値["アクセントカラー"]):
-        既定値["アクセントカラー"] = GUI設定().アクセントカラー
+        既定値["アクセントカラー"] = base.アクセントカラー
     候補 = 値.get("VBA候補")
     if isinstance(候補, list) and all(isinstance(項目, str) for 項目 in 候補):
         既定値["VBA候補"] = 候補
-    return GUI設定(**既定値), ""
+    if "VBA候補" in 値 and 候補 is None:
+        既定値["VBA候補"] = None
+    for key in 既定名:
+        try:
+            結果フォルダ名("example.xlsm", 既定値[key])
+        except ValueError:
+            既定値[key] = getattr(base, key)
+        if not 既定値[key].strip():
+            既定値[key] = 既定名[key]
+    return GUI設定(**既定値)
 
 
 def 設定を復旧(*, 再作成):
@@ -97,3 +149,29 @@ def 設定を保存(設定):
     finally:
         if 一時パス is not None:
             一時パス.unlink(missing_ok=True)
+
+
+def 個人設定名():
+    return f"個人設定_{安全な保存名(getuser())}_{datetime.now(日本時間):%Y%m%d_%H%M%S}.json"
+
+
+def 個人設定を書き出す(path, settings, startup=None, include_passwords=False):
+    values = asdict(settings)
+    if not include_passwords:
+        values.pop("VBA候補")
+    if startup is not None:
+        values["自動起動"] = startup
+    data = {"schema": "vba2src.preferences", "version": 1, "app_version": __version__,
+            "exported_at": datetime.now(日本時間).isoformat(timespec="seconds"),
+            "user": getuser(), "settings": values}
+    Path(path).write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def 個人設定を読み込む(path, current):
+    data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    if not isinstance(data, dict) or data.get("schema", "vba2src.preferences") != "vba2src.preferences":
+        raise ValueError("VBA2SRCの個人設定ファイルを指定してください。")
+    values = data.get("settings", data)
+    if not isinstance(values, dict) or not values.keys() & asdict(current).keys():
+        raise ValueError("読み込める設定項目がありません。")
+    return 設定を変換(values, current), values.get("自動起動")

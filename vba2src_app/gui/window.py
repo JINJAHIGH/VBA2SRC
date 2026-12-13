@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import __version__, preferences
-from ..paths import 既定の結果フォルダ名, 結果フォルダ名
+from ..paths import 結果フォルダ名
 from ..preferences import 設定を保存, 設定を読む
 from .animated_widgets import タブウィジェット, チェックボックス, 進行ラベル
 from .icon_button import 丸アイコンボタン
@@ -200,7 +200,7 @@ class メイン画面(QMainWindow):
         self.保存先.setPlaceholderText("空欄の場合は対象ファイルと同じフォルダ")
         self.出力フォルダ名 = QLineEdit(self.設定.出力フォルダ名)
         self.出力フォルダ名.setAccessibleName("出力フォルダ名の書式")
-        self.出力フォルダ名.setPlaceholderText(既定の結果フォルダ名)
+        self.出力フォルダ名.setPlaceholderText(preferences.既定名["出力フォルダ名"])
         横並び(保存配置, ラベル("出力フォルダ名"), self.出力フォルダ名)
         タグ = ラベル(
             "{filename} ファイル名（拡張子付き）  ／  {stem} 拡張子なし  ／  {ext} 拡張子\n"
@@ -276,7 +276,7 @@ class メイン画面(QMainWindow):
         保存先 = パス入力値(self.保存先) or None
         ログ, まとめ = self.ログ.isChecked(), self.まとめ.isChecked()
         シートを含む = self.設定.シートを含む
-        出力名 = self.出力フォルダ名.text().strip() or 既定の結果フォルダ名
+        出力名 = self.出力フォルダ名.text().strip() or preferences.既定名["出力フォルダ名"]
         if 保存:
             try:
                 結果フォルダ名(Path(対象).name, 出力名)

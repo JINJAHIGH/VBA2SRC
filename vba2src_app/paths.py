@@ -2,6 +2,7 @@
 
 import re
 from datetime import datetime, timedelta, timezone
+from getpass import getuser
 from pathlib import Path
 from string import Formatter
 
@@ -60,6 +61,7 @@ def 結果フォルダ名(ファイル名, 書式=既定の結果フォルダ名
     時刻 = 現在時刻 or datetime.now(日本時間)
     入力 = Path(ファイル名)
     タグ = {
+        "user": getuser() if "{user}" in (書式 or "") else "",
         "filename": 安全な保存名(入力.name), "stem": 安全な保存名(入力.stem), "ext": 入力.suffix.lstrip("."),
         "YYYYMMDD": f"{時刻:%Y%m%d}", "HHmmss": f"{時刻:%H%M%S}",
         "YYYY": f"{時刻:%Y}", "MM": f"{時刻:%m}", "DD": f"{時刻:%d}",
@@ -88,3 +90,8 @@ def 結果フォルダを作成(親, ファイル名, 現在時刻=None, *, 書�
             return パス
         except FileExistsError:
             連番 += 1
+
+
+def HTML出力名(source, pattern):
+    name = 結果フォルダ名(source, pattern)
+    return name if name.lower().endswith((".html", ".htm")) else name + ".html"

@@ -43,10 +43,10 @@ def パス入力値(入力):
     return 入力.text().strip().strip('"')
 
 
-def 比較HTML保存先を選ぶ(親, フォルダ, タイトル="比較をHTMLに保存"):
+def 比較HTML保存先を選ぶ(親, フォルダ, タイトル="比較をHTMLに保存", 名前=None):
     from ..comparison_html import 比較HTMLファイル名
 
-    選択, _ = QFileDialog.getSaveFileName(親, タイトル, str(フォルダ / 比較HTMLファイル名()), "HTML (*.html *.htm)")
+    選択, _ = QFileDialog.getSaveFileName(親, タイトル, str(フォルダ / (名前 or 比較HTMLファイル名())), "HTML (*.html *.htm)")
     if 選択:
         パス = Path(選択)
         return パス if パス.suffix else パス.with_suffix(".html")

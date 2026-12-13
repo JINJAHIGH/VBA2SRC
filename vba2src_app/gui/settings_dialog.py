@@ -11,15 +11,18 @@ from PySide6.QtWidgets import (
     QApplication,
     QColorDialog,
     QDialog,
+    QFileDialog,
     QFontComboBox,
+    QFormLayout,
+    QLineEdit,
     QMessageBox,
     QSpinBox,
     QVBoxLayout,
 )
 
 from .. import __version__
-from ..paths import 日本時間
-from ..preferences import GUI設定, 設定を保存
+from ..paths import 日本時間, 結果フォルダ名
+from ..preferences import GUI設定, 個人設定を書き出す, 個人設定を読み込む, 個人設定名, 既定名, 設定を保存
 from .animated_widgets import タブウィジェット, チェックボックス
 from .icon_button import icon
 from .log_view import ログ画面
@@ -35,7 +38,7 @@ class 設定画面(QDialog):
     def __init__(self, 親, 設定, 確定):
         super().__init__(親)
         self.setWindowTitle("VBA2SRC | 設定")
-        self.resize(680, 450)
+        self.resize(720, 590)
         self.確定 = 確定
         self.保存済み = 設定
         配置 = QVBoxLayout(self)
@@ -46,13 +49,31 @@ class 設定画面(QDialog):
         外観, 外観欄 = パネル(余白=18)
         タブ.addTab(外観, "外観")
         解析, 解析内容 = パネル(余白=18)
-        タブ.addTab(解析, "ファイル解析")
+        タブ.addTab(解析, "出力")
         self.保護設定 = 候補設定(設定.VBA候補)
         タブ.addTab(self.保護設定, "定型パスワード")
         self.ログ = ログ画面(親.実行ログ, 別窓を開く=親.ログを開く)
         タブ.addTab(self.ログ, "ログ")
-        self.保存先 = パス欄(解析内容, "既定の出力先フォルダ")
-        解析内容.addWidget(ラベル("空欄の場合は対象ファイルと同じフォルダ", "hint"))
+        self.保存先 = パス欄(解析内容, "既定の出力先フォルダ", フォルダドロップ=True)
+        解析内容.addWidget(ラベル("既定の出力フォルダ名・ファイル名", "section"))
+        self.names = {}
+        form = QFormLayout()
+        解析内容.addLayout(form)
+        for key, label in (("出力フォルダ名", "抽出・フォルダ"), ("比較フォルダ名", "比較・フォルダ"),
+                           ("比較HTML名", "比較・HTML"), ("検索フォルダ名", "検索・フォルダ"),
+                           ("GitHTML名", "Git・HTML")):
+            field = QLineEdit()
+            field.setPlaceholderText(既定名[key])
+            field.setAccessibleName(label)
+            form.addRow(label, field)
+            self.names[key] = field
+        hint = ラベル("任意の文字に {filename} ファイル名、{stem} 拡張子なし、{ext} 拡張子、{user} ユーザー名、"
+                  "{YYYYMMDD} 日付、{HHmmss} 時刻を組み合わせます。空欄は既定名を使用します。", "hint")
+        hint.setWordWrap(True)
+        解析内容.addWidget(hint)
+        self.open_html = チェックボックス("HTML出力後、ファイルを開く")
+        self.open_folder = チェックボックス("ファイル出力後、フォルダを開く")
+        横並び(解析内容, self.open_html, self.open_folder, None)
         self.シートを含む = チェックボックス("Excelシートの内容を取得する")
         解析内容.addWidget(self.シートを含む)
         self.VBA保存差分を無視 = チェックボックス("ビルド毎に変わるVBA項目を無視する")
@@ -100,6 +121,11 @@ class 設定画面(QDialog):
                 self.自動起動.setEnabled(False)
                 self.自動起動.setToolTip("Windowsの自動起動設定を読み込めません。")
             横並び(内容, ボタン("通知領域の表示設定", self.通知領域の設定を開く), None)
+        内容.addWidget(ラベル("個人設定", "section"))
+        横並び(内容, ボタン("インポート", self.import_settings), ボタン("エクスポート", self.export_settings), None)
+        self.include_passwords = チェックボックス("個人設定の定型パスワードを平文でエクスポートする")
+        内容.addWidget(self.include_passwords)
+        内容.addWidget(ラベル("インポートした内容は「保存」で反映されます。", "hint"))
         内容.addStretch()
 
         self.案内 = ラベル("", "muted")
@@ -148,7 +174,7 @@ class 設定画面(QDialog):
         self.VBA保存差分を無視.setChecked(設定.VBA保存差分を無視)
         self.アニメーション.setChecked(設定.アニメーション)
         self.保存先.setText(設定.保存先)
-        self.出力フォルダ名 = 設定.出力フォルダ名
+        self.show_output(設定)
         with QSignalBlocker(self.外観):
             self.外観.setChecked(設定.外観 == "dark")
         self.フォントを表示(設定)
@@ -215,7 +241,8 @@ class 設定画面(QDialog):
             self.フォントを初期化()
             self.色を選ぶ(defaults.アクセントカラー)
             self.外観.setChecked(defaults.外観 == "dark")
-        elif tab == "ファイル解析":
+        elif tab == "出力":
+            self.show_output(defaults)
             self.保存先.setText(defaults.保存先)
             self.シートを含む.setChecked(defaults.シートを含む)
             self.VBA保存差分を無視.setChecked(defaults.VBA保存差分を無視)
@@ -241,10 +268,58 @@ class 設定画面(QDialog):
             VBA保存差分を無視=self.VBA保存差分を無視.isChecked(),
             アクセントカラー=self.アクセントカラー,
             アニメーション=self.アニメーション.isChecked(),
-            出力フォルダ名=self.出力フォルダ名,
+            HTMLを開く=self.open_html.isChecked(), 比較フォルダを開く=self.open_folder.isChecked(),
+            **{key: field.text().strip() or 既定名[key] for key, field in self.names.items()},
         )
 
+    def show_output(self, settings):
+        for key, field in self.names.items():
+            field.setText(getattr(settings, key))
+        self.open_folder.setChecked(settings.比較フォルダを開く)
+        self.open_html.setChecked(settings.HTMLを開く)
+
+    def validate_names(self):
+        for key, field in self.names.items():
+            try:
+                結果フォルダ名("example.xlsm", field.text().strip() or 既定名[key])
+            except ValueError:
+                self.タブ.setCurrentIndex(2)
+                field.setFocus()
+                self.エラーを表示(f"{field.accessibleName()}のタグと波括弧を確認してください。")
+                return False
+        return True
+
+    def export_settings(self):
+        if not self.validate_names():
+            return
+        path, _ = QFileDialog.getSaveFileName(self, "個人設定をエクスポート", 個人設定名(), "JSON (*.json)")
+        if path:
+            try:
+                startup = self.自動起動.isChecked() if self.自動起動 and self.自動起動.isEnabled() else None
+                個人設定を書き出す(path, self.入力値(), startup, self.include_passwords.isChecked())
+                self.案内.setText("個人設定をエクスポートしました。")
+            except OSError as error:
+                self.エラーを表示(str(error))
+
+    def import_settings(self):
+        path, _ = QFileDialog.getOpenFileName(self, "個人設定をインポート", "", "JSON (*.json)")
+        if not path:
+            return
+        try:
+            settings, startup = 個人設定を読み込む(path, self.入力値())
+        except (ValueError, OSError, RecursionError) as error:
+            self.エラーを表示(f"個人設定を読み込めません。{error}")
+            return
+        self.設定を表示(settings)
+        self.保護設定.候補 = list(self.保護設定.既定 if settings.VBA候補 is None else settings.VBA候補)
+        self.保護設定.一覧を更新()
+        if self.自動起動 and isinstance(startup, bool):
+            self.自動起動.setChecked(startup)
+        self.案内.setText("読み込みました。設定を確認して「保存」を押してください。")
+
     def 保存(self):
+        if not self.validate_names():
+            return
         設定 = self.入力値()
         try:
             設定を保存(設定)
