@@ -13,9 +13,10 @@ from PySide6.QtCore import (
     QVariantAnimation,
 )
 from PySide6.QtGui import QPainter, QPainterPath, QPalette
-from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QPushButton, QSizePolicy, QToolTip, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QPushButton, QSizePolicy, QToolTip, QWidget
 
 from .. import __version__
+from . import app_icon
 from .animated_widgets import glass_selection
 from .icon_button import draw_icon, icon
 from .motion import 動きを開始, 画面の動き
@@ -246,8 +247,7 @@ class サイドバー(QWidget):
         self.ナビ.addWidget(self.header)
         self.logo = ラベル("")
         self.logo.setParent(self.header)
-        app_icon = QApplication.windowIcon()
-        self.logo.setPixmap((app_icon if not app_icon.isNull() else icon("file-code")).pixmap(32, 32))
+        self.logo.setPixmap(app_icon().pixmap(32, 32))
         self.logo.setGeometry(7, 8, 32, 32)
         self.title = ラベル("VBA2SRC", "brand")
         self.title.setParent(self.header)

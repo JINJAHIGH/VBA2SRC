@@ -1,11 +1,16 @@
 """GUIの起動時だけQtを読み込む。"""
 
 
-def GUIを起動(ページ="extract", パス一覧=(), 比較フォルダ=None, モード="自動", 実行=False, *, 再起動=False):
+def app_icon():
     from pathlib import Path
 
-    from PySide6.QtCore import QTimer
     from PySide6.QtGui import QIcon
+
+    return QIcon(str(Path(__file__).resolve().parents[1] / "assets/fontawesome/app.ico"))
+
+
+def GUIを起動(ページ="extract", パス一覧=(), 比較フォルダ=None, モード="自動", 実行=False, *, 再起動=False):
+    from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QApplication
 
     from .instance import 起動受付
@@ -21,7 +26,7 @@ def GUIを起動(ページ="extract", パス一覧=(), 比較フォルダ=None, 
             return 1 if 再起動 else 0
         アプリ.aboutToQuit.connect(受付.終了)
     基本スタイル(アプリ)
-    アイコン = QIcon(str(Path(__file__).resolve().parents[1] / "assets/fontawesome/app.ico"))
+    アイコン = app_icon()
     アプリ.setWindowIcon(アイコン)
     画面 = メイン画面()
     if 受付 is not None:
