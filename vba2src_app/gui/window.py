@@ -1,6 +1,5 @@
 """抽出画面とナビゲーションを作り、処理結果をGUIスレッドに戻す。"""
 
-import os
 from dataclasses import replace
 from pathlib import Path
 from queue import SimpleQueue
@@ -202,18 +201,22 @@ class メイン画面(QMainWindow):
             if path:
                 self.対象.setText(path)
 
-        横並び(入力欄, self.対象, ボタン("ファイル参照", lambda: browse(False)), ボタン("フォルダ参照", lambda: browse(True)))
-        for formats in (
-            "Excel 97以降　.xls .xla　／　2007以降　.xlsx .xlsm .xlsb .xltm .xlam .xltx",
-            "Word 97以降　.doc .dot　／　2007以降　.docx .docm .dotx .dotm",
-            "Access 2002–2003形式　.mdb　／　2007以降　.accdb",
-        ):
-            label = ラベル(formats, "muted")
+        入力欄.addWidget(self.対象)
+        formats, labels = パネル(余白=0)
+        labels.setSpacing(5)
+        for line in ("Excel　.xlsx .xlsm .xls .xla .xlsb .xltm .xlam .xltx",
+                     "Word　.docx .docm .dotx .dotm .doc .dot", "Access　.accdb .mdb"):
+            label = ラベル(line, "muted")
             label.setWordWrap(True)
-            入力欄.addWidget(label)
+            labels.addWidget(label)
+        row = 横並び(入力欄, formats, ボタン("ファイル参照", lambda: browse(False)), ボタン("フォルダ参照", lambda: browse(True)),
+                  ボタン("抽出を実行", self.抽出を開始, 強調=True))
+        row.setStretch(0, 1)
+        for index in range(1, row.count()):
+            row.setAlignment(row.itemAt(index).widget(), Qt.AlignmentFlag.AlignBottom)
         内容.addWidget(ドロップ)
-        横並び(内容, None, ボタン("抽出を実行", self.抽出を開始, 強調=True))
-        self.結果パス = 読み込み欄(内容, "抽出HTMLまたは抽出結果フォルダ", self.結果を読む, 初期値=self.設定.保存先)
+        self.結果パス = 読み込み欄(内容, "抽出HTMLまたは抽出結果フォルダ", self.結果を読む,
+                            初期値=self.設定.保存先, title="過去に抽出した結果を読み込む")
         内容.addStretch()
         タブ.addTab(スクロール欄(抽出), "抽出設定")
 
@@ -229,17 +232,19 @@ class メイン画面(QMainWindow):
         self.sources.setMinimumContentsLength(24)
         self.sources.setAccessibleName("抽出対象ファイル")
         self.sources.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.next_source = 丸アイコンボタン("arrow-down", "次のファイルへ", self.next_file)
         self.sources.currentIndexChanged.connect(self.show_source)
         self.全出力 = OutputButton("全ファイル出力", lambda folder: self.export(False, folder))
         self.HTML出力 = OutputButton("HTML出力", lambda folder: self.export(True, folder))
         self.HTML出力.setObjectName("accent")
-        横並び(操作, self.sources, self.全出力, self.HTML出力, ボタン("クリア", self.結果をクリア)).setStretch(0, 1)
+        横並び(操作, self.sources, self.next_source, self.全出力, self.HTML出力, ボタン("クリア", self.結果をクリア)).setStretch(0, 1)
         self.プロジェクト配置 = 横並び(操作, ラベル("プロジェクト"), None)
-        self.結果操作.hide()
+        self.結果操作.setEnabled(False)
         結果配置.addWidget(self.結果案内)
         結果配置.addWidget(self.結果操作)
         結果配置.addStretch()
         タブ.addTab(結果, "結果")
+        タブ.currentChanged.connect(self.prepare_view)
         return 画面
 
     def 対象をドロップ(self, 一覧):
@@ -279,9 +284,11 @@ class メイン画面(QMainWindow):
 
     def choose_files(self, root, direct, nested, subfolders):
         if subfolders:
+            intro = "サブフォルダにもOfficeファイルが含まれています。" if nested else "サブフォルダには対象ファイルがありません。"
             answer = self.confirm(
-                f"サブフォルダもすべて対象にしますか？\n\nはい　　{len(direct) + len(nested)}ファイル（サブフォルダを含む）"
-                f"\nいいえ　{len(direct)}ファイル（直下のみ）", "はい", "いいえ")
+                f"{intro}\n\n抽出対象にサブフォルダも含みますか？\n\n"
+                f"直下のみ：{len(direct)}ファイル\n\nサブフォルダ含む：{len(direct) + len(nested)}ファイル",
+                "はい", "いいえ")
             if not answer:
                 self.状態を表示("抽出をキャンセルしました。")
                 return
@@ -337,7 +344,12 @@ class メイン画面(QMainWindow):
         self.sources.addItems([f"{index} / {len(items)}　{item.label or item.name}" for index, item in enumerate(items, 1)])
         self.sources.setToolTip("対象を切り替えて表示します。出力には全件を含めます。")
 
+    def next_file(self):
+        if 0 <= self.sources.currentIndex() < len(self.items) - 1:
+            self.sources.setCurrentIndex(self.sources.currentIndex() + 1)
+
     def show_source(self, index):
+        self.next_source.setEnabled(0 <= index < len(self.items) - 1)
         if index >= 0:
             self.結果を表示(self.items[index].view)
 
@@ -357,8 +369,8 @@ class メイン画面(QMainWindow):
 
         run_export(self, html, folder, initial, name, bool(items[0].log), write)
 
-    def 結果を表示(self, 結果):
-        if self.結果ビュー is None:
+    def prepare_view(self, index):
+        if index == 1 and self.結果ビュー is None:
             from .viewer import 結果ビュー
 
             self.結果ビュー = 結果ビュー(self.設定, self.処理を開始)
@@ -371,19 +383,21 @@ class メイン画面(QMainWindow):
             キー.activated.connect(検索を開く)
             self.結果配置.takeAt(self.結果配置.count() - 1)
             self.結果配置.addWidget(self.結果ビュー, 1)
+            self.結果ビュー.ナビ.setCurrentRow(0)
+
+    def 結果を表示(self, 結果):
+        self.prepare_view(1)
         self.結果ビュー.結果を表示(結果)
         self.検索ボタン.setEnabled(bool(結果.保存ファイル))
         self.結果案内.hide()
-        self.結果操作.show()
-        self.結果ビュー.show()
+        self.結果操作.setEnabled(True)
         self.抽出タブ.setCurrentIndex(1)
 
     def 結果をクリア(self):
         self.items = []
         self.sources.clear()
         self.結果ビュー.クリア()
-        self.結果ビュー.hide()
-        self.結果操作.hide()
+        self.結果操作.setEnabled(False)
         self.結果案内.show()
         self.結果パス.clear()
         self.状態を表示("表示をクリアしました。")
@@ -496,8 +510,8 @@ class メイン画面(QMainWindow):
         self.トレイ.setToolTip("VBA2SRC")
         メニュー = QMenu(self)
         メニュー.addAction("VBA2SRCを表示", self.ウィンドウを表示)
-        if os.name == "nt":
-            メニュー.addAction("通知領域の表示設定", self.通知領域の設定を開く)
+        メニュー.addAction("Officeファイルを抽出", lambda: self.open_page(0))
+        メニュー.addAction("ファイル・フォルダを比較", lambda: self.open_page(1))
         メニュー.addSeparator()
         メニュー.addAction("終了", self.終了する)
         self.トレイ.setContextMenu(メニュー)
@@ -505,14 +519,11 @@ class メイン画面(QMainWindow):
         self.トレイ.show()
         QApplication.instance().setQuitOnLastWindowClosed(False)
 
-    def 通知領域の設定を開く(self):
-        from .taskbar import 通知領域設定を開く
-
-        try:
-            通知領域設定を開く()
-        except OSError:
-            self.ウィンドウを表示()
-            self.状態を表示("Windowsのタスクバー設定を開けませんでした。")
+    def open_page(self, index):
+        self.ウィンドウを表示()
+        self.画面を切り替える(index)
+        tabs = self.抽出タブ if index == 0 else self.一括[0].タブ
+        tabs.setCurrentIndex(0)
 
     def トレイを押す(self, 種類):
         if 種類 in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick):

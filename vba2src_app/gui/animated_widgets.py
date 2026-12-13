@@ -20,9 +20,8 @@ from .motion import 動きを開始, 画面の動き
 
 
 class チェックボックス(QCheckBox):
-    def __init__(self, *引数, 青=False):
+    def __init__(self, *引数):
         super().__init__(*引数)
-        self.青 = 青
         self.形 = Qt.CheckState.Checked
         self.動き = None
         self.checkStateChanged.connect(self.チェックを描く)
@@ -37,8 +36,8 @@ class チェックボックス(QCheckBox):
             return
         開始 = 0.0 if 状態 != Qt.CheckState.Unchecked else 1.0
         if self.動き is None:
-            self.動き = QVariantAnimation(self, duration=190)
-            self.動き.setEasingCurve(QEasingCurve.Type.OutCubic)
+            self.動き = QVariantAnimation(self, duration=360)
+            self.動き.setEasingCurve(QEasingCurve.Type.InOutCubic)
             self.動き.valueChanged.connect(self.update)
         elif self.動き.state() == QVariantAnimation.State.Running and (
             状態 == Qt.CheckState.Unchecked or 状態 == self.形
@@ -61,17 +60,15 @@ class チェックボックス(QCheckBox):
         スタイル.drawControl(QStyle.ControlElement.CE_CheckBoxLabel, オプション, 筆, self)
         筆.setRenderHint(QPainter.RenderHint.Antialiasing)
         配色 = self.palette()
-        文字 = 配色.color(QPalette.ColorRole.WindowText)
         背景 = 配色.color(QPalette.ColorRole.Base)
-        青 = 配色.color(QPalette.ColorRole.Accent)
-        選択色 = 青 if self.青 else 文字
+        選択色 = 配色.color(QPalette.ColorRole.Accent)
         拡大 = min(枠.width(), 枠.height())
         筆.translate(QRectF(枠).center())
         筆.scale(拡大 / 16, 拡大 / 16)
         if not self.isEnabled():
             筆.setOpacity(0.57)
         if self.hasFocus():
-            筆.setPen(QPen(青, 1))
+            筆.setPen(QPen(選択色, 1))
             筆.drawRoundedRect(QRectF(-7.5, -7.5, 15, 15), 4, 4)
         状態 = self.checkState()
         if self.動き is not None and self.動き.state() == QVariantAnimation.State.Running:
@@ -80,7 +77,7 @@ class チェックボックス(QCheckBox):
         else:
             進み, 形 = float(状態 != Qt.CheckState.Unchecked), 状態
         筆.setBrush(背景)
-        筆.setPen(QPen(青 if self.underMouse() and self.isEnabled() else 文字, 1))
+        筆.setPen(QPen(選択色, 1))
         筆.drawRoundedRect(QRectF(-6, -6, 12, 12), 3, 3)
         if not 進み:
             return

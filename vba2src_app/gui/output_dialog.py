@@ -60,7 +60,7 @@ class OutputDialog(QDialog):
         else:
             self.modules.hide()
             self.logs.hide()
-        self.open_after = チェックボックス("出力完了後にファイルを開く" if html else "出力完了後にフォルダを開く", 青=True)
+        self.open_after = チェックボックス("出力完了後にファイルを開く" if html else "出力完了後にフォルダを開く")
         self.open_after.setChecked(open_after)
         layout.addWidget(self.open_after)
         submit = ボタン("出力", self.accept, 強調=True)

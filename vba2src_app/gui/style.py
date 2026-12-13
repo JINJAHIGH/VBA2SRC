@@ -158,14 +158,15 @@ def 外観を適用(設定):
                               border-color: {強調}; font-weight: 650; }}
         QPushButton#accent:hover {{ background: {ホバー}; }}
         QPushButton:disabled {{ background: {背景}; color: {補助}; border-color: {枠}; }}
-        QWidget#gitPage QPushButton#accent:disabled {{ background: {背景}; color: {補助}; border-color: {枠}; }}
+        QPushButton#accent:disabled {{ background: {背景}; color: {補助}; border-color: {枠}; }}
         QPushButton#navigation {{ background: transparent; border: none; padding: 0; min-height: 44px; max-height: 44px; }}
         QPushButton#resetDefaults:hover {{ background: {'#a83242' if ダーク else '#bc2938'}; color: white; }}
         QLineEdit, QPlainTextEdit, QTableView, QListView {{
             background: {面}; border: 1px solid {枠}; border-radius: 8px; padding: 4px;
         }}
-        QListWidget#resultNavigation::item {{ padding: 10px 12px; border-radius: 6px; }}
-        QListWidget#resultNavigation::item:selected {{ color: {強調}; background: transparent; }}
+        QListWidget#resultNavigation {{ border: none; background: transparent; padding: 0; }}
+        QListWidget#resultNavigation::item {{ padding: 4px 13px; border-radius: 6px; }}
+        QListWidget#resultNavigation::item:selected {{ color: {文字}; font-weight: 700; background: transparent; }}
         QListWidget#resultNavigation::item:hover:!selected {{ background: {選択}; }}
         QListWidget#gitCommitHistory::item {{ border-radius: 6px; }}
         QListWidget#gitCommitHistory::item:selected {{ background: {選択}; }}

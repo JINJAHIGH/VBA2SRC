@@ -118,10 +118,10 @@ def パス欄(配置, 名前, 初期値="", *, ファイル=False, 選択形式=
     return 入力
 
 
-def 読み込み欄(配置, 名前, 読み込む, *, 初期値=""):
+def 読み込み欄(配置, 名前, 読み込む, *, 初期値="", title="保存した結果を読み込む"):
     カード, 内容 = パネル(余白=16, 種類="card")
     配置.addWidget(カード)
-    内容.addWidget(ラベル("保存した結果を読み込む", "section"))
+    内容.addWidget(ラベル(title, "section"))
     入力 = 結果入力()
     入力.setAccessibleName(名前)
     入力.setPlaceholderText(名前 + "を入力またはドロップ")
@@ -137,8 +137,9 @@ def 読み込み欄(配置, 名前, 読み込む, *, 初期値=""):
     def 操作():
         読み込む(パス入力値(入力))
 
-    横並び(内容, 入力, ボタン("フォルダ参照", lambda: browse(False)), ボタン("HTML参照", lambda: browse(True)))
-    横並び(内容, None, ボタン("読み込む", 操作, 強調=True))
+    内容.addWidget(入力)
+    横並び(内容, None, ボタン("フォルダ参照", lambda: browse(False)), ボタン("HTML参照", lambda: browse(True)),
+        ボタン("読み込む", 操作, 強調=True))
     入力.returnPressed.connect(操作)
     return 入力
 

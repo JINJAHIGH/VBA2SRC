@@ -122,7 +122,7 @@ class ファイル絞り込み(QFrame):
             行.installEventFilter(self)
             行配置 = QHBoxLayout(行)
             行配置.setContentsMargins(7, 1, 3, 1)
-            チェック = 分類チェック(名前, 青=True)
+            チェック = 分類チェック(名前)
             チェック.setTristate(True)
             チェック.checkStateChanged.connect(lambda 状態, 分類=番号: self.分類を選択(分類, 状態))
             矢印 = QToolButton()
@@ -298,7 +298,7 @@ class ファイル絞り込み(QFrame):
             self.子チェック.clear()
             for 識別 in sorted(self.分類[番号], key=lambda 項目: 名前順(項目[1])):
                 名前 = 識別[1].as_posix()
-                チェック = チェックボックス(名前, 青=True)
+                チェック = チェックボックス(名前)
                 チェック.setToolTip(名前)
                 チェック.setChecked(識別 in self.選択)
                 チェック.toggled.connect(lambda 選択, 項目=識別: self.個別に選択(項目, 選択))

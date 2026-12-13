@@ -76,7 +76,8 @@ class 一括画面(QWidget):
         self.結果プレースホルダー = QWidget()
         self.タブ.addTab(self.結果プレースホルダー, "結果")
         self.差分 = None
-        self.タブ.setTabEnabled(1, False)
+        self.タブ.setTabEnabled(1, not self.検索)
+        self.タブ.currentChanged.connect(self.prepare_results)
 
     def 条件画面(self):
         画面, 配置 = パネル(余白=18)
@@ -403,14 +404,24 @@ class 一括画面(QWidget):
         案内.setWordWrap(True)
         配置.addWidget(案内)
 
-    def 完了(self, 応答):
-        if self.結果プレースホルダー is not None:
-            # 結果が利用できる時点まで、一覧・差分エディター・検索窓の生成を遅らせる。
-            self.タブ.removeTab(1)
-            self.結果プレースホルダー.deleteLater()
-            self.結果プレースホルダー = None
-            self.タブ.insertTab(1, self.結果画面(), "結果")
+    def prepare_results(self, index):
+        if index != 1 or self.結果プレースホルダー is None:
+            return
+        container = self.結果プレースホルダー
+        self.結果プレースホルダー = None
+        layout = QVBoxLayout(container)
+        layout.setContentsMargins(0, 0, 0, 0)
+        self.result_panel = self.結果画面()
+        layout.addWidget(self.result_panel)
+        if not self.検索:
+            self.フォルダボタン.hide()
+            self.クリアボタン.setEnabled(False)
+            self.比較を表示()
+            self.result_panel.setEnabled(False)
 
+    def 完了(self, 応答):
+        self.prepare_results(1)
+        self.result_panel.setEnabled(True)
         if self.検索:
             self.ルート, self.結果, self.一致 = 応答
         else:
@@ -479,6 +490,7 @@ class 一括画面(QWidget):
         self.クリアボタン.setEnabled(False)
         self.結果タブ.setCurrentIndex(0)
         self.比較を表示()
+        self.result_panel.setEnabled(False)
         self.アプリ.状態を表示("比較結果をクリアしました。")
 
     def 一致詳細を表示(self, 行, *_):
