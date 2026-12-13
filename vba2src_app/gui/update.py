@@ -4,7 +4,7 @@ import os
 import subprocess
 from threading import Thread
 
-from PySide6.QtCore import QObject, QTimer, Signal
+from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QApplication
 
 from ..release import リリース設定を読む, 配布状況
@@ -22,9 +22,6 @@ class 更新確認(QObject):
         self.通知済み = None
         self.現在版 = None
         self.完了.connect(self.結果を表示)
-        self.タイマー = QTimer(self, interval=3600000)
-        self.タイマー.timeout.connect(self.確認する)
-        self.タイマー.start()
 
     def 確認する(self, *, 手動=False):
         self.手動 |= 手動

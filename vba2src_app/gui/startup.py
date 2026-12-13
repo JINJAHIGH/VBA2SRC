@@ -84,7 +84,20 @@ def 旧登録を読む():
 
 
 def 自動起動の登録を読む():
-    return 旧登録を読む() is not None or ショートカットを操作("read") == "1"
+    import winreg
+
+    if 旧登録を読む() is not None:
+        return True
+    # Windows のリダイレクトされたスタートアップにも対応する。
+    try:
+        key = r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as handle:
+            folder = os.path.expandvars(winreg.QueryValueEx(handle, "Startup")[0])
+        if Path(folder).is_absolute():
+            return (Path(folder) / "VBA2SRC.lnk").is_file()
+    except OSError:
+        pass
+    return ショートカットを操作("read") == "1"
 
 
 def 自動起動の登録を書き込む(有効):

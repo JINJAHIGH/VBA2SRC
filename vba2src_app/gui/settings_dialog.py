@@ -29,9 +29,8 @@ from .log_view import ログ画面
 from .password_settings import 候補設定
 from .startup import 自動起動の登録を書き込む, 自動起動の登録を読む
 from .style import コード書体, 標準画面書体
-from .taskbar import 通知領域設定を開く
 from .toast import 画面通知
-from .widgets import パス入力値, パス欄, パネル, ボタン, ラベル, 横並び
+from .widgets import パス入力値, パス欄, パネル, ヘルプボタン, ボタン, ラベル, 横並び
 
 
 class 設定画面(QDialog):
@@ -52,10 +51,19 @@ class 設定画面(QDialog):
         タブ.addTab(解析, "出力")
         self.保護設定 = 候補設定(設定.VBA候補)
         タブ.addTab(self.保護設定, "定型パスワード")
-        self.ログ = ログ画面(親.実行ログ, 別窓を開く=親.ログを開く)
-        タブ.addTab(self.ログ, "ログ")
-        self.保存先 = パス欄(解析内容, "既定の出力先フォルダ", 出力先=True)
-        解析内容.addWidget(ラベル("既定の出力フォルダ名・ファイル名", "section"))
+        self.ログ = None
+        self.log_page, self.log_layout = パネル(余白=0)
+        タブ.addTab(self.log_page, "ログ")
+        タブ.currentChanged.connect(self.load_log)
+
+        def help_row(widget, description):
+            横並び(解析内容, widget, ヘルプボタン(widget.text(), description), None)
+
+        title = "既定の出力先フォルダ"
+        help_row(ラベル(title, "section"), "出力画面を開いたときに入力されるフォルダです。出力時にも変更できます。")
+        self.保存先 = パス欄(解析内容, title, 出力先=True, 見出し=False)
+        help_row(ラベル("既定の出力フォルダ・ファイル名", "section"),
+                 "機能別に出力名を指定します。固定文字と日時などのタグを組み合わせられます。同名の場合は連番を付けます。")
         self.names = {}
         form = QFormLayout()
         解析内容.addLayout(form)
@@ -73,13 +81,14 @@ class 設定画面(QDialog):
         解析内容.addWidget(hint)
         self.open_html = チェックボックス("HTML出力完了後にファイルを開く")
         self.open_folder = チェックボックス("全ファイル出力完了後にフォルダを開く")
-        横並び(解析内容, self.open_html, self.open_folder, None)
+        横並び(解析内容, self.open_html, ヘルプボタン(self.open_html.text(), "出力したHTMLを既定のブラウザーで開きます。"),
+             self.open_folder, ヘルプボタン(self.open_folder.text(), "全ファイル出力の完了時に保存先を開きます。"), None)
         self.シートを含む = チェックボックス("Excelシートの内容を取得する")
-        解析内容.addWidget(self.シートを含む)
+        help_row(self.シートを含む, "対応するExcelファイルからセルの値、数式、保護設定などを取得します。")
         self.VBA保存差分を無視 = チェックボックス("ビルド毎に変わるVBA項目を無視する")
-        解析内容.addWidget(self.VBA保存差分を無視)
+        help_row(self.VBA保存差分を無視, "VBAの保存やビルドで変化する項目を比較対象から除きます。")
         解析内容.addStretch()
-        self.外観 = チェックボックス("ダークモード", 青=True)
+        self.外観 = チェックボックス("ダークモード")
         横並び(外観欄, ラベル("外観"), self.外観, None)
         self.色ボタン = {}
         for name, value in (("ブルー", "#0065ce"), ("バイオレット", "#7952dc"), ("ピンク", "#d33d91"),
@@ -98,7 +107,7 @@ class 設定画面(QDialog):
         self.色コード = ラベル("")
         横並び(外観欄, ラベル("アクセントカラー"), *self.色ボタン.values(), self.カスタム, self.色コード, None)
         外観欄.addWidget(ラベル("保存すると反映されます。テーマに合わせて色の明るさを調整します。", "hint"))
-        self.アニメーション = チェックボックス("アニメーションを有効にする", 青=True)
+        self.アニメーション = チェックボックス("アニメーションを有効にする")
         内容.addWidget(self.アニメーション)
         self.書体欄 = []
         for 名前, 最小, 最大 in (("画面", 9, 14), ("コード", 8, 24)):
@@ -120,10 +129,11 @@ class 設定画面(QDialog):
             except OSError:
                 self.自動起動.setEnabled(False)
                 self.自動起動.setToolTip("Windowsの自動起動設定を読み込めません。")
-            横並び(内容, ボタン("通知領域の表示設定", self.通知領域の設定を開く), None)
+            self.original_startup = self.自動起動.isChecked()
         内容.addWidget(ラベル("個人設定", "section"))
         横並び(内容, ボタン("インポート", self.import_settings), ボタン("エクスポート", self.export_settings), None)
-        self.include_passwords = チェックボックス("個人設定の定型パスワードを平文でエクスポートする")
+        self.include_passwords = チェックボックス("個人設定の定型パスワードを含める")
+        self.include_passwords.setToolTip("含める場合、パスワードは平文で保存されます。")
         内容.addWidget(self.include_passwords)
         内容.addWidget(ラベル("インポートした内容は「保存」で反映されます。", "hint"))
         内容.addStretch()
@@ -155,14 +165,19 @@ class 設定画面(QDialog):
         タブ.addTab(情報, "情報")
         self.リリース日時を表示(親.更新.現在版)
         親.更新.リリース日時を取得.connect(self.リリース日時を表示)
-        タブ.currentChanged.connect(lambda _: 親.更新.確認する() if タブ.currentWidget() is 情報 else None)
+
+    def load_log(self, index):
+        if self.タブ.widget(index) is self.log_page and self.ログ is None:
+            parent = self.parent()
+            self.ログ = ログ画面(parent.実行ログ, 別窓を開く=parent.ログを開く)
+            self.log_layout.addWidget(self.ログ)
 
     def リリース日時を表示(self, 版):
-        日時 = datetime.fromtimestamp(版.作成時刻, 日本時間).strftime("%Y/%m/%d %H:%M") if 版 else "取得できません"
+        日時 = datetime.fromtimestamp(版.作成時刻, 日本時間).strftime("%Y/%m/%d %H:%M") if 版 else "未確認"
         self.リリース日時.setText(f"リリース日時  {日時}")
 
     def ログを選ぶ(self):
-        self.タブ.setCurrentWidget(self.ログ)
+        self.タブ.setCurrentWidget(self.log_page)
 
     def エラーを表示(self, 本文):
         self.案内.setText(本文)
@@ -327,7 +342,8 @@ class 設定画面(QDialog):
             self.エラーを表示(f"設定を保存できませんでした。{例外}")
             return
         try:
-            if self.自動起動 is not None and self.自動起動.isEnabled():
+            if (self.自動起動 is not None and self.自動起動.isEnabled()
+                    and self.自動起動.isChecked() != self.original_startup):
                 自動起動の登録を書き込む(self.自動起動.isChecked())
         except (OSError, SubprocessError, ValueError) as 例外:
             注意 = ""
@@ -339,9 +355,3 @@ class 設定画面(QDialog):
             return
         self.accept()
         self.確定(設定)
-
-    def 通知領域の設定を開く(self):
-        try:
-            通知領域設定を開く()
-        except OSError:
-            self.エラーを表示("Windowsのタスクバー設定を開けませんでした。")
