@@ -1076,9 +1076,10 @@ def 差分表のHTML(識別子, 行一覧, 元の行, 範囲別, 開始別, 文�
         f'</button></div><table aria-label="{種類名}">'
     )
     番号欄 = '<th scope="col">旧</th><th scope="col">新</th>' if 統合 else '<th scope="col" class="num">行</th>'
-    コード欄 = '<th scope="col" aria-label="差分">±</th><th scope="col">内容</th>'
+    符号欄 = '<th scope="col" aria-label="差分">±</th>'
+    内容欄 = '<th scope="col">内容</th>'
     変更前 = 側 == "-old"
-    見出し = コード欄 + 番号欄 if 変更前 else 番号欄 + コード欄
+    見出し = 内容欄 + 符号欄 + 番号欄 if 変更前 else 番号欄 + 符号欄 + 内容欄
     yield f'<thead><tr>{見出し}</tr></thead><tbody>\n'
     表示行, 構文用の行 = tee(行一覧)
     行と構文 = zip(表示行, 元の行, 構文範囲を列挙(構文用の行, 言語, 側), strict=True)
@@ -1099,9 +1100,10 @@ def 差分表のHTML(識別子, 行一覧, 元の行, 範囲別, 開始別, 文�
         yield f'<tr {行属性}data-kind="{状態名[種類]}"{座標}>'
         行番号欄 = "".join(f'<td class="num">{行番号}</td>'
                         for 行番号 in ((旧番号, 新番号) if 統合 else (旧番号 or 新番号,)))
+        符号 = f'<td class="sign">{記号.get(種類, "")}</td>'
         if not 変更前:
-            yield 行番号欄
-        yield f'<td class="sign">{記号.get(種類, "")}</td><td class="code"><code>'
+            yield 行番号欄 + 符号
+        yield '<td class="code"><code>'
         開始位置 = defaultdict(list)
         for 開始, 位置 in 開始別.get(番号, ()):
             if 位置 is not None:
@@ -1118,9 +1120,47 @@ def 差分表のHTML(識別子, 行一覧, 元の行, 範囲別, 開始別, 文�
                 yield コメントのHTML(コメントID[位置], 位置, コメント一覧[位置])
         yield "</td>"
         if 変更前:
-            yield 行番号欄
+            yield 符号 + 行番号欄
         yield "</tr>\n"
     yield "</tbody></table></div>"
+
+
+# ブラウザーではコメントとして扱い、ExcelのHTML読込時だけ静的な表を表示する。
+Excel開始 = '<!--<![endif]--><!--[if gte mso 9]>'
+Excel終了 = '<![endif]--><!--[if !mso]><!-->'
+Excel背景 = {"追加": "#e5f5ed", "削除": "#fdecef", "空き": "#edf0f4", "項目": "#eef3fa"}
+
+
+def Excel文字(値):
+    return escape(str(値)).replace("[", "&#91;").replace("--", "&#45;&#45;")
+
+
+def Excel行(行, 構文, 旧側):
+    種類, 旧, 新, 本文 = 行
+    色 = Excel背景.get(種類, "#ffffff")
+    番号 = f'<td bgcolor="{色}" align="right">{Excel文字(旧 or 新)}</td>'
+    符号 = f'<td bgcolor="{色}" align="center">{記号.get(種類, "")}</td>'
+    部分 = []
+    開始 = 0
+    for 左, 右, 分類 in 構文:
+        部分.append(Excel文字(本文[開始:左]))
+        部分.append(f'<font color="{ライト.get(分類, "#1c2d40")}">{Excel文字(本文[左:右])}</font>')
+        開始 = 右
+    部分.append(Excel文字(本文[開始:]))
+    内容 = "".join(部分).replace("\t", "&nbsp;" * タブ桁数).replace("  ", "&nbsp;&nbsp;")
+    値 = Excel文字(本文).replace("\t", "&#9;")
+    コード = (f'<td bgcolor="{色}" x:str="{値}" style="mso-number-format:\\@;'
+            f'font-family:Consolas;vertical-align:top">{内容}</td>')
+    return コード + 符号 + 番号 if 旧側 else 番号 + 符号 + コード
+
+
+def Excel差分表(整列, 言語):
+    左右 = [整列.側の行(i) for i in range(2)]
+    構文 = [構文範囲を列挙(整列.側の行(i), 言語, 側) for i, 側 in enumerate(("-old", "-new"))]
+    yield '<tr bgcolor="#eef3fa"><th width="460">変更前</th><th width="30">±</th><th width="50">行</th>'
+    yield '<th width="50">行</th><th width="30">±</th><th width="460">変更後</th></tr>\n'
+    for 旧, 新, 左, 右 in zip(*左右, *構文, strict=True):
+        yield "<tr>" + Excel行(旧, 左, True) + Excel行(新, 右, False) + "</tr>\n"
 
 
 def 差分のHTML(識別子, 項目, コメント一覧, コメントID, 言語パス=None):
@@ -1137,6 +1177,9 @@ def 差分のHTML(識別子, 項目, コメント一覧, コメントID, 言語�
     コメント数 = (
         f'<b class="count-comment" title="コメント数">{len(コメント一覧)}</b>' if コメント一覧 else ""
     )
+    yield Excel開始
+    yield f'<tr><td colspan="6" bgcolor="#dce8f7" x:str><b>{Excel文字(項目.パス.as_posix())}　{状態表示}</b></td></tr>'
+    yield Excel終了
     変更位置 = set(変更ブロック(行一覧))
     ブロック = {}
     for 番号, 行 in enumerate(行一覧):
@@ -1151,7 +1194,7 @@ def 差分のHTML(識別子, 項目, コメント一覧, コメントID, 言語�
             f'{svg("copy")}<span>全てコピー</span></button>'
             '<button type="button" class="icon-button diff-mode" '
             'aria-label="分割表示に切り替える" data-hint="分割表示に切り替える">'
-            f'{svg("clone")}{svg("window-maximize")}</button>'
+            f'{svg("window-split")}{svg("window-maximize")}</button>'
         )
     操作 += (
             '<button type="button" class="icon-button next-diff" aria-label="次の差分へ" '
@@ -1184,6 +1227,9 @@ def 差分のHTML(識別子, 項目, コメント一覧, コメントID, 言語�
             開始別[行 - 1].append((開始, 位置))
             設置済み.add(位置)
     整列 = 差分を整列(行一覧, 項目)
+    yield Excel開始
+    yield from Excel差分表(整列, 言語)
+    yield Excel終了
     yield from 差分表のHTML(識別子, 行一覧, range(len(行一覧)), 範囲別, 開始別, 整列.文字差分,
                      コメント一覧, コメントID, ブロック, 言語)
     yield '<div class="split-view" hidden>'
@@ -1250,6 +1296,9 @@ def 比較本文を出力(出力, 記録, 基準, 対象, 全件, 選択, 接頭
     非表示 = "" if 表示 else " hidden"
     タイトル = レポート.タイトル if レポート else "比較結果"
     基準名, 対象名 = (レポート.基準, レポート.対象) if レポート else (str(左.パス), str(右.パス))
+    出力.write(Excel開始 + '<table xmlns:x="urn:schemas-microsoft-com:office:excel" border="0">'
+             f'<tr><td colspan="3" x:str>基準　{Excel文字(基準名)}</td>'
+             f'<td colspan="3" x:str>比較対象　{Excel文字(対象名)}</td></tr>' + Excel終了)
     補足 = "".join(f"<dt>{escape(名前)}</dt><dd>{escape(値)}</dd>" for 名前, 値 in レポート.補足) if レポート else ""
     出力.write(
         f'<div data-prefix="{接頭辞}" data-initial-file="{初期表示}"{非表示}>'
@@ -1315,6 +1364,7 @@ def 比較本文を出力(出力, 記録, 基準, 対象, 全件, 選択, 接頭
         コメント一覧 = コメント別[項目.パス]
         言語パス = (右.パス if 項目.右 is not None else 左.パス) if 項目.パス == ファイル内容 else None
         出力.writelines(差分のHTML(識別子[項目.パス], 項目, コメント一覧, コメントID, 言語パス))
+    出力.write(Excel開始 + "</table>" + Excel終了)
     出力.write(
         f'<button type="button" id="{接頭辞}back-to-top" class="back-to-top" '
         f'aria-label="ページの先頭へ戻る" data-hint="ページの先頭へ戻る" hidden>{上矢印}</button>'
@@ -1381,7 +1431,7 @@ def 現在の比較をHTML保存(パス, 記録, 基準, 対象, *, 全件=False
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
             f"<title>VBA2SRC {escape(タイトル)}</title>"
             f'<script id="comparison-metadata" type="application/json">\n{JSON}\n</script>'
-            f"<style>:root{{--tab-size:{タブ桁数}}}{スタイル}{構文色のCSS}{style(accent)}</style></head>\n<body>"
+            f"<style>:root{{--tab-size:{タブ桁数}}}{スタイル}{構文色のCSS}{style(accent)}</style></head>\n<body><!--[if !mso]><!-->"
         )
         if 他の対象:
             出力.write('<label class="report-target">比較対象を切り替え<select id="comparison-target">')
@@ -1392,4 +1442,4 @@ def 現在の比較をHTML保存(パス, 記録, 基準, 対象, *, 全件=False
             接頭辞 = f"pair-{順序 + 1}-" if 他の対象 else ""
             比較本文を出力(出力, 記録, 基準, 番号, 全件, 選択, 接頭辞, 順序 == 0, レポート=レポート, 差分=差分)
         scripts = asset("grid.js") + asset("compare.js") + 操作
-        出力.write(f"\n<script>{scripts}</script>\n</body></html>\n")
+        出力.write(f"\n<script>{scripts}</script>\n<!--<![endif]--></body></html>\n")
