@@ -4,7 +4,7 @@ from bisect import bisect_right
 from collections import defaultdict
 from html import escape
 
-from PySide6.QtCore import QEvent, QRect, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QMimeData, QRect, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QBrush,
     QColor,
@@ -140,6 +140,7 @@ class 差分コード(コード欄):
         self.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         self.setProperty("code", True)
         self.側 = 側
+        self.分割ペア = None
         self.番号列数 = 2 if 側 == "diff" else 1
         self.setFont(コード書体(設定))
         self.タブ幅を設定()
@@ -467,6 +468,55 @@ class 差分コード(コード欄):
             return 側, 開始行, 開始列, 終了行, 終了列
         return None
 
+    def 表のセル(self, 行):
+        種類, 旧, 新, 本文 = self.差分行[行]
+        背景 = self.色.get(種類)
+        地色 = 背景.name() if 背景 else ("#202124" if self.ダーク else "#ffffff")
+        前景 = "#eeeeee" if self.ダーク else "#202124"
+        書式 = f"background-color:{地色};color:{前景};"
+        番号列 = (旧, 新) if self.側 == "diff" else (旧 if self.側 == "old" else 新,)
+        番号 = "".join(
+            f'<td style="{書式}text-align:right">{escape(str(値 or ""))}</td>'
+            for 値 in 番号列
+        )
+        # Excelでは連続した空白が縮むため、表示用の字下げと元の文字列を分ける。
+        def 表示(文字):
+            return escape(文字).replace(" ", "&nbsp;")
+
+        部分 = []
+        開始 = 0
+        for 左, 右 in self.文字差分.get(行, ()):
+            部分.append(表示(本文[開始:左]))
+            色 = "#92edb6" if self.ダーク else "#116539"
+            if 種類 == "削除":
+                色 = "#ffb7bf" if self.ダーク else "#a41e35"
+            部分.append(f'<b><font color="{色}">{表示(本文[左:右])}</font></b>')
+            開始 = 右
+        部分.append(表示(本文[開始:]))
+        内容 = "".join(部分).replace("\t", "&nbsp;" * タブ桁数)
+        原文 = escape(本文).replace("\t", "&#9;")
+        return 番号 + (
+            f'<td x:str="{原文}" style="{書式}mso-number-format:\\@;white-space:pre;'
+            f'font-family:Consolas,monospace">{内容}</td>'
+        )
+
+    def createMimeDataFromSelection(self):
+        選択 = self.textCursor()
+        if not 選択.hasSelection() or not self.差分行:
+            return super().createMimeDataFromSelection()
+        文書 = self.document()
+        先頭 = 文書.findBlock(選択.selectionStart()).blockNumber()
+        末尾 = 文書.findBlock(選択.selectionEnd() - 1).blockNumber()
+        表 = ['<html xmlns:x="urn:schemas-microsoft-com:office:excel"><body><table>']
+        for 行 in range(先頭, 末尾 + 1):
+            セル = "".join(欄.表のセル(行) for 欄 in self.分割ペア or (self,))
+            表.append(f"<tr>{セル}</tr>")
+        表.append("</table></body></html>")
+        データ = QMimeData()
+        データ.setText(選択.selection().toPlainText())
+        データ.setHtml("".join(表))
+        return データ
+
     def contextMenuEvent(self, イベント):
         メニュー = self.createStandardContextMenu()
         for 操作 in メニュー.actions():
@@ -577,6 +627,8 @@ class 差分ビュー(QWidget):
         左右 = QSplitter(Qt.Orientation.Horizontal)
         左右.setChildrenCollapsible(False)
         self.左右コード = tuple(差分コード(設定, コメントを開く, 側) for 側 in ("old", "new"))
+        for コード in self.左右コード:
+            コード.分割ペア = self.左右コード
         self.言語 = コードの言語(self.コード, *self.左右コード)
         for 元 in (self.コード, *self.左右コード):
             元.固定 = self.コード.固定
