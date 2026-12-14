@@ -157,11 +157,11 @@ def 外観を適用(設定):
         QToolButton#helpIcon:hover, QToolButton#helpIcon:focus {{ background: {選択}; color: {強調}; }}
         QFrame#helpBubble {{ background: {面}; border: 1px solid {枠}; border-radius: 8px; }}
         QFrame#card, QFrame#drop {{ background: {面}; border: 1px solid {枠}; border-radius: 13px; }}
-        QTreeWidget#comparisonTree {{ background: {面}; color: {文字}; outline: none;
+        QTreeWidget#comparisonTree {{ selection-background-color: {選択}; background: {面}; color: {文字}; outline: none;
             border: 1px solid {枠}; border-radius: 8px; }}
         QTreeWidget#comparisonTree::item {{ height: 26px; padding: 0 3px; border-radius: 5px; }}
         QTreeWidget#comparisonTree::item:hover {{ background: {サイド}; }}
-        QTreeWidget#comparisonTree::item:selected {{ background: {選択}; color: {文字}; }}
+        QTreeWidget#comparisonTree::item:selected {{ background: transparent; color: {文字}; }}
         QFrame#diffToolbar, QFrame#gitToolbar {{ background: {サイド}; border: 1px solid {枠}; border-radius: 9px; }}
         QToolButton#gitMenuButton {{ background: {面}; border: 1px solid {枠}; border-radius: 8px;
                                       padding: 6px 16px 6px 10px; min-height: 16px; }}
