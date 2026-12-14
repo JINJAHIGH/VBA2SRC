@@ -447,6 +447,8 @@ class 差分コード(コード欄):
         最初 = self.document().findBlock(始点)
         最後 = self.document().findBlock(終点)
         側 = 側 or self.側
+        if 側 != "diff" and not any(self.差分行[最初.blockNumber()][1:3]):
+            側 = "diff"
         if 側 == "diff":
             開始, 終了 = (self.統合行[行.blockNumber()] for 行 in (最初, 最後))
             if 開始 is None or 終了 is None:

@@ -4,7 +4,7 @@ import json
 import os
 import re
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -21,7 +21,7 @@ from .paths import 日本時間
 比較形式 = "vba2src.comparison"
 コメント形式 = "vba2src.line-comments"
 形式バージョン = 1
-コメントバージョン = 3
+コメントバージョン = 4
 処理状態 = {"成功", "一部成功", "失敗"}
 
 
@@ -46,6 +46,8 @@ class 行参照:
     end_column: int | None = None
 
     def 行表示(self):
+        if self.side == "file":
+            return "ファイル全体"
         終了行 = self.end_line or self.line
         return f"{self.line}行" if 終了行 == self.line else f"{self.line}–{終了行}行"
 
@@ -62,6 +64,8 @@ def コメント範囲を割り当て(行一覧, コメント一覧):
         if 番号
     })
     for 位置 in コメント一覧:
+        if 位置.side == "file":
+            continue
         for 番号 in range(位置.line, (位置.end_line or 位置.line) + 1):
             表示行, 長さ = 行位置[位置.side, 番号]
             開始 = (位置.start_column or 0) if 番号 == 位置.line else 0
@@ -301,9 +305,10 @@ def 旧版の比較結果を読む(フォルダ):
 
 def コメントを読む(記録):
     from .diff_rows import 差分一覧を取得
+    from .worksheet_compare import シート差分の種類
 
     try:
-        値 = JSONを読み込む(記録.フォルダ / コメントファイル, コメント形式, (1, 2, コメントバージョン))
+        値 = JSONを読み込む(記録.フォルダ / コメントファイル, コメント形式, (1, 2, 3, コメントバージョン))
     except FileNotFoundError:
         return {}
     try:
@@ -311,14 +316,20 @@ def コメントを読む(記録):
         コメント一覧 = {}
         差分一覧 = {}
         番号一覧 = {}
+        旧行対応 = {}
         for 項目 in 値["comments"]:
             位置 = 行参照(**項目["location"])
             コメント = 行コメント(**項目["comment"])
             件数 = len(記録.結果)
             値を確認(all(type(番号) is int and 0 <= 番号 < 件数 for 番号 in (位置.base, 位置.target)))
             パス = 相対パスを読む(位置.path)
-            値を確認(位置.side in (("old", "new", "diff") if 値["version"] == 3 else ("old", "new")) and type(位置.line) is int and 位置.line > 0)
-            値を確認(位置 not in コメント一覧 and isinstance(コメント.text, str) and bool(コメント.text.strip())
+            側一覧 = ("old", "new")
+            if 値["version"] >= 3:
+                側一覧 += ("diff",)
+            if 値["version"] >= 4:
+                側一覧 += ("file",)
+            値を確認(位置.side in 側一覧 and type(位置.line) is int and 位置.line > 0)
+            値を確認(isinstance(コメント.text, str) and bool(コメント.text.strip())
                      and isinstance(コメント.user_id, str) and bool(コメント.user_id))
             日時を確認(コメント.created_at)
             if コメント.updated_at is not None:
@@ -330,8 +341,20 @@ def コメントを読む(記録):
             if 比較組 not in 差分一覧:
                 差分一覧[比較組] = 差分一覧を取得(記録, *比較組)
             番号キー = (*比較組, パス, 位置.side)
+            差分 = 差分一覧[比較組][パス]
+            if 位置.side == "file":
+                値を確認(位置 not in コメント一覧 and 位置.line == 1 and 位置.start_column is 位置.end_line is 位置.end_column is None)
+                コメント一覧[位置] = コメント
+                continue
+            if 値["version"] == 3 and 位置.side == "diff" and 差分.種類 == シート差分の種類 and 差分.既存行 is None:
+                # 旧形式は同一セルを行番号に含めていない。
+                if 番号キー not in 旧行対応:
+                    旧行 = list(差分.行を列挙(シート全行=False))
+                    _, 対応 = 差分.全文の行(旧行)
+                    旧行対応[番号キー] = {旧 + 1: 新 for 新, 旧 in enumerate(対応, 1) if 旧 is not None}
+                対応 = 旧行対応[番号キー]
+                位置 = replace(位置, line=対応[位置.line], end_line=対応[位置.end_line] if 位置.end_line else None)
             if 番号キー not in 番号一覧:
-                差分 = 差分一覧[比較組][パス]
                 側 = 0 if 位置.side == "old" else 1
                 if 位置.side == "diff":
                     番号一覧[番号キー] = {番号: len(行[3]) for 番号, 行 in enumerate(差分.行を列挙(), 1)}
@@ -343,6 +366,7 @@ def コメントを読む(記録):
                         {番号: len(行) for 番号, 行 in enumerate(本文.splitlines(), 1)}
                         if isinstance(本文, str) else {}
                     )
+            値を確認(位置 not in コメント一覧)
             行の長さ = 番号一覧[番号キー]
             値を確認(位置.line in 行の長さ)
             if (位置.start_column, 位置.end_line, 位置.end_column) != (None, None, None):

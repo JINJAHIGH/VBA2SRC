@@ -132,7 +132,7 @@ class コメント画面(QDialog):
         self.既存 = 既存
         self.確定 = 確定
         配置 = QVBoxLayout(self)
-        側 = {"old": "変更前", "new": "変更後", "diff": "差分"}.get(位置.side, "差分")
+        側 = {"old": "変更前", "new": "変更後", "diff": "差分", "file": ""}.get(位置.side, "差分")
         配置.addWidget(ラベル(f"{側}  {位置.行表示()}", "section"))
         パス = ラベル(位置.path, "muted")
         パス.setWordWrap(True)
@@ -147,8 +147,12 @@ class コメント画面(QDialog):
         配置.addWidget(self.エラー)
         削除 = ボタン("削除", lambda: self.保存(None))
         削除.setEnabled(既存 is not None)
-        横並び(配置, 削除, None, ボタン("閉じる", self.reject),
-             ボタン("変更" if 既存 else "追加", self.入力を保存, 強調=True))
+        閉じる = ボタン("閉じる", self.reject)
+        登録 = ボタン("変更" if 既存 else "追加", self.入力を保存, 強調=True)
+        削除.setToolTip("このコメントを削除します。")
+        閉じる.setToolTip("入力内容を保存せずに閉じます。")
+        登録.setToolTip("コメントを保存します（Ctrl+Enter）。")
+        横並び(配置, 削除, None, 閉じる, 登録)
         配置.addWidget(ラベル("Ctrl + Enter でコメントを送信", "hint"))
         self.本文.installEventFilter(self)
         self.本文.setFocus()

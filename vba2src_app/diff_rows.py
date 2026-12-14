@@ -124,14 +124,14 @@ class 差分項目:
     既存行: tuple | None = None
     注記: str = ""
 
-    def 行を列挙(self):
+    def 行を列挙(self, *, シート全行=True):
         if self.既存行 is not None:
             yield from self.既存行
         elif self.種類 == シート差分の種類:
             if self.注記:
                 for 行 in self.注記.splitlines():
                     yield "項目", "", "", 行
-            行一覧 = sorted(差分行(self.左 or {}, self.右 or {}), key=lambda 行: シート項目順(行[1]))
+            行一覧 = sorted(差分行(self.左 or {}, self.右 or {}, 同一の項目を含む=シート全行), key=lambda 行: シート項目順(行[1]))
             yield from 明細行を整形(行一覧, 項目表示=True)
         else:
             左, 右 = 表示内容を取得(self.左, self.右)

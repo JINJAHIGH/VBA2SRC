@@ -7,19 +7,22 @@ from PySide6.QtCore import QAbstractTableModel, QModelIndex, QSignalBlocker, Qt
 from PySide6.QtWidgets import (
     QComboBox,
     QLineEdit,
+    QMenu,
     QSplitter,
     QVBoxLayout,
     QWidget,
 )
+
+from PySide6.QtGui import QShortcut
 
 from ..batch import 差分行
 from ..worksheet import JSON行, シート一覧パス, セル値を表示, セル項目, 範囲項目
 from ..worksheet_compare import シート内容を読む, シート項目順, 目次を読む
 from .animated_widgets import タブウィジェット, チェックボックス
 from .code_language import コードの言語
-from .result_table import ResultTable, SheetView, filter_icon
+from .result_table import ResultTable, SheetView, filter_icon, copy_values
 from .results import 保存パスを取得
-from .widgets import パネル, ボタン, ラベル, 横並び, 読み取り欄
+from .widgets import パネル, ボタン, ラベル, 横並び, 読み取り欄, コメント印
 
 
 class 行モデル(QAbstractTableModel):
@@ -29,6 +32,8 @@ class 行モデル(QAbstractTableModel):
         self.order = range(0)
         self.filtered = set()
         self.clipboard_values = {}
+        self.コメント = {}
+        self.印を隠す = False
 
     def 更新(self, 列, 行):
         self.beginResetModel()
@@ -36,6 +41,7 @@ class 行モデル(QAbstractTableModel):
         self.order = range(len(行))
         self.filtered.clear()
         self.clipboard_values = {}
+        self.コメント = {}
         self.endResetModel()
 
     def set_order(self, order, filtered):
@@ -57,6 +63,12 @@ class 行モデル(QAbstractTableModel):
         return None
 
     def data(self, 位置, 役割):
+        if 位置.isValid() and 役割 in (Qt.ItemDataRole.DecorationRole, Qt.ItemDataRole.ToolTipRole):
+            本文 = self.コメント.get((self.order[位置.row()], 位置.column()))
+            if 本文:
+                if 役割 == Qt.ItemDataRole.DecorationRole:
+                    return None if self.印を隠す else コメント印()
+                return 本文
         if 位置.isValid() and 役割 == Qt.ItemDataRole.DisplayRole:
             値 = self.行[self.order[位置.row()]][位置.column()]
             # 全文は選択行の詳細欄へ表示する。
@@ -308,9 +320,21 @@ class シートと名前定義(タブウィジェット):
 
 
 class シート差分表(シート表):
-    def __init__(self, 設定, テキストを表示=None, *, 差分のみ=None):
+    def __init__(self, 設定, テキストを表示=None, *, 差分のみ=None, コメントを開く=None):
         super().__init__(設定)
         self.行 = []
+        self.表示キー = []
+        self.セルコメント = {}
+        self.行位置 = {}
+        self.コメントを開く = コメントを開く
+        if コメントを開く:
+            self.一覧.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            self.一覧.customContextMenuRequested.connect(self.セルメニュー)
+            self.一覧.setToolTip("右クリックまたは Ctrl+Enter でセルのコメントを追加・編集します。")
+            for key in ("Ctrl+Return", "Ctrl+Enter"):
+                shortcut = QShortcut(key, self.一覧)
+                shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
+                shortcut.activated.connect(self.セルを編集)
         self.一覧.setObjectName("worksheetDiff")
         self.差分のみ = 差分のみ or チェックボックス("差分のみ表示")
         self.絞り込み = QComboBox()
@@ -323,9 +347,105 @@ class シート差分表(シート表):
         self.絞り込み.currentIndexChanged.connect(self.表を表示)
         self.差分のみ.toggled.connect(self.表を表示)
 
+    def コメントを対応付ける(self, 行一覧, 一覧):
+        self.元行 = 行一覧
+        self.行位置 = {}
+        self.対象セル = {}
+        キー = None
+        for 番号, (種類, _, _, 本文) in enumerate(行一覧, 1):
+            if 種類 == "項目":
+                キー = 本文
+                列 = (0, 1, 2)
+            else:
+                列 = {"追加": (4,), "削除": (3,), "同一": (3, 4)}[種類]
+            self.対象セル[番号] = キー, 列
+            for i in 列:
+                self.行位置.setdefault((キー, i), []).append(番号)
+        self.コメント更新(一覧)
+
+    def コメント更新(self, 一覧):
+        self.セルコメント = {}
+        for 位置 in 一覧:
+            if 位置.side != "diff":
+                continue
+            for 番号 in range(位置.line, (位置.end_line or 位置.line) + 1):
+                キー, 列 = self.対象セル[番号]
+                if 列 == (0, 1, 2) and 位置.start_column is not None:
+                    境目 = キー.find(" / ")
+                    if 境目 >= 0 and 位置.line == 番号 == 位置.end_line:
+                        if 位置.end_column <= 境目:
+                            列 = (0,)
+                        elif 位置.start_column >= 境目 + 3:
+                            列 = (1,)
+                if 列 == (0, 1, 2):
+                    列 += tuple(i for i in (3, 4) if (キー, i) not in self.行位置)
+                for i in 列:
+                    self.セルコメント.setdefault((キー, i), {})[位置] = 一覧[位置]
+        self.印を更新()
+
+    def 印を更新(self):
+        self.モデル.コメント = {
+            (行, 列): "\n".join(c.text for c in self.セルコメント[キー, 列].values())
+            for 行, キー in enumerate(self.表示キー) for 列 in range(5)
+            if (キー, 列) in self.セルコメント
+        }
+        self.一覧.viewport().update()
+
+    def セル位置(self, index):
+        キー = self.表示キー[self.モデル.order[index.row()]]
+        列 = index.column()
+        番号 = self.行位置.get((キー, 列)) or self.行位置[キー, 2]
+        左, 右 = 0, len(self.元行[番号[-1] - 1][3])
+        境目 = キー.find(" / ")
+        if 境目 >= 0 and 列 == 0:
+            右 = 境目
+        elif 境目 >= 0 and 列 == 1:
+            左 = 境目 + 3
+        return ("diff", 番号[0], 左, 番号[-1], 右)
+
+    def セルを編集(self):
+        index = self.一覧.currentIndex()
+        if index.isValid() and self.行位置:
+            既存 = self.既存コメント(index)
+            if 既存:
+                self.編集(next(iter(既存)))
+            else:
+                self.コメントを開く(*self.セル位置(index))
+
+    def 既存コメント(self, index):
+        キー = self.表示キー[self.モデル.order[index.row()]]
+        return self.セルコメント.get((キー, index.column()), {})
+
+    def 編集(self, 位置):
+        self.コメントを開く(位置.side, 位置.line, 位置.start_column, 位置.end_line, 位置.end_column)
+
+    def セルメニュー(self, 点):
+        index = self.一覧.indexAt(点)
+        if not index.isValid() or not self.行位置:
+            return
+        self.一覧.setCurrentIndex(index)
+        メニュー = QMenu(self.一覧)
+        既存 = self.既存コメント(index)
+        for 位置, コメント in 既存.items():
+            メニュー.addAction("コメントを編集　" + コメント.text[:30], lambda checked=False, p=位置: self.編集(p))
+        if not 既存:
+            メニュー.addAction("セルにコメントを追加", self.セルを編集)
+        メニュー.addAction("コピー", self.一覧.grid.copy)
+        メニュー.exec(self.一覧.viewport().mapToGlobal(点))
+        メニュー.deleteLater()
+
+    def 表をコピー(self):
+        表 = self.モデル
+        行一覧 = [表.列]
+        for i in self.一覧.grid.visible():
+            行 = 表.order[i]
+            行一覧.append([str(表.clipboard_values.get((行, j), 値)) for j, 値 in enumerate(表.行[行])])
+        copy_values(行一覧)
+
     def 設定(self, 項目):
         self.状態.setText(項目.注記 or ("同一" if 項目.状態 == "同一" else ""))
         self.行 = []
+        self.セルコメント.clear()
         明細 = 差分行(項目.左 or {}, 項目.右 or {}, 同一の項目を含む=True)
         for 状態, キー, 旧, _, 新 in sorted(明細, key=lambda 行: シート項目順(行[1])):
             番地, _, 種類 = キー.partition(" / ")
@@ -336,6 +456,7 @@ class シート差分表(シート表):
         種類 = self.絞り込み.currentText()
         行一覧 = [行 for 行 in self.行 if (not self.差分のみ.isChecked() or 行[4] != "同一")
                and (種類 in ("すべて", 行[1]) or 種類 == "シート情報" and 行[0] in ("シート", "ブック"))]
+        self.表示キー = [f"{行[0]} / {行[1]}" if 行[1] else 行[0] for 行 in 行一覧]
         表示行 = [(番地, 項目, 状態, *(
             (条件付き書式の概要(旧), 条件付き書式の概要(新)) if 項目 == "条件付き書式" else (旧, 新)
         )) for 番地, 項目, 旧, 新, 状態 in 行一覧]
@@ -353,6 +474,7 @@ class シート差分表(シート表):
                         self.モデル.clipboard_values[index, column] = json.loads(text)
                     except ValueError:
                         pass
+        self.印を更新()
         self.一覧.grid.initial_width(2)
         self.一覧.grid.initial_width(3, 240)
         self.一覧.grid.fit()

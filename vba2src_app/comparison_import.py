@@ -1,6 +1,7 @@
 """比較HTMLの統合表示を読み取る。スクリプトや外部ファイルは実行・参照しない。"""
 
 import json
+from dataclasses import replace
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -8,6 +9,7 @@ from .batch import 抽出項目
 from .comparison_html import 状態名
 from .comparison_store import 日時を確認, 比較記録, 相対パスを読む, 行コメント, 行参照
 from .diff_rows import 差分項目
+from .worksheet_compare import シート差分の種類
 
 状態 = {value: key for key, value in 状態名.items()}
 
@@ -98,6 +100,17 @@ class 比較HTMLParser(HTMLParser):
                 raise ValueError
             files[self.path] = 差分項目(self.path, 状態[a["data-status"]], a["data-type"],
                                      *self.sheet, 既存行=tuple(self.rows), 注記=self.note)
+            # 旧HTMLの統合行は変更箇所だけだったため、表と同じ全行にコメント位置を移す。
+            項目 = files[self.path]
+            if a["data-type"] == シート差分の種類 and any(v is not None for v in self.sheet):
+                全行, 対応 = 項目.全文の行(self.rows)
+                if len(全行) > len(self.rows):
+                    番号 = {元 + 1: 新 for 新, 元 in enumerate(対応, 1) if 元 is not None}
+                    for key in list(self.comments):
+                        if key.target == self.target and key.path == self.path.as_posix() and key.side == "diff":
+                            新位置 = replace(key, line=番号[key.line], end_line=番号[key.end_line] if key.end_line else None)
+                            self.comments[新位置] = self.comments.pop(key)
+                    files[self.path] = replace(項目, 既存行=tuple(全行))
             self.article = None
         elif tag == "html":
             self.complete = True
@@ -108,11 +121,13 @@ class 比較HTMLParser(HTMLParser):
         line = int(a["data-line"])
         start = a.get("data-start-column")
         end = a.get("data-end-column")
-        if side not in ("diff", "old", "new") or line < 1 or self.body is None:
+        if side not in ("diff", "old", "new", "file") or line < 1 or self.body is None:
             raise ValueError
         key = 行参照(0, self.target, self.path.as_posix(), side, line,
                    int(start) if start else None, int(a.get("data-end-line") or line) if start else None,
                    int(end) if end else None)
+        if side == "file" and (line != 1 or start or a.get("data-end-column")):
+            raise ValueError
         if key in self.comments or (key.end_line or line) < line or min(key.start_column or 0, key.end_column or 0) < 0:
             raise ValueError
         self.comments[key] = 行コメント(self.body, a["data-user-id"], self.times[0],

@@ -319,7 +319,7 @@ function initComparison(report) {
     inlineMarker(id).setAttribute('aria-pressed', isPinned);
     const marker = markerFor(id);
     marker.setAttribute('aria-pressed', isPinned);
-    const cell = marker.closest('td');
+    const cell = marker.closest('td') || marker.parentElement;
     if (card.parentElement !== cell) cell.append(card);
     if (!card.hidden) placeCard(card);
   }
@@ -355,10 +355,10 @@ function initComparison(report) {
     const marker = markerFor(card.id);
     const anchor = marker.getBoundingClientRect();
     const rowAnchor = marker.parentElement.getBoundingClientRect();
-    const table = card.closest('.table-wrap').getBoundingClientRect();
-    const row = card.closest('tr').getBoundingClientRect();
+    const table = (card.closest('.table-wrap') || card.closest('article')).getBoundingClientRect();
+    const row = (card.closest('tr') || marker).getBoundingClientRect();
     const outside = !marker.parentElement.getClientRects().length
-      || row.bottom <= codeTop() || row.top >= innerHeight;
+      || (card.dataset.side !== 'file' && row.bottom <= codeTop()) || row.top >= innerHeight;
     card.classList.toggle('is-outside', outside);
     if (outside) return;
     const x = anchor.width ? anchor.right : rowAnchor.left;
@@ -986,7 +986,7 @@ if (target) {
 
 
 def コメントのHTML(識別子, 位置, コメント):
-    側名 = {"old": "変更前", "new": "変更後", "diff": "差分"}[位置.side]
+    側名 = {"old": "変更前", "new": "変更後", "diff": "差分", "file": ""}[位置.side]
     作者 = escape(コメント.user_id)
     日時 = escape(コメント.created_at)
     日時表示 = 日本日時を表示(コメント.created_at)
@@ -1166,7 +1166,8 @@ def Excel差分表(整列, 言語):
 def 差分のHTML(識別子, 項目, コメント一覧, コメントID, 言語パス=None):
     パス = escape(項目.パス.as_posix())
     状態 = 状態名[項目.状態]
-    行一覧 = list(項目.行を列挙())
+    # セルコメントの座標は同一セルを含む全行に対応する。
+    行一覧 = list(項目.行を列挙(シート全行=any(位置.side == "diff" for 位置 in コメント一覧)))
     言語 = (
         プレーン if 項目.種類 == "バイナリファイル"
         else 言語を判定(言語パス or 項目.パス, "\n".join(行[3][:512] for 行 in 行一覧[:100]))
@@ -1188,6 +1189,15 @@ def 差分のHTML(識別子, 項目, コメント一覧, コメントID, 言語�
         if 行[0] in 変更の種類:
             ブロック[番号] = 開始
     操作 = '<div class="diff-controls"><span class="diff-end" role="status" hidden>差分は以上です</span>'
+    for 位置, コメント in コメント一覧.items():
+        if 位置.side == "file":
+            番号 = コメントID[位置]
+            操作 += (
+                f'<span><button type="button" class="comment-marker" style="position:static" '
+                f'id="{番号}-marker" data-comment="{番号}" aria-label="ファイル全体のコメント" '
+                f'aria-controls="{番号}" aria-pressed="false">{svg("comment")}</button>'
+                f'{コメントのHTML(番号, 位置, コメント)}</span>'
+            )
     if 行一覧:
         操作 += (
             '<button type="button" class="copy-all" title="表示中の差分を行番号・記号・書式付きでコピー">'
@@ -1270,7 +1280,7 @@ def 比較HTMLファイル名(日時=None):
     return f"比較データ_{作成日時:%Y%m%d_%H%M%S}.html"
 
 
-def 比較本文を出力(出力, 記録, 基準, 対象, 全件, 選択, 接頭辞, 表示, *, レポート=None, 差分=None):
+def 比較本文を出力(出力, 記録, 基準, 対象, 全件, 選択, 接頭辞, 表示, *, レポート=None, 絞込出力=False, 差分=None):
     from .file_compare import ファイル内容
 
     左, 右 = 記録.結果[基準], 記録.結果[対象]
@@ -1287,6 +1297,8 @@ def 比較本文を出力(出力, 記録, 基準, 対象, 全件, 選択, 接頭
         f'<small class="processing-note">{escape(項目.状態)} {escape(項目.診断)}</small>'
         if 項目.状態 != "成功" else "" for 項目 in (左, 右)
     )
+    if 絞込出力:
+        基準の診断 = 対象の診断 = ""
     更新表示 = [
         f'<small class="processing-note">最終更新日：{日本日時を表示(項目.更新日時)}</small>' if 項目.更新日時 else ""
         for 項目 in (左, 右)
@@ -1318,6 +1330,9 @@ def 比較本文を出力(出力, 記録, 基準, 対象, 全件, 選択, 接頭
     )
     rows = [(str(path), state, note) for item in (左, 右)
             for path, state, note in item.処理明細 or ((item.パス, item.状態, item.診断),)]
+    if 絞込出力:
+        # 処理明細と診断には非表示のパスが含まれるため比較元の概要だけを残す。
+        rows = [(str(item.パス), item.状態, "") for item in (左, 右)]
     出力.write(data_block("process-results", rows))
     sources = 元ファイルの一覧(ファイル, 左, 右, 記録.モード)
     出力.write(data_block("source-info", {
@@ -1399,7 +1414,7 @@ def 比較本文を出力(出力, 記録, 基準, 対象, 全件, 選択, 接頭
     出力.write("</ol></aside></main></div>\n")
 
 
-def 現在の比較をHTML保存(パス, 記録, 基準, 対象, *, 全件=False, 選択=None, 他の対象=(), レポート=None, 差分=None, accent="#0065ce"):
+def 現在の比較をHTML保存(パス, 記録, 基準, 対象, *, 全件=False, 選択=None, 他の対象=(), レポート=None, 絞込出力=False, 差分=None, accent="#0065ce"):
     対象一覧 = (対象, *他の対象)
     メタ情報 = {
         "schema": "vba2src.diff-report",
@@ -1440,6 +1455,6 @@ def 現在の比較をHTML保存(パス, 記録, 基準, 対象, *, 全件=False
             出力.write("</select></label>")
         for 順序, 番号 in enumerate(対象一覧):
             接頭辞 = f"pair-{順序 + 1}-" if 他の対象 else ""
-            比較本文を出力(出力, 記録, 基準, 番号, 全件, 選択, 接頭辞, 順序 == 0, レポート=レポート, 差分=差分)
+            比較本文を出力(出力, 記録, 基準, 番号, 全件, 選択, 接頭辞, 順序 == 0, レポート=レポート, 絞込出力=絞込出力, 差分=差分)
         scripts = asset("grid.js") + asset("compare.js") + 操作
         出力.write(f"\n<script>{scripts}</script>\n<!--<![endif]--></body></html>\n")

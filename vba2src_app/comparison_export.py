@@ -21,13 +21,16 @@ def html_path(folder, name):
             number += 1
 
 
-def export_html(folder, settings, record, pair, show_all, selected):
+def export_html(folder, settings, record, pair, show_all, selected, visible=None):
     base, target = pair
+    if visible is not None and not visible:
+        raise ValueError("表示中のファイルがありません。絞り込みを変更してください。")
     name = HTML出力名(record.結果[base].パス.name, settings.比較HTML名)
     path = html_path(folder, name)
     others = tuple(i for i in range(1, len(record.結果)) if record.旧版差分 is not None and i != target)
     try:
-        現在の比較をHTML保存(path, record, base, target, 全件=show_all, 選択=selected, 他の対象=others,
+        現在の比較をHTML保存(path, record, base, target, 全件=show_all or visible is not None, 選択=selected,
+                      他の対象=others if visible is None else (), 差分=visible, 絞込出力=visible is not None,
                       accent=settings.アクセントカラー)
     except Exception:
         path.unlink(missing_ok=True)

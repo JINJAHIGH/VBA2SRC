@@ -7,6 +7,8 @@ from pathlib import Path
 from PySide6.QtCore import QEasingCurve, QEvent, QSignalBlocker, QSize, Qt, QVariantAnimation
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
+    QButtonGroup,
+    QHBoxLayout,
     QMessageBox,
     QApplication,
     QComboBox,
@@ -396,6 +398,7 @@ class 一括画面(QWidget):
         配置.addWidget(self.差分領域, 1)
         self.差分一覧 = 比較ツリー()
         self.差分一覧.setMinimumWidth(120)
+        self.差分一覧.setToolTip("フォルダをクリックして開閉します。ファイルを右クリックするとコメントを編集できます。")
         self.差分一覧.ファイル選択.connect(self.差分を表示)
         self.差分領域.addWidget(self.差分一覧)
         self.差分 = 差分ビュー(self.アプリ.設定, self.行コメントを開く, 絞り込み=True, 操作を集約=True)
@@ -409,14 +412,25 @@ class 一括画面(QWidget):
         ショートカット.activated.connect(self.検索を開く)
         QApplication.instance().installEventFilter(self)
         self.差分ページ = QStackedWidget()
-        self.シート差分 = シート差分表(self.アプリ.設定, 差分のみ=self.差分.差分のみ)
+        self.シート差分 = シート差分表(self.アプリ.設定, 差分のみ=self.差分.差分のみ,
+                                コメントを開く=self.行コメントを開く)
         self.差分ページ.addWidget(self.差分)
         self.差分ページ.addWidget(self.シート差分)
-        self.差分形式 = QComboBox()
-        self.差分形式.setAccessibleName("差分の表示形式")
-        self.差分形式.addItems(("テキスト差分", "シート差分"))
+        self.差分形式 = QWidget()
+        形式配置 = QHBoxLayout(self.差分形式)
+        形式配置.setContentsMargins(0, 0, 0, 0)
+        形式配置.setSpacing(2)
+        self.形式選択 = QButtonGroup(self.差分形式)
+        for 番号, 名前, 説明 in ((1, "表形式", "セルや範囲ごとに変更前と変更後を並べます。"),
+                              (0, "JSON形式", "同じシートの内容をJSONの行単位で比較します。")):
+            切替 = ボタン(名前, lambda checked=False, i=番号: self.差分ページ.setCurrentIndex(i))
+            切替.setObjectName("gitCompact")
+            切替.setCheckable(True)
+            切替.setToolTip(説明)
+            self.形式選択.addButton(切替, 番号)
+            形式配置.addWidget(切替)
+        self.形式選択.button(0).setChecked(True)
         self.差分形式.hide()
-        self.差分形式.activated.connect(self.差分ページ.setCurrentIndex)
         self.差分ページ.currentChanged.connect(self.操作バーを更新)
         バー = self.差分.操作バー.layout()
         バー.insertWidget(0, self.差分形式)
@@ -424,7 +438,28 @@ class 一括画面(QWidget):
         self.シート差分.絞り込み.hide()
         バー.addWidget(self.検索ボタン)
         self.シート差分.配置.setContentsMargins(0, 0, 0, 0)
-        self.シート操作 = (self.シート差分.言語, self.シート差分.詳細.コピーボタン)
+        self.ファイルコメント = 丸アイコンボタン("comment", "ファイル全体のコメント",
+                                  lambda: self.行コメントを開く("file", 1),
+                                  説明="表示中のファイル全体へのコメントを追加・編集します。")
+        バー.addWidget(self.ファイルコメント)
+        self.差分一覧.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.差分一覧.customContextMenuRequested.connect(self.ファイルメニュー)
+        self.シート差分.詳細.コピーボタン.hide()
+        self.表コピー = 丸アイコンボタン("copy", "表全体をコピー", self.表をコピー,
+                              説明="表示中の全行を、見出しと現在の並び順を含めてExcelに貼り付けられる形式でコピーします。")
+        self.シート操作 = (self.シート差分.言語, self.表コピー)
+        self.シート差分.絞り込み.setToolTip("値、数式、結合など、表示する項目を選びます。")
+        self.差分.差分のみ.setToolTip("変更・追加・削除された行だけを表示します。")
+        self.全件.setToolTip("差分のないファイルも一覧に含めます。")
+        self.HTMLボタン.setToolTip("比較結果をHTMLに保存します。表示中のファイルだけを出力することもできます。")
+        self.ファイル出力ボタン.setToolTip("比較結果とコメントをフォルダに保存します。")
+        self.コメント一覧ボタン.setToolTip("コメント一覧を開閉します。")
+        self.差分.言語.setToolTip("コードの言語と色分けを変更します。")
+        self.シート差分.言語.setToolTip("選択した行の詳細欄の色分けを変更します。")
+        self.コメント設定ボタン.setToolTip("コメントの固定表示とアイコンの表示を切り替えます。")
+        self.クリアボタン.setToolTip("画面の比較結果をクリアします。保存済みのファイルは残ります。")
+        for 欄, 説明 in zip(self.比較欄, ("変更前の基準を選びます。", "変更後の比較対象を選びます。")):
+            欄.setToolTip(説明)
         for 部品 in self.シート操作:
             バー.insertWidget(バー.indexOf(self.検索ボタン), 部品)
             部品.hide()
@@ -435,7 +470,9 @@ class 一括画面(QWidget):
         self.差分領域.addWidget(結果欄)
         self.コメント欄, 内容 = パネル(余白=6, 種類="card")
         self.コメント欄.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
-        横並び(内容, ラベル("コメント一覧", "section"), None, ボタン("閉じる", self.コメント欄を切替))
+        閉じる = ボタン("閉じる", self.コメント欄を切替)
+        閉じる.setToolTip("コメント一覧を閉じます。")
+        横並び(内容, ラベル("コメント一覧", "section"), None, 閉じる)
         一覧, self.コメント一覧 = パネル(余白=0)
         self.コメント一覧.setSpacing(0)
         self.コメント一覧.addStretch()
@@ -452,7 +489,7 @@ class 一括画面(QWidget):
         self.コメント動作.finished.connect(self.コメント動作の完了)
         self.差分領域.setStretchFactor(1, 1)
         self.差分領域.setSizes((256, 700, 260))
-        案内 = ラベル("行番号をクリック、または文字を選択して右クリックするとコメントを付けられます。", "muted")
+        案内 = ラベル("ファイル名・セル・選択したコードを右クリックしてコメントを追加できます。", "muted")
         案内.setWordWrap(True)
         配置.addWidget(案内)
 
@@ -665,6 +702,7 @@ class 一括画面(QWidget):
         with QSignalBlocker(self.差分一覧):
             self.差分一覧.更新(行一覧)
         self.表示ファイル = self.差分一覧.順序()
+        self.ファイルコメント.setEnabled(bool(self.表示ファイル))
         if self.表示ファイル:
             self.差分一覧.選ぶ(self.表示パス if self.表示パス in self.表示ファイル else self.表示ファイル[0])
         else:
@@ -673,6 +711,16 @@ class 一括画面(QWidget):
             self.差分ページ.setCurrentIndex(0)
             self.差分.案内を表示("表示する差分はありません。")
         self.コメント一覧を更新()
+
+    def ファイルメニュー(self, 点):
+        項目 = self.差分一覧.itemAt(点)
+        if not 項目 or 項目.childCount():
+            return
+        self.差分一覧.setCurrentItem(項目)
+        メニュー = QMenu(self)
+        メニュー.addAction(コメント印(), "ファイル全体のコメントを追加・編集", lambda: self.行コメントを開く("file", 1))
+        メニュー.exec(self.差分一覧.viewport().mapToGlobal(点))
+        メニュー.deleteLater()
 
     def ファイルのコメント(self, パス):
         return self.記録.ファイルのコメント(*self.比較組, パス)
@@ -694,12 +742,22 @@ class 一括画面(QWidget):
                 言語パス = self.記録.結果[版].パス
             self.差分.表示(項目, self.ファイルのコメント(パス),
                        識別子=(self.記録.識別子, self.比較組), 言語パス=言語パス)
+            if シート:
+                self.シート差分.コメントを対応付ける(self.差分.元の行, self.ファイルのコメント(パス))
             self.差分.検索結果を表示(self.検索強調.get(パス, {}))
             self.差分ページ.setCurrentIndex(int(シート and not self.差分.巡回による選択))
 
+    def 表をコピー(self):
+        self.シート差分.表をコピー()
+        データ = QApplication.clipboard().mimeData()
+        if not データ or not データ.hasHtml() or not データ.text().startswith("番地・範囲\t"):
+            self.アプリ.状態を表示("表をコピーできませんでした。クリップボードの使用状況を確認してください。", 水準="WARNING")
+            return
+        self.アプリ.状態を表示("表示中の表を見出し付きでコピーしました。")
+
     def 操作バーを更新(self, 番号):
         シート = 番号 == 1
-        self.差分形式.setCurrentIndex(番号)
+        self.形式選択.button(番号).setChecked(True)
         配置 = self.シート差分.配置 if シート else self.差分.操作領域.layout()
         配置.insertWidget(0, self.差分.操作バー)
         self.シート差分.絞り込み.setVisible(シート)
@@ -717,6 +775,8 @@ class 一括画面(QWidget):
         return True
 
     def 印を切替(self, 非表示):
+        self.シート差分.モデル.印を隠す = 非表示
+        self.シート差分.一覧.viewport().update()
         for コード in (self.差分.コード, *self.差分.左右コード):
             コード.印を隠す = 非表示
             コード.番号欄.update()
@@ -771,7 +831,7 @@ class 一括画面(QWidget):
             日時 = 日本日時を表示(コメント.created_at)
             本文 = " ".join(コメント.text.split())
             欄.insertWidget(欄.count() - 1, コメント一覧行(
-                本文, Path(位置.path).name, コメント.user_id, 日時,
+                本文, Path(位置.path).name + ("（ファイル全体）" if 位置.side == "file" else ""), コメント.user_id, 日時,
                 lambda _, 位置=位置: self.コメントへ移動(位置)
             ))
         if not 位置一覧:
@@ -779,9 +839,17 @@ class 一括画面(QWidget):
 
     def コメントへ移動(self, 位置):
         パス = Path(位置.path)
+        if パス not in self.表示ファイル and パス in self.比較ファイル:
+            self.検索表示パス = パス
+            self.一覧を表示()
         if パス in self.表示ファイル:
             self.差分一覧.選ぶ(パス)
+            if 位置.side == "file":
+                self.行コメントを開く("file", 1)
+                return
             self.差分ページ.setCurrentIndex(0)
+            if self.差分.差分のみ.isChecked() and not any(位置 in 欄.範囲 for 欄 in self.差分.表示中のコード()):
+                self.差分.差分のみ.setChecked(False)
             for コード in self.差分.表示中のコード():
                 if 範囲 := コード.範囲.get(位置):
                     コード.行へ移動(範囲[0][0])
@@ -862,6 +930,8 @@ class 一括画面(QWidget):
             finally:
                 一覧 = self.ファイルのコメント(パス)
                 self.差分.コメントを表示(一覧)
+                if not self.差分形式.isHidden():
+                    self.シート差分.コメント更新(一覧)
                 self.差分.集計を設定(self.比較ファイル[パス], self.差分.元の行, 一覧)
                 self.一覧を表示()
             self.アプリ.状態を表示("コメントを削除しました。" if コメント is None else "コメントを更新しました。", 通知=True)
@@ -889,9 +959,12 @@ class 一括画面(QWidget):
         if not initial and record.旧版差分 is None:
             initial = str(source.parent)
 
-        def write(root, modules, logs):
+        visible = {path: self.比較ファイル[path] for path in self.表示ファイル} if html else {}
+
+        def write(root, modules, logs, *, filtered=False):
             if html:
-                return export_html(root, settings, record, pair, show_all, selected)
+                return export_html(root, settings, record, pair, show_all, selected, visible if filtered else None)
             return export_folder(root, settings, record, modules, logs)
 
-        run_export(app, html, folder, initial, name, any(item.保存用抽出 for item in record.結果), write)
+        run_export(app, html, folder, initial, name, any(item.保存用抽出 for item in record.結果), write,
+                   visible_count=len(visible) if html else None)
