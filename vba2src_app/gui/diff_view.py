@@ -550,7 +550,7 @@ class 差分コード(コード欄):
 
 
 class 差分ビュー(QWidget):
-    def __init__(self, 設定, コメントを開く, *, ミニマップ分割=None, 絞り込み=False):
+    def __init__(self, 設定, コメントを開く, *, ミニマップ分割=None, 絞り込み=False, 操作を集約=False):
         super().__init__()
         配置 = QVBoxLayout(self)
         配置.setContentsMargins(0, 0, 0, 0)
@@ -582,13 +582,18 @@ class 差分ビュー(QWidget):
         self.操作領域 = QWidget()
         操作領域配置 = QVBoxLayout(self.操作領域)
         操作領域配置.setContentsMargins(0, 0, 0, 0)
-        操作 = QHBoxLayout()
+        self.操作バー = QFrame()
+        self.操作バー.setObjectName("diffToolbar")
+        操作 = QHBoxLayout(self.操作バー)
+        操作.setContentsMargins(6, 3, 6, 3)
+        操作.setSpacing(4)
         self.表示モードボタン = 丸アイコンボタン(
-            "clone", "分割表示に切り替える", self.表示を切り替える,
+            "window-split", "分割表示に切り替える", self.表示を切り替える,
             説明="変更前と変更後を並べて表示します。",
         )
         操作.addWidget(self.表示モードボタン)
         self.絞り込み = 絞り込み
+        self.操作を集約 = 操作を集約
         self.差分のみ = チェックボックス("差分のみ表示")
         self.差分のみ.setVisible(絞り込み)
         操作.addWidget(self.差分のみ)
@@ -606,7 +611,7 @@ class 差分ビュー(QWidget):
         )
         操作.addWidget(self.次ボタン)
         操作.addWidget(self.別窓ボタン)
-        操作領域配置.addLayout(操作)
+        操作領域配置.addWidget(self.操作バー)
         self.コード領域 = QStackedWidget()
         操作領域配置.addWidget(self.コード領域, 1)
         配置.addWidget(self.操作領域, 1)
@@ -646,14 +651,29 @@ class 差分ビュー(QWidget):
             ペイン配置.setContentsMargins(0, 0, 0, 0)
             ペイン配置.addWidget(ラベル(見出し, "muted"))
             ペイン配置.addWidget(self.コードとマップ(コード), 1)
-            ペイン配置.addWidget(self.言語.同じ操作を作る(), 0, Qt.AlignmentFlag.AlignRight)
+            if not self.操作を集約:
+                ペイン配置.addWidget(self.言語.同じ操作を作る(), 0, Qt.AlignmentFlag.AlignRight)
             左右.addWidget(ペイン)
         左右.setSizes([1, 1])
         左バー, 右バー = (コード.verticalScrollBar() for コード in self.左右コード)
         左バー.valueChanged.connect(右バー.setValue)
         右バー.valueChanged.connect(左バー.setValue)
         self.コード領域.addWidget(左右)
-        操作領域配置.addWidget(self.言語, 0, Qt.AlignmentFlag.AlignRight)
+        if self.操作を集約:
+            操作.insertWidget(2, self.言語)
+            self.コピー見出し = []
+            for 欄, 名前 in zip((self.コード, *self.左右コード), ("", "変更前の", "変更後の"), strict=True):
+                if 名前:
+                    見出し = ラベル(名前[:-1], "muted")
+                    self.コピー見出し.append(見出し)
+                    操作.insertWidget(操作.indexOf(self.次ボタン), 見出し)
+                コピー = 欄.コピーボタン
+                コピー.名前 = 名前 + "コード全体をコピー"
+                コピー.元に戻す()
+                操作.insertWidget(操作.indexOf(self.次ボタン), コピー)
+            self.コード操作を表示(True)
+        else:
+            操作領域配置.addWidget(self.言語, 0, Qt.AlignmentFlag.AlignRight)
         self.行対応 = ({}, {})
         self.統合行対応 = {}
         self.元の行 = ()
@@ -709,6 +729,14 @@ class 差分ビュー(QWidget):
             行.addWidget(コード.ミニマップ)
         return 本文
 
+    def コード操作を表示(self, 表示):
+        for 部品 in (self.表示モードボタン, self.言語, self.次ボタン, self.別窓ボタン):
+            部品.setVisible(表示)
+        for 見出し in self.コピー見出し:
+            見出し.setVisible(表示 and self.コード領域.currentIndex() == 1)
+        for 欄 in (self.コード, *self.左右コード):
+            欄.コピーボタン.setVisible(表示 and 欄 in self.表示中のコード())
+
     def 表示を切り替える(self):
         番号 = 1 - self.コード領域.currentIndex()
         元 = self.表示中のコード()[0]
@@ -718,10 +746,13 @@ class 差分ビュー(QWidget):
                       for 対応 in (self.左右コード[0].統合行, self.左右コード[1].統合行)
                       if 対応[番号] is not None), 0)
         self.コード領域.setCurrentIndex(番号)
-        self.言語.setVisible(番号 == 0)
+        if self.操作を集約:
+            self.コード操作を表示(True)
+        else:
+            self.言語.setVisible(番号 == 0)
         アイコン, 名前, 説明 = (
             ("window-maximize", "統合表示に切り替える", "変更前と変更後を1つのコード欄に表示します。")
-            if 番号 == 1 else ("clone", "分割表示に切り替える", "変更前と変更後を並べて表示します。")
+            if 番号 == 1 else ("window-split", "分割表示に切り替える", "変更前と変更後を並べて表示します。")
         )
         self.表示モードボタン.表示を設定(アイコン, 名前, 説明=説明)
         表示 = self.表示中のコード()[0]

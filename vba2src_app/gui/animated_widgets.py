@@ -293,7 +293,7 @@ class 進行ラベル(QLabel):
         self.setTextFormat(Qt.TextFormat.PlainText)
         self.進行中 = False
         self.位置 = 0
-        self.タイマー = QTimer(self, interval=40)
+        self.タイマー = QTimer(self, interval=20)
         self.タイマー.timeout.connect(self.光を進める)
         画面の動き().変更.connect(self.再生を更新)
 
@@ -321,7 +321,7 @@ class 進行ラベル(QLabel):
         super().hideEvent(イベント)
 
     def 光を進める(self):
-        self.位置 = (self.位置 + 1) % 50
+        self.位置 = (self.位置 + 1) % 100
         self.update()
 
     def paintEvent(self, イベント):
@@ -333,10 +333,13 @@ class 進行ラベル(QLabel):
         筆.setFont(self.font())
         本文 = self.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideRight, 枠.width())
         幅 = self.fontMetrics().horizontalAdvance(本文)
-        光幅 = max(14, min(55, 幅 * 0.25))
-        中心 = 枠.left() - 光幅 + min(self.位置 / 42, 1) * (幅 + 光幅 * 2)
-        グラデーション = QLinearGradient(中心 - 光幅, 0, 中心 + 光幅, 0)
+        光幅 = max(22, min(92, 幅 * 0.32))
+        中心 = 枠.left() - 光幅 + min(self.位置 / 82, 1) * (幅 + 光幅 * 2)
+        グラデーション = QLinearGradient(中心 - 光幅, 0, 中心 + 光幅, 枠.height() * 0.7)
         文字 = self.palette().color(QPalette.ColorRole.WindowText)
-        グラデーション.setStops([(0.0, 文字), (0.5, self.palette().color(QPalette.ColorRole.Accent)), (1.0, 文字)])
+        薄色 = QColor(文字)
+        薄色.setAlphaF(0.58)
+        光 = self.palette().color(QPalette.ColorRole.Accent)
+        グラデーション.setStops([(0, 薄色), (0.28, 文字), (0.5, 光), (0.72, 文字), (1, 薄色)])
         筆.setPen(QPen(グラデーション, 1))
         筆.drawText(枠, self.alignment(), 本文)

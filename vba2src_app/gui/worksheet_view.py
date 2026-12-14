@@ -308,17 +308,18 @@ class シートと名前定義(タブウィジェット):
 
 
 class シート差分表(シート表):
-    def __init__(self, 設定, テキストを表示):
+    def __init__(self, 設定, テキストを表示=None, *, 差分のみ=None):
         super().__init__(設定)
         self.行 = []
         self.一覧.setObjectName("worksheetDiff")
-        self.差分のみ = チェックボックス("差分のみ表示")
+        self.差分のみ = 差分のみ or チェックボックス("差分のみ表示")
         self.絞り込み = QComboBox()
         self.絞り込み.addItems(("すべて", *セル項目, *範囲項目, "シート情報"))
-        self.操作.addWidget(self.絞り込み)
-        self.操作.addWidget(self.差分のみ)
-        self.操作.addStretch()
-        self.操作.addWidget(ボタン("テキスト差分", テキストを表示))
+        if テキストを表示:
+            self.操作.addWidget(self.絞り込み)
+            self.操作.addWidget(self.差分のみ)
+            self.操作.addStretch()
+            self.操作.addWidget(ボタン("テキスト差分", テキストを表示))
         self.絞り込み.currentIndexChanged.connect(self.表を表示)
         self.差分のみ.toggled.connect(self.表を表示)
 

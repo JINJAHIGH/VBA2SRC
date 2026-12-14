@@ -11,6 +11,10 @@ def paths():
 
 
 def svg(name, color="currentColor"):
+    if name == "window-split":
+        return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true">'
+                f'<rect x="1.25" y="2.75" width="21.5" height="18.5" rx="2" fill="none" stroke="{color}" stroke-width="2"/>'
+                f'<path fill="{color}" d="M2 4h20v4H2zM11 8h2v13h-2z"/></svg>')
     _, width, height, path = paths()[name]
     size = max(width, height)
     x, y = (width - size) / 2, (height - size) / 2

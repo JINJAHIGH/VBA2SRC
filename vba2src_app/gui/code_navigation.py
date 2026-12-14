@@ -28,9 +28,11 @@ class コード欄(QPlainTextEdit):
 
     def コピー位置を更新(self):
         ボタン = self.コピーボタン
+        ボタン.setEnabled(not self.document().isEmpty())
+        if ボタン.parentWidget() is not self:
+            return
         角 = self.viewport().geometry().topRight()
         ボタン.move(角 + QPoint(-ボタン.width() - 10, 10))
-        ボタン.setEnabled(not self.document().isEmpty())
         ボタン.raise_()
 
     def 全文をコピー(self):
