@@ -172,7 +172,8 @@ class シートと名前定義(タブウィジェット):
         self.シート一覧 = []
         self.ブック保護 = None
         self.取得状態 = self.表示状態 = ""
-        self.セル, self.範囲 = [], []
+        self.全シート = False
+        self.表示シート = []
 
     def 設定(self, 結果):
         self.結果 = 結果
@@ -188,6 +189,7 @@ class シートと名前定義(タブウィジェット):
             self.取得状態 = "シート一覧を読み込めません。"
         with QSignalBlocker(self.シート):
             self.シート.clear()
+            self.シート.addItem("すべてのシート")
             self.シート.addItems([行["シート名"] for 行 in self.シート一覧])
         self.シートを表示()
 
@@ -198,24 +200,32 @@ class シートと名前定義(タブウィジェット):
 
     def シートを表示(self, *_):
         番号 = self.シート.currentIndex()
-        self.セル, self.範囲 = [], []
+        self.全シート = 番号 == 0
+        対象 = self.シート一覧 if self.全シート else self.シート一覧[番号 - 1:番号]
+        self.表示シート = []
         self.表示状態 = self.取得状態
-        if 番号 >= 0:
-            シート = self.シート一覧[番号]
-            self.表示状態 = f'可視状態：{シート["表示状態"]}  ・  {シート["取得状態"]}'
+        警告 = []
+        for シート in 対象:
+            名前 = シート["シート名"]
             注意 = [f"{項目}：{状態}" for 項目, 状態 in シート["項目別取得状態"].items() if 状態 != "取得済み"]
-            if 注意:
-                self.表示状態 += "  ・  " + "、".join(注意)
+            if not self.全シート:
+                self.表示状態 = f'可視状態：{シート["表示状態"]}  ・  {シート["取得状態"]}'
             try:
-                self.セル, self.範囲 = (
+                セル, 範囲 = (
                     シート内容を読む(self.本文を読む, シート["保存先"], 種類) for 種類 in ("セル", "範囲")
                 )
             except (OSError, ValueError, KeyError, TypeError):
-                self.表示状態 = "シートの保存データを読み込めません。"
+                セル, 範囲 = [], []
+                注意.append("シートの保存データを読み込めません。")
+            if 注意:
+                警告.append(f"{名前}：" + "、".join(注意))
+            self.表示シート.append((シート, セル, 範囲))
+        if 警告:
+            self.表示状態 += "  ・  " + "  ・  ".join(警告)
         self.表を表示()
 
-    def セル詳細(self, 行):
-        設定 = [項目 for 項目 in self.範囲 if 範囲に含まれる(行["番地"], 項目["範囲"])]
+    def セル詳細(self, 行, 範囲):
+        設定 = [項目 for 項目 in 範囲 if 範囲に含まれる(行["番地"], 項目["範囲"])]
         return JSON詳細({**行, **({"適用範囲": 設定} if 設定 else {})})
 
     def 表を表示(self, *_):
@@ -227,41 +237,56 @@ class シートと名前定義(タブウィジェット):
             self.内容.show()
         種類 = self.tabText(self.currentIndex())
         self.内容.状態.setText(self.表示状態)
-        if 種類 in ("値", "数式"):
-            cells = [row for row in self.セル if 種類 in row or (種類 == "値" and "数式" not in row)]
-            行一覧 = [
-                (行["番地"], セル値を表示(行["値"]) if 種類 == "値" and "値" in 行 else 短い表示(行.get(種類)),
-                 "、".join(項目 for 項目 in ("メモ", "コメント", "リンク") if 項目 in 行))
-                for 行 in cells
-            ]
-            self.内容.行を設定(("セル番地", 種類, "付加情報"), 行一覧,
-                              [lambda 行=行: self.セル詳細(行) for 行 in cells])
-            for index, row in enumerate(cells):
-                value = row.get("計算結果" if 種類 == "数式" else "値")
-                if value:
-                    self.内容.モデル.clipboard_values[index, 1] = (
-                        value["値"] if value["型"] == "文字列" else セル値を表示(value))
-                elif isinstance(row.get("数式"), dict):
-                    self.内容.モデル.clipboard_values[index, 1] = row["数式"].get("式", "")
-            self.内容.一覧.grid.initial_width(1, 320)
-            self.内容.一覧.grid.fit()
-        elif 種類 == "保護":
-            番号 = self.シート.currentIndex()
-            シート保護 = self.シート一覧[番号].get("保護") if 番号 >= 0 else None
-            行一覧 = [(名前, 値) for 名前, 値 in (("ブック", self.ブック保護), ("シート", シート保護))
-                   if 値 is not None]
-            self.内容.行を設定(("対象", "設定"), [(名前, 短い表示(値)) for 名前, 値 in 行一覧],
-                              [lambda 値=値: JSON詳細(値) for _, 値 in 行一覧])
-        else:
-            範囲 = [行 for 行 in self.範囲 if 行["項目"] == 種類]
-            if 種類 == "条件付き書式":
-                列 = ("適用範囲", "ルール数", "ルールの種類")
-                行一覧 = [(行["範囲"], len(行["設定"]),
-                         "、".join(規則["ルール"].get("type", "不明") for 規則 in 行["設定"])) for 行 in 範囲]
+        列 = {
+            "値": ("セル番地", "値", "付加情報"),
+            "数式": ("セル番地", "数式", "付加情報"),
+            "保護": ("対象", "設定"),
+            "条件付き書式": ("適用範囲", "ルール数", "ルールの種類"),
+        }.get(種類, ("範囲", "設定"))
+        行一覧, 明細, コピー = [], [], {}
+        値列 = 1 + int(self.全シート)
+        if self.全シート:
+            列 = ("シート", *列)
+        if 種類 == "保護" and self.ブック保護 is not None:
+            行一覧.append((("",) if self.全シート else ()) + ("ブック", 短い表示(self.ブック保護)))
+            明細.append(lambda: JSON詳細(self.ブック保護))
+        for シート, セル, 範囲 in self.表示シート:
+            先頭 = (シート["シート名"],) if self.全シート else ()
+            if 種類 in ("値", "数式"):
+                for 行 in セル:
+                    if 種類 not in 行 and (種類 != "値" or "数式" in 行):
+                        continue
+                    値 = 行.get("計算結果" if 種類 == "数式" else "値")
+                    if 値:
+                        コピー[len(行一覧), 値列] = 値["値"] if 値["型"] == "文字列" else セル値を表示(値)
+                    elif isinstance(行.get("数式"), dict):
+                        コピー[len(行一覧), 値列] = 行["数式"].get("式", "")
+                    表示 = セル値を表示(行["値"]) if 種類 == "値" and "値" in 行 else 短い表示(行.get(種類))
+                    付加 = "、".join(項目 for 項目 in ("メモ", "コメント", "リンク") if 項目 in 行)
+                    行一覧.append((*先頭, 行["番地"], 表示, 付加))
+                    明細.append(lambda 行=行, 範囲=範囲: self.セル詳細(行, 範囲))
+            elif 種類 == "保護":
+                保護 = シート.get("保護")
+                if 保護 is not None:
+                    行一覧.append((*先頭, "シート", 短い表示(保護)))
+                    明細.append(lambda 保護=保護: JSON詳細(保護))
             else:
-                列 = ("範囲", "設定")
-                行一覧 = [(行["範囲"], 短い表示(行.get("設定"))) for 行 in 範囲]
-            self.内容.行を設定(列, 行一覧, [lambda 行=行: JSON詳細(行) for 行 in 範囲])
+                for 行 in 範囲:
+                    if 行["項目"] != 種類:
+                        continue
+                    if 種類 == "条件付き書式":
+                        規則名 = "、".join(規則["ルール"].get("type", "不明") for 規則 in 行["設定"])
+                        行一覧.append((*先頭, 行["範囲"], len(行["設定"]), 規則名))
+                    else:
+                        行一覧.append((*先頭, 行["範囲"], 短い表示(行.get("設定"))))
+                    明細.append(lambda 行=行: JSON詳細(行))
+        self.内容.行を設定(列, 行一覧, 明細)
+        if self.全シート:
+            self.内容.一覧.grid.initial_width(0, 155)
+        if 種類 in ("値", "数式"):
+            self.内容.モデル.clipboard_values = コピー
+            self.内容.一覧.grid.initial_width(値列, 320)
+            self.内容.一覧.grid.fit()
 
     def 番地に移動(self):
         番地 = self.番地.text().strip().upper().replace("$", "")
@@ -269,14 +294,15 @@ class シートと名前定義(タブウィジェット):
             return
         for 番号, source in enumerate(self.内容.モデル.order):
             行 = self.内容.モデル.行[source]
-            if 範囲に含まれる(番地, 行[0]):
+            if 範囲に含まれる(番地, 行[int(self.全シート)]):
                 self.内容.一覧.setCurrentIndex(self.内容.モデル.index(番号, 0))
                 self.内容.一覧.scrollTo(self.内容.モデル.index(番号, 0))
                 self.内容.状態.setText(self.表示状態)
                 return
         if self.tabText(self.currentIndex()) in ("値", "数式") and re.fullmatch(r"[A-Z]+[1-9][0-9]*", 番地):
             self.内容.状態.setText(f"{self.表示状態}  ・  {番地} に該当する表示行はありません。")
-            self.内容.詳細を表示(self.セル詳細({"番地": 番地}))
+            範囲 = self.表示シート[0][2] if len(self.表示シート) == 1 else []
+            self.内容.詳細を表示(self.セル詳細({"番地": 番地}, 範囲))
         else:
             self.内容.状態.setText(f"{self.表示状態}  ・  {番地} に対応する行がありません。")
 
