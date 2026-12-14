@@ -149,6 +149,8 @@ def 外観を適用(設定):
         QLabel#extractHeading {{ font-size: 13pt; font-weight: 650; }}
         QLabel#section {{ font-weight: 650; }}
         QLabel#muted {{ color: {補助}; }}
+        QLabel#hint[age="older"] {{ color: {エラー}; }}
+        QLabel#hint[age="newer"] {{ color: {成功}; }}
         QLabel#hint {{ color: {補助}; font-size: 8pt; }}
         QToolButton#helpIcon {{ padding: 0; background: {面}; color: {補助};
                                 border: 1px solid {枠}; border-radius: 10px; font-weight: 700; }}

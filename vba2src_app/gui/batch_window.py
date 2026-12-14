@@ -7,7 +7,8 @@ from pathlib import Path
 from PySide6.QtCore import QEasingCurve, QEvent, QSignalBlocker, QSize, Qt, QVariantAnimation
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QAbstractItemView,
+    QHeaderView,
+    QMessageBox,
     QApplication,
     QComboBox,
     QFileDialog,
@@ -34,6 +35,7 @@ from .icon_button import icon, アイコンのヒント, 丸アイコンボタ�
 from .motion import 動きを開始
 from .output_dialog import OutputButton, run_export
 from .widgets import (
+    ページ見出し,
     コメント印,
     スクロール欄,
     パス一覧入力,
@@ -66,9 +68,9 @@ class 一括画面(QWidget):
         外枠.setContentsMargins(0, 0, 0, 0)
         外枠.addWidget(画面)
         if 検索:
-            横並び(配置, ラベル("検索", "heading"), ラベル("BETA", "beta"), None)
+            横並び(配置, ページ見出し("検索", "magnifying-glass"), ラベル("BETA", "beta"), None)
         else:
-            配置.addWidget(ラベル("比較", "heading"))
+            配置.addWidget(ページ見出し("比較", "clone"))
         self.タブ = タブウィジェット(先頭を即時表示=not self.検索)
         配置.addWidget(self.タブ, 1)
         self.タブ.addTab(スクロール欄(self.条件画面()), "条件" if self.検索 else "比較設定")
@@ -394,8 +396,8 @@ class 一括画面(QWidget):
         self.差分領域.setChildrenCollapsible(False)
         配置.addWidget(self.差分領域, 1)
         self.差分一覧 = 表(("ファイル",))
-        self.差分一覧.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
-        self.差分一覧.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.差分一覧.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.差分一覧.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.差分一覧.setItemDelegate(比較パスの描画(self.差分一覧))
         self.差分一覧.setMinimumWidth(120)
         self.差分一覧.currentCellChanged.connect(self.差分を表示)
@@ -564,10 +566,19 @@ class 一括画面(QWidget):
         self.検索表示パス = None
         基準, 対象 = (欄.currentIndex() for 欄 in self.比較欄)
         旧版 = self.記録 is not None and self.記録.旧版差分 is not None
-        for 欄, 番号 in zip(self.最終更新日, (基準, 対象 + int(旧版) if 対象 >= 0 else -1), strict=True):
+        時刻 = []
+        for 番号 in (基準, 対象 + int(旧版) if 対象 >= 0 else -1):
             値 = self.結果[番号].更新日時 if 0 <= 番号 < len(self.結果) else None
-            日時 = datetime.fromisoformat(値).astimezone(日本時間).strftime("%Y/%m/%d %H:%M") if 値 else "—"
+            時刻.append(datetime.fromisoformat(値).astimezone(日本時間) if 値 else None)
+        for 欄, 自分, 相手 in zip(self.最終更新日, 時刻, reversed(時刻), strict=True):
+            日時 = 自分.strftime("%Y/%m/%d %H:%M") if 自分 else "—"
             欄.setText(f"最終更新日：{日時}")
+            新旧 = ""
+            if 自分 and 相手 and 自分 != 相手:
+                新旧 = "older" if 自分 < 相手 else "newer"
+            欄.setProperty("age", 新旧)
+            欄.style().unpolish(欄)
+            欄.style().polish(欄)
         self.比較ファイル = {}
         self.元ファイル = {}
         self.表示パス = None
@@ -593,6 +604,13 @@ class 一括画面(QWidget):
                 件数 = sum(項目.状態 != "同一" for 項目 in self.比較ファイル.values())
                 案内 = "保存済み差分  ・  " if 旧版 else "出力ボタンで保存  ・  " if self.ルート is None else ""
                 self.案内.setText(f"{案内}差分のあるファイル {件数} 件 / 全 {len(self.比較ファイル)} 件")
+                if (件数 == 0 and self.比較組[0] != self.比較組[1]
+                        and 左.状態 == 右.状態 == "成功"
+                        and not any(項目.注記 for 項目 in self.比較ファイル.values())):
+                    通知 = QMessageBox(QMessageBox.Icon.Information, "比較結果", "差分はありませんでした。",
+                                     QMessageBox.StandardButton.Ok, self)
+                    通知.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+                    通知.open()
         self.検索ボタン.setEnabled(bool(self.比較ファイル))
         self.並び順.setEnabled(bool(self.元ファイル))
         self.絞り込みボタン.setEnabled(bool(self.元ファイル))
@@ -629,11 +647,6 @@ class 一括画面(QWidget):
                         表示名 += "  比較不可あり" if 左 or 右 else "  比較不可"
                 行一覧.append((表示名,))
         with QSignalBlocker(self.差分一覧):
-            計測 = self.差分一覧.fontMetrics()
-            幅 = max((計測.horizontalAdvance(名前) for 名前, in 行一覧), default=0)
-            # パスの左右余白と変更状態のアイコンの分も確保する。
-            self.差分一覧.grid.last_default = max(80, 幅 + 42)
-            self.差分一覧.grid.fit()
             表を更新(self.差分一覧, 行一覧)
             印 = コメント印()
             for 番号, パス in enumerate(self.表示ファイル):

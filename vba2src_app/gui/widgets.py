@@ -3,8 +3,8 @@
 from functools import cache
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QPoint, QSignalBlocker, Qt, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QTextOption
+from PySide6.QtCore import QEvent, QPoint, QRectF, QSignalBlocker, Qt, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QPainter, QPalette, QTextOption
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QFileDialog,
@@ -56,6 +56,31 @@ def ボタン(名前, 処理, *, 強調=False):
     if 強調:
         部品.setObjectName("accent")
     return 部品
+
+
+class ページ見出し(QLabel):
+    def __init__(self, 名前, アイコン):
+        super().__init__(名前)
+        self.アイコン = アイコン
+        self.setObjectName("heading")
+        self.余白を更新()
+
+    def 余白を更新(self):
+        self.辺 = self.fontMetrics().ascent()
+        self.setContentsMargins(self.辺 + 9, 0, 0, 0)
+
+    def changeEvent(self, イベント):
+        super().changeEvent(イベント)
+        if イベント.type() == QEvent.Type.FontChange:
+            self.余白を更新()
+
+    def paintEvent(self, イベント):
+        from .icon_button import draw_icon
+
+        super().paintEvent(イベント)
+        枠 = QRectF(0, (self.height() - self.辺) / 2, self.辺, self.辺)
+        with QPainter(self) as 筆:
+            draw_icon(筆, self.アイコン, self.palette().color(QPalette.ColorRole.Accent), 枠)
 
 
 def ラベル(本文, 種類=""):

@@ -14,7 +14,7 @@ from PySide6.QtCore import (
     Signal,
 )
 from PySide6.QtGui import QPainter, QPainterPath, QPalette
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QPushButton, QSizePolicy, QToolTip, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QMenu, QPushButton, QSizePolicy, QToolTip, QWidget
 
 from .. import __version__
 from . import app_icon
@@ -41,12 +41,9 @@ class ナビ項目(QPushButton):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.angle = 0
         if symbol == "gear":
-            self.spin = QVariantAnimation(self, duration=3600)
+            self.spin = QVariantAnimation(self, duration=2000)
             self.spin.setStartValue(0.0)
-            # 最初と最後は各1.44秒、中央は0.72秒で1回転。
-            self.spin.setKeyValueAt(0.4, 360.0)
-            self.spin.setKeyValueAt(0.6, 720.0)
-            self.spin.setEndValue(1080.0)
+            self.spin.setEndValue(2.0)
             self.spin.valueChanged.connect(self.rotate)
             self.clicked.connect(self.回転を開始)
         self.clicked.connect(action)
@@ -55,8 +52,14 @@ class ナビ項目(QPushButton):
         self.spin.stop()
         動きを開始(self.spin)
 
-    def rotate(self, angle):
-        self.angle = angle
+    def rotate(self, 秒):
+        # 台形の速度曲線を積分し、最高速864度/秒で合計3回転する。
+        if 秒 < 0.5:
+            self.angle = 864 * 秒**2
+        elif 秒 < 1:
+            self.angle = 864 * (秒 - 0.25)
+        else:
+            self.angle = 1080 - 432 * (2 - 秒)**2
         self.update()
 
     def enterEvent(self, event):
@@ -287,6 +290,8 @@ class サイドバー(QWidget):
         self.ドラッグ開始 = None
         self.幅ハンドル.installEventFilter(self)
         self.欄.installEventFilter(self)
+        self.欄.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.欄.customContextMenuRequested.connect(self.開閉メニュー)
         self.動き = QVariantAnimation(self, duration=220)
         self.動き.setEasingCurve(QEasingCurve.Type.InOutCubic)
         self.動き.valueChanged.connect(self.幅を反映)
@@ -360,6 +365,23 @@ class サイドバー(QWidget):
         self.expanded = self.固定 = pinned
         self.幅を反映(self.幅 if pinned else self.折りたたみ幅)
         self.開閉表示()
+
+    def 開閉メニュー(self, 位置):
+        メニュー = QMenu(self.欄)
+        一時 = メニュー.addAction("展開（一時）")
+        固定 = メニュー.addAction("展開（固定）")
+        メニュー.addAction("折りたたむ")
+        self.auto_close.stop()
+        選択 = メニュー.exec(self.欄.mapToGlobal(位置))
+        メニュー.deleteLater()
+        if 選択 is not None:
+            self.固定 = 選択 is 固定
+            self.expanded = 選択 in (固定, 一時)
+            self.幅ハンドル.setVisible(self.固定)
+            self.animate_width()
+            self.pinChanged.emit(self.固定)
+        if self.expanded and not self.固定 and not self.欄.underMouse():
+            self.auto_close.start()
 
     def 固定を切り替える(self):
         if not self.expanded:

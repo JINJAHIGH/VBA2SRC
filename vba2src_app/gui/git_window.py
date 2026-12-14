@@ -74,7 +74,7 @@ from .git_controls import (
 from .git_history import Git履歴
 from .motion import 動きを開始
 from .style import 差分数を着色
-from .widgets import 比較HTML保存先を選ぶ, パスを開く, パネル, ボタン, ラベル, 全形式, 横並び
+from .widgets import ページ見出し, 比較HTML保存先を選ぶ, パスを開く, パネル, ボタン, ラベル, 全形式, 横並び
 
 データ役割 = Qt.ItemDataRole.UserRole
 Office状態 = {"追加": "A", "削除": "D", "変更": "M", "同一": "="}
@@ -175,7 +175,7 @@ class Git画面:
         self.プレビュー = None
         self.画面, 配置 = パネル(余白=18)
         self.画面.setObjectName("gitPage")
-        横並び(配置, ラベル("Git", "heading"), ラベル("BETA", "beta"), None)
+        横並び(配置, ページ見出し("Git", "code-branch"), ラベル("BETA", "beta"), None)
 
         ツールバー, 上部 = パネル(余白=10, 種類="gitToolbar")
         上部.setSpacing(5)

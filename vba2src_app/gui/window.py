@@ -40,6 +40,7 @@ from .style import 外観を適用
 from .toast import 画面通知
 from .update import 更新確認
 from .widgets import (
+    ページ見出し,
     スクロール欄,
     ドロップ枠,
     パスを開く,
@@ -179,7 +180,7 @@ class メイン画面(QMainWindow):
 
     def 抽出画面(self):
         画面, 配置 = パネル(余白=22)
-        配置.addWidget(ラベル("Officeファイル抽出", "heading"))
+        配置.addWidget(ページ見出し("Officeファイル抽出", "file-lines"))
         タブ = self.抽出タブ = タブウィジェット(先頭を即時表示=True)
         配置.addWidget(タブ, 1)
 

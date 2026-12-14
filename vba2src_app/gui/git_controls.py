@@ -13,7 +13,7 @@ from PySide6.QtCore import (
     QVariantAnimation,
     Signal,
 )
-from PySide6.QtGui import QIcon
+from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QHeaderView,
@@ -62,6 +62,12 @@ class コミットショートカット(QObject):
 
 
 class 右側のアイコン(QStyledItemDelegate):
+    def sizeHint(self, オプション, 位置):
+        大きさ = super().sizeHint(オプション, 位置)
+        # パスの長さで行を広げず、表示幅の右端に状態を残す。
+        大きさ.setWidth(0)
+        return 大きさ
+
     def initStyleOption(self, オプション, 位置):
         super().initStyleOption(オプション, 位置)
         オプション.decorationPosition = QStyleOptionViewItem.Position.Right
@@ -387,8 +393,21 @@ def ファイルアイコン(種類, ダーク):
         "U": ("circle-exclamation", "#bd282f", "#ff9298"),
         "R": ("circle-right", "#205aa0", "#9dc5ff"),
         "C": ("copy", "#205aa0", "#9dc5ff"),
-    }.get(種類, ("pen-to-square", "#856000", "#ffd166"))
-    return icon(name, dark if ダーク else light)
+    }.get(種類, ("変更", "#856000", "#ffd166"))
+    色 = dark if ダーク else light
+    if name != "変更":
+        return icon(name, 色)
+    画像 = QPixmap(40, 40)
+    画像.fill(Qt.GlobalColor.transparent)
+    with QPainter(画像) as 筆:
+        筆.setRenderHint(QPainter.RenderHint.Antialiasing)
+        筆.setPen(Qt.PenStyle.NoPen)
+        筆.setBrush(QColor(色))
+        筆.drawRoundedRect(2, 2, 36, 36, 5, 5)
+        筆.setCompositionMode(QPainter.CompositionMode.CompositionMode_Clear)
+        筆.drawEllipse(14, 14, 12, 12)
+    画像.setDevicePixelRatio(2)
+    return QIcon(画像)
 
 
 @cache
