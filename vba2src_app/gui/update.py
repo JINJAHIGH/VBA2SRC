@@ -1,15 +1,18 @@
 """共有フォルダをバックグラウンドで確認し、更新を案内する。"""
 
+from datetime import datetime
 from threading import Event, Thread
 
 from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtWidgets import QApplication
 
-from ..release import リリース設定を読む, 更新用PowerShell, 配布状況
+from ..paths import 日本時間
+from ..release import リリース設定を読む, 更新用PowerShell, 現在版の日時, 配布状況
 
 
 class 更新確認(QObject):
-    確認間隔分 = 5
+    日時変更 = Signal(str)
+    日時取得完了 = Signal(str)
     完了 = Signal(object, str)
 
     def __init__(self, 画面):
@@ -21,9 +24,51 @@ class 更新確認(QObject):
         self.完了.connect(self.結果を表示)
         self.タイマー = QTimer(self)
         self.タイマー.timeout.connect(self.確認する)
-        self.タイマー.start(self.確認間隔分 * 60_000)
+        self.設定を反映(画面.設定)
+        self.日時表示 = "リリース日時  確認中…"
+        self.日時中断 = Event()
+        self.日時取得完了.connect(self.日時を記録)
+
+    def 設定を反映(self, 設定):
+        間隔 = 設定.更新確認間隔分 * 60_000
+        if not 設定.自動更新確認:
+            self.タイマー.stop()
+            if self.確認中 and not self.手動:
+                self.中断.set()
+        elif not self.タイマー.isActive() or self.タイマー.interval() != 間隔:
+            self.タイマー.start(間隔)
+
+    def 日時を記録(self, 表示):
+        if self.日時中断.is_set():
+            if not self.画面.終了予約:
+                QTimer.singleShot(2000, self.リリース日時を取得)
+            return
+        self.日時表示 = 表示
+        self.日時変更.emit(表示)
+
+    def リリース日時を取得(self):
+        if self.画面.終了予約:
+            return
+        if self.他の処理中():
+            QTimer.singleShot(2000, self.リリース日時を取得)
+            return
+        self.日時中断.clear()
+
+        def 読む():
+            日時 = "未確認"
+            try:
+                フォルダ, _ = リリース設定を読む()
+                秒 = 現在版の日時(フォルダ, self.日時中断)
+                if 秒:
+                    日時 = datetime.fromtimestamp(int(秒), 日本時間).strftime("%Y/%m/%d %H:%M")
+            except (OSError, ValueError, OverflowError):
+                pass
+            self.日時取得完了.emit(f"リリース日時  {日時}")
+
+        Thread(target=読む, daemon=True).start()
 
     def 中断する(self):
+        self.日時中断.set()
         if self.確認中:
             self.中断.set()
 

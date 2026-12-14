@@ -45,6 +45,7 @@ def 既定名を読む():
 
 
 既定名 = 既定名を読む()
+確認間隔上限 = 1440
 
 
 @dataclass
@@ -70,6 +71,8 @@ class GUI設定:
     HTMLを開く: bool = True
     比較フォルダを開く: bool = False
     VBA保存差分を無視: bool = True
+    自動更新確認: bool = True
+    更新確認間隔分: int = 5
     アニメーション: bool = True
     アクセントカラー: str = "#0065ce"
 
@@ -99,7 +102,7 @@ def 設定を変換(値, base):
         設定値 = 値.get(名前)
         if type(設定値) is type(既定):
             既定値[名前] = 設定値
-    for key, maximum in (("履歴日数", 365), ("履歴件数", 200)):
+    for key, maximum in (("履歴日数", 365), ("履歴件数", 200), ("更新確認間隔分", 確認間隔上限)):
         if not 1 <= 既定値[key] <= maximum:
             既定値[key] = getattr(base, key)
     if not 9 <= 既定値["画面サイズ"] <= 14:

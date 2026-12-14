@@ -7,7 +7,6 @@ from subprocess import SubprocessError
 from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtGui import QColor, QFont, QFontInfo, QIcon
 from PySide6.QtWidgets import (
-    QApplication,
     QColorDialog,
     QDialog,
     QFileDialog,
@@ -21,15 +20,15 @@ from PySide6.QtWidgets import (
 
 from .. import __version__
 from ..paths import 結果フォルダ名
-from ..preferences import GUI設定, 個人設定を書き出す, 個人設定を読み込む, 個人設定名, 既定名, 設定を保存
-from .animated_widgets import タブウィジェット, チェックボックス
+from ..preferences import GUI設定, 個人設定を書き出す, 個人設定を読み込む, 個人設定名, 既定名, 確認間隔上限, 設定を保存
+from .animated_widgets import タブウィジェット, チェックボックス, トグル
 from .icon_button import icon
 from .log_view import ログ画面
 from .password_settings import 候補設定
 from .startup import 自動起動の登録を書き込む, 自動起動の登録を読む
 from .style import コード書体, 標準画面書体
 from .toast import 画面通知
-from .widgets import パス入力値, パス欄, パネル, ヘルプボタン, ボタン, ラベル, 横並び
+from .widgets import ツールロゴ, パス入力値, パス欄, パネル, ヘルプボタン, ボタン, ラベル, 横並び
 
 
 class 設定画面(QDialog):
@@ -52,7 +51,7 @@ class 設定画面(QDialog):
         タブ.addTab(history, "履歴")
         panel.setSpacing(16)
         panel.addWidget(ラベル("実行履歴", "section"))
-        self.履歴を保存 = チェックボックス("抽出・比較・検索の履歴を保存する")
+        self.履歴を保存 = トグル("履歴機能を有効にする")
         panel.addWidget(self.履歴を保存)
         self.履歴日数 = QSpinBox()
         self.履歴件数 = QSpinBox()
@@ -110,7 +109,7 @@ class 設定画面(QDialog):
         self.VBA保存差分を無視 = チェックボックス("ビルド毎に変わるVBA項目を無視する")
         help_row(self.VBA保存差分を無視, "VBAの保存やビルドで変化する項目を比較対象から除きます。")
         解析内容.addStretch()
-        self.pin = チェックボックス("サイドバーの展開を固定する")
+        self.pin = トグル("サイドバーの展開を固定する")
         外観欄.addWidget(self.pin)
         self.外観 = チェックボックス("ダークモード")
         横並び(外観欄, ラベル("外観"), self.外観, None)
@@ -130,8 +129,8 @@ class 設定画面(QDialog):
         self.カスタム = ボタン("カスタム…", self.色を指定)
         self.色コード = ラベル("")
         横並び(外観欄, ラベル("アクセントカラー"), *self.色ボタン.values(), self.カスタム, self.色コード, None)
-        外観欄.addWidget(ラベル("保存すると反映されます。テーマに合わせて色の明るさを調整します。", "hint"))
-        self.アニメーション = チェックボックス("アニメーションを有効にする")
+        外観欄.addWidget(ラベル("サイドバーの固定とアクセントカラーはすぐに保存されます。", "hint"))
+        self.アニメーション = トグル("アニメーションを有効にする")
         外観欄.addWidget(self.アニメーション)
         self.書体欄 = []
         for 名前, 最小, 最大 in (("画面", 9, 14), ("コード", 8, 24)):
@@ -143,9 +142,17 @@ class 設定画面(QDialog):
             横並び(外観欄, ラベル(名前), 書体, サイズ, None)
             self.書体欄.append((書体, サイズ))
         外観欄.addStretch()
+        self.自動更新確認 = トグル("アップデートの自動確認")
+        self.更新確認間隔分 = QSpinBox()
+        self.更新確認間隔分.setRange(1, 確認間隔上限)
+        self.更新確認間隔分.setSuffix(" 分ごと")
+        self.更新確認間隔分.setAccessibleName("アップデートの確認間隔")
+        self.更新確認間隔分.setMinimumWidth(132)
+        self.自動更新確認.toggled.connect(self.更新確認間隔分.setVisible)
+        横並び(内容, self.自動更新確認, self.更新確認間隔分, None)
         self.自動起動 = None
         if os.name == "nt":
-            self.自動起動 = チェックボックス("PC立ち上げ時に起動")
+            self.自動起動 = トグル("PC立ち上げ時に起動")
             self.自動起動.setToolTip("現在のユーザーがWindowsにサインインするとVBA2SRCを起動します。")
             内容.addWidget(self.自動起動)
             try:
@@ -174,18 +181,21 @@ class 設定画面(QDialog):
              ボタン("キャンセル", self.reject), ボタン("保存", self.保存, 強調=True))
         タブ.currentChanged.connect(lambda i: 初期化ボタン.setVisible(0 <= i < 5))
         self.設定を表示(設定)
-        self.外観.toggled.connect(self.外観を変更)
+        self.外観.toggled.connect(lambda dark: self.即時反映(外観="dark" if dark else "light"))
+        self.pin.toggled.connect(lambda 固定: self.即時反映(サイドバー固定=固定))
         self.通知 = 画面通知(self, self.ログを選ぶ)
         self.情報通知 = self.通知
         情報, 情報欄 = パネル(余白=26)
         情報欄.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        アイコン = ラベル("")
-        アイコン.setPixmap(QApplication.windowIcon().pixmap(68, 68))
+        アイコン = ツールロゴ()
+        アイコン.setFixedSize(68, 68)
         中央 = Qt.AlignmentFlag.AlignHCenter
         情報欄.addWidget(アイコン, alignment=中央)
         情報欄.addWidget(ラベル("VBA2SRC", "heading"), alignment=中央)
         情報欄.addWidget(ラベル(f"バージョン {__version__}", "muted"), alignment=中央)
-        情報欄.addWidget(ラベル(f"アップデートの自動確認  {親.更新.確認間隔分}分ごと"), alignment=中央)
+        self.リリース日時 = ラベル(親.更新.日時表示)
+        情報欄.addWidget(self.リリース日時, alignment=中央)
+        親.更新.日時変更.connect(self.リリース日時.setText)
         確認 = ボタン("アップデートを確認", lambda: 親.更新.確認する(手動=True), 強調=True)
         情報欄.addWidget(確認, alignment=中央)
         タブ.addTab(情報, "情報")
@@ -218,8 +228,15 @@ class 設定画面(QDialog):
         self.履歴日数.setValue(settings.履歴日数)
         self.履歴件数.setValue(settings.履歴件数)
 
+    def 更新設定を表示(self, 設定):
+        self.自動更新確認.setChecked(設定.自動更新確認)
+        self.更新確認間隔分.setValue(設定.更新確認間隔分)
+        self.更新確認間隔分.setVisible(設定.自動更新確認)
+
     def 設定を表示(self, 設定):
-        self.pin.setChecked(設定.サイドバー固定)
+        self.更新設定を表示(設定)
+        with QSignalBlocker(self.pin):
+            self.pin.setChecked(設定.サイドバー固定)
         self.show_history(設定)
         self.シートを含む.setChecked(設定.シートを含む)
         self.VBA保存差分を無視.setChecked(設定.VBA保存差分を無視)
@@ -229,9 +246,13 @@ class 設定画面(QDialog):
         with QSignalBlocker(self.外観):
             self.外観.setChecked(設定.外観 == "dark")
         self.フォントを表示(設定)
-        self.色を選ぶ(設定.アクセントカラー)
+        self.色を表示(設定.アクセントカラー)
 
     def 色を選ぶ(self, value):
+        self.色を表示(value)
+        self.即時反映(アクセントカラー=self.アクセントカラー)
+
+    def 色を表示(self, value):
         self.アクセントカラー = value.lower()
         for color, button in self.色ボタン.items():
             selected = color == self.アクセントカラー
@@ -245,15 +266,21 @@ class 設定画面(QDialog):
         if color.isValid():
             self.色を選ぶ(color.name())
 
-    def 外観を変更(self, ダーク):
-        設定 = replace(self.保存済み, 外観="dark" if ダーク else "light")
+    def 即時反映(self, **変更):
+        設定 = replace(self.保存済み, **変更)
         if 設定 == self.保存済み:
             return
         try:
             設定を保存(設定)
         except OSError as 例外:
-            with QSignalBlocker(self.外観):
-                self.外観.setChecked(self.保存済み.外観 == "dark")
+            if "アクセントカラー" in 変更:
+                self.色を表示(self.保存済み.アクセントカラー)
+            if "サイドバー固定" in 変更:
+                with QSignalBlocker(self.pin):
+                    self.pin.setChecked(self.保存済み.サイドバー固定)
+            if "外観" in 変更:
+                with QSignalBlocker(self.外観):
+                    self.外観.setChecked(self.保存済み.外観 == "dark")
             self.エラーを表示(f"外観を保存できませんでした。{例外}")
             return
         self.保存済み = 設定
@@ -279,12 +306,13 @@ class 設定画面(QDialog):
 
     def 初期化(self):
         tab = self.タブ.tabText(self.タブ.currentIndex())
-        注意 = " ダークモードはすぐに反映されます。" if tab == "外観" else ""
+        注意 = " 固定、ダークモード、アクセントカラーはすぐに反映されます。" if tab == "外観" else ""
         if not self.確認("既定値に戻す", f"「{tab}」の設定を既定値に戻しますか？{注意}"):
             return
         self.案内.clear()
         defaults = GUI設定()
         if tab == "基本":
+            self.更新設定を表示(defaults)
             self.include_history.setChecked(False)
             self.include_passwords.setChecked(False)
             if self.自動起動 is not None and self.自動起動.isEnabled():
@@ -316,6 +344,7 @@ class 設定画面(QDialog):
             for 名前 in (書体.currentFont().family(),)
         )
         return GUI設定(
+            自動更新確認=self.自動更新確認.isChecked(), 更新確認間隔分=self.更新確認間隔分.value(),
             サイドバー固定=self.pin.isChecked(),
             履歴を保存=self.履歴を保存.isChecked(), 履歴日数=self.履歴日数.value(), 履歴件数=self.履歴件数.value(),
             保存先=パス入力値(self.保存先), 外観="dark" if self.外観.isChecked() else "light",

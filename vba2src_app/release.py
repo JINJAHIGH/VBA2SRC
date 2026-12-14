@@ -81,6 +81,19 @@ def 更新用PowerShell(命令, 環境, 中断=None):
         return 出力.decode("utf-8-sig")
 
 
+def 現在版の日時(フォルダ, 中断):
+    if フォルダ is None:
+        return ""
+    # 定期確認とは分け、起動時に実行中の版だけを対象にする。
+    命令 = """
+$ErrorActionPreference = 'Stop'
+$item = Get-Item -LiteralPath $env:VBA2SRC_CURRENT
+[Console]::WriteLine(([DateTimeOffset]$item.CreationTimeUtc).ToUnixTimeSeconds())
+"""
+    パス = フォルダ / f"VBA2SRC_v{__version__}.exe"
+    return 更新用PowerShell(命令, {"VBA2SRC_CURRENT": str(パス)}, 中断).strip()
+
+
 def 配布状況(フォルダ, 中断=None):
     if フォルダ is None:
         return None, None

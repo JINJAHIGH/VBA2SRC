@@ -34,6 +34,8 @@ def GUIを起動(ページ="extract", パス一覧=(), 比較フォルダ=None, 
     画面.常駐を開始(アイコン)
     画面.show()
     起動内容を反映(画面, ページ, パス一覧, 比較フォルダ, モード, 実行)
+    QTimer.singleShot(0, 画面.更新.リリース日時を取得)
+    アプリ.aboutToQuit.connect(画面.更新.中断する)
     if 画面.設定の問題:
         QTimer.singleShot(0, 画面.設定の復旧を案内)
     return アプリ.exec()

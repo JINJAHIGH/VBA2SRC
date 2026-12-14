@@ -747,6 +747,7 @@ class メイン画面(QMainWindow):
         )
         前の設定 = self.設定
         self.設定 = 設定
+        self.更新.設定を反映(設定)
         if self.サイドバー.固定 != 設定.サイドバー固定:
             self.サイドバー.apply_pin(設定.サイドバー固定)
         for history in self.histories():
