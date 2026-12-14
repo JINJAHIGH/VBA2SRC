@@ -146,6 +146,8 @@ article { overflow: clip; scroll-margin-top: var(--report-top, 0px); margin-bott
 .counts { display: flex; gap: 8px; color: var(--muted); white-space: nowrap; }
 .table-wrap { overflow: auto; }
 .diff-controls { display: flex; align-items: center; gap: 8px; }
+.copy-all { display: flex; align-items: center; gap: 5px; padding: 2px 8px; white-space: nowrap; }
+.copy-all svg { width: 14px; height: 14px; }
 .diff-mode, .next-diff, .copy-code, .sidebar-header .icon-button { position: relative; }
 .code-actions { position: sticky; left: 0; display: flex; justify-content: end; padding: 5px 10px 0; }
 .copy-code { border-radius: 50%; }
@@ -599,6 +601,92 @@ function initComparison(report) {
     currentBlock = cycleStart = null;
     current.querySelector('.diff-end').hidden = false;
   }
+  function copyTable(article) {
+    const tables = [...article.querySelectorAll(mode === 'split'
+      ? '.split-pane .table-wrap table' : '.inline-view table')];
+    const theme = getComputedStyle(article);
+    const color = name => theme.getPropertyValue('--' + name).trim();
+    const tab = ' '.repeat(Number(color('tab-size')) || 4);
+    const fills = {added: 'added', removed: 'removed', gap: 'gap', field: 'field'};
+    const output = document.createElement('table');
+    output.setAttribute('xmlns:x', 'urn:schemas-microsoft-com:office:excel');
+    const lines = [];
+    const colors = new Map();
+    // Only copy source tokens. Comment controls and review text stay in the report.
+    function appendCode(target, node) {
+      for (const part of node.childNodes) {
+        if (part.nodeType === Node.TEXT_NODE) {
+          const text = part.data.replace(/\t/g, tab);
+          target.append(text.replace(/ {2,}|^ (?=.)/g, spaces =>
+            spaces.length === 1 && (part.previousSibling || node.tagName !== 'CODE')
+              ? spaces : '\u00a0'.repeat(spaces.length)));
+        } else if (part.matches('span:not(.comment-anchor)')) {
+          const syntax = part.className.startsWith('syntax-');
+          const token = document.createElement(syntax ? 'font' : part.matches('.changed-text') ? 'b' : 'span');
+          if (syntax) {
+            if (!colors.has(part.className)) {
+              const rgb = getComputedStyle(part).color.match(/\d+/g);
+              colors.set(part.className, '#' + rgb.slice(0, 3).map(n => Number(n).toString(16).padStart(2, '0')).join(''));
+            }
+            token.color = colors.get(part.className);
+          }
+          appendCode(token, part);
+          target.append(token);
+        }
+      }
+    }
+    for (let i = 0; i < tables[0].rows.length; i++) {
+      const row = output.insertRow();
+      const fields = [];
+      for (const table of tables) {
+        const source = table.rows[i];
+        const kind = source.dataset.kind;
+        const fill = color(i ? fills[kind] || 'panel' : 'field');
+        for (const cell of source.cells) {
+          const td = row.insertCell();
+          const code = cell.querySelector('code');
+          const align = cell.matches('.num') ? 'right' : cell.matches('.sign') ? 'center' : 'left';
+          td.style.cssText = 'background-color:' + fill + ';color:' + color(i ? 'ink' : 'muted')
+            + ';text-align:' + align + ';font-family:Consolas,monospace;white-space:pre';
+          if (code) {
+            appendCode(td, code);
+            td.setAttribute('x:str', code.textContent);
+            td.setAttribute('style', td.style.cssText + 'mso-number-format:\\@');
+          } else {
+            td.textContent = cell.textContent;
+          }
+          fields.push((code || cell).textContent.replace(/\t/g, tab));
+        }
+      }
+      lines.push(fields.join('\t'));
+    }
+    return {text: lines.join('\n'), html: '<html xmlns:x="urn:schemas-microsoft-com:office:excel"><body>'
+      + output.outerHTML + '</body></html>'};
+  }
+  async function copyAll(button) {
+    const {text, html} = copyTable(button.closest('article'));
+    let copied = false;
+    try {
+      await navigator.clipboard.write([new ClipboardItem({
+        'text/html': new Blob([html], {type: 'text/html'}),
+        'text/plain': new Blob([text], {type: 'text/plain'})
+      })]);
+      copied = true;
+    } catch {
+      const fallback = event => {
+        event.preventDefault();
+        event.clipboardData.setData('text/html', html);
+        event.clipboardData.setData('text/plain', text);
+        copied = true;
+      };
+      document.addEventListener('copy', fallback);
+      try { document.execCommand('copy'); }
+      finally { document.removeEventListener('copy', fallback); }
+    }
+    const label = button.querySelector('span');
+    label.textContent = copied ? 'コピーしました' : 'コピー失敗';
+    setTimeout(() => { label.textContent = '全てコピー'; }, 1800);
+  }
   async function copyCode(button) {
     const lines = [...button.closest('.table-wrap').querySelectorAll('tr:not([data-kind="gap"]) td.code code')];
     const text = lines.map(line => line.textContent).join('\n');
@@ -618,6 +706,7 @@ function initComparison(report) {
     button.dataset.hint = 'コピーしました';
   }
   for (const article of articles) {
+    article.querySelector('.copy-all')?.addEventListener('click', event => copyAll(event.currentTarget));
     article.querySelector('.diff-mode')?.addEventListener('click', () => {
       const first = visibleRows().find(row => row.getBoundingClientRect().bottom > codeTop());
       const paired = first && first.dataset.alignedRow !== undefined
@@ -1058,6 +1147,8 @@ def 差分のHTML(識別子, 項目, コメント一覧, コメントID, 言語�
     操作 = '<div class="diff-controls"><span class="diff-end" role="status" hidden>差分は以上です</span>'
     if 行一覧:
         操作 += (
+            '<button type="button" class="copy-all" title="表示中の差分を行番号・記号・書式付きでコピー">'
+            f'{svg("copy")}<span>全てコピー</span></button>'
             '<button type="button" class="icon-button diff-mode" '
             'aria-label="分割表示に切り替える" data-hint="分割表示に切り替える">'
             f'{svg("clone")}{svg("window-maximize")}</button>'
