@@ -17,11 +17,10 @@ from PySide6.QtGui import QPainter, QPainterPath, QPalette
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QMenu, QPushButton, QSizePolicy, QToolTip, QWidget
 
 from .. import __version__
-from . import app_icon
 from .animated_widgets import glass_selection
 from .icon_button import draw_icon, icon
 from .motion import 動きを開始, 画面の動き
-from .widgets import パネル, ラベル
+from .widgets import ツールロゴ, パネル, ラベル
 
 
 class ナビ項目(QPushButton):
@@ -41,9 +40,9 @@ class ナビ項目(QPushButton):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.angle = 0
         if symbol == "gear":
-            self.spin = QVariantAnimation(self, duration=2000)
+            self.spin = QVariantAnimation(self, duration=1000)
             self.spin.setStartValue(0.0)
-            self.spin.setEndValue(2.0)
+            self.spin.setEndValue(1.0)
             self.spin.valueChanged.connect(self.rotate)
             self.clicked.connect(self.回転を開始)
         self.clicked.connect(action)
@@ -53,13 +52,13 @@ class ナビ項目(QPushButton):
         動きを開始(self.spin)
 
     def rotate(self, 秒):
-        # 台形の速度曲線を積分し、最高速864度/秒で合計3回転する。
-        if 秒 < 0.5:
-            self.angle = 864 * 秒**2
-        elif 秒 < 1:
-            self.angle = 864 * (秒 - 0.25)
+        # 加速0.25秒、等速0.25秒、減速0.5秒で3回転。
+        if 秒 < 0.25:
+            self.angle = 3456 * 秒**2
+        elif 秒 < 0.5:
+            self.angle = 1728 * (秒 - 0.125)
         else:
-            self.angle = 1080 - 432 * (2 - 秒)**2
+            self.angle = 1080 - 1728 * (1 - 秒)**2
         self.update()
 
     def enterEvent(self, event):
@@ -268,9 +267,7 @@ class サイドバー(QWidget):
         self.選択移動.valueChanged.connect(self.色を更新)
         self.header = QWidget()
         self.ナビ.addWidget(self.header)
-        self.logo = ラベル("")
-        self.logo.setParent(self.header)
-        self.logo.setPixmap(app_icon().pixmap(32, 32))
+        self.logo = ツールロゴ(self.header)
         self.logo.setGeometry(7, 8, 32, 32)
         self.title = ラベル("VBA2SRC", "brand")
         self.title.setParent(self.header)

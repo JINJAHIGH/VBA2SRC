@@ -1,6 +1,6 @@
 """チェック、タブ、待機中の文字を、必要な範囲だけ描き直す。"""
 
-from PySide6.QtCore import QEasingCurve, QRectF, Qt, QTimer, QVariantAnimation
+from PySide6.QtCore import QEasingCurve, QRectF, QSize, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPalette, QPen
 from PySide6.QtWidgets import (
     QApplication,
@@ -89,6 +89,65 @@ class チェックボックス(QCheckBox):
         symbol = "minus" if 形 == Qt.CheckState.PartiallyChecked else "check"
         筆.setClipRect(QRectF(-5, -5, 10 * 進み, 10), Qt.ClipOperation.IntersectClip)
         draw_icon(筆, symbol, 印の色, QRectF(-5, -5, 10, 10))
+
+
+class トグル(QCheckBox):
+    """ラベルとスイッチの両方をクリックできる二状態の設定。"""
+
+    def __init__(self, 名前):
+        super().__init__(名前)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.動き = QVariantAnimation(self, duration=225)
+        self.動き.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self.動き.valueChanged.connect(self.update)
+        self.toggled.connect(self.切り替える)
+
+    def sizeHint(self):
+        計測 = self.fontMetrics()
+        return QSize(68 + 計測.horizontalAdvance(self.text()), max(34, 計測.height() + 6))
+
+    def hitButton(self, 位置):
+        return self.rect().contains(位置)
+
+    def 切り替える(self, 有効):
+        開始 = self.動き.currentValue() if self.動き.state() == QVariantAnimation.State.Running else float(not 有効)
+        self.動き.stop()
+        if self.isVisible() and 画面の動き().有効:
+            self.動き.setStartValue(開始)
+            self.動き.setEndValue(float(有効))
+            動きを開始(self.動き)
+        self.update()
+
+    def paintEvent(self, イベント):
+        配色 = self.palette()
+        強調 = 配色.color(QPalette.ColorRole.Accent)
+        進み = float(self.isChecked())
+        if self.動き.state() == QVariantAnimation.State.Running:
+            進み = self.動き.currentValue()
+        with QPainter(self) as 筆:
+            筆.setRenderHint(QPainter.RenderHint.Antialiasing)
+            if not self.isEnabled():
+                筆.setOpacity(0.5)
+            筆.setPen(配色.color(QPalette.ColorRole.WindowText))
+            筆.drawText(self.rect().adjusted(65, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter, self.text())
+            筆.translate(4, (self.height() - 26) / 2)
+            枠 = QRectF(0, 0, 50, 26)
+            if self.hasFocus():
+                筆.setPen(QPen(強調, 1.5))
+                筆.drawRoundedRect(枠.adjusted(-2.5, -2.5, 2.5, 2.5), 15.5, 15.5)
+            筆.setPen(Qt.PenStyle.NoPen)
+            無地 = QColor("#535359" if 配色.window().color().lightness() < 128 else "#d5d5da")
+            筆.setBrush(無地)
+            筆.drawRoundedRect(枠, 13, 13)
+            強調.setAlphaF(進み)
+            筆.setBrush(強調)
+            筆.drawRoundedRect(枠, 13, 13)
+            幅 = 33 if self.isDown() else 29
+            つまみ = QRectF(2.5 + (45 - 幅) * 進み, 2.5, 幅, 21)
+            筆.setBrush(QColor(0, 0, 0, 32))
+            筆.drawRoundedRect(つまみ.translated(0, 1), 10.5, 10.5)
+            筆.setBrush(Qt.GlobalColor.white)
+            筆.drawRoundedRect(つまみ, 10.5, 10.5)
 
 
 def glass_selection(painter, rect, radius):
