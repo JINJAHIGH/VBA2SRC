@@ -271,8 +271,8 @@ def フォームを抽出(OLEファイル, ストレージ, 名前):
                 "properties": {},
             }
             結果["controls"].append(コントロール)
-            # fStreamedが立つサイトだけ、共有oストリームからプロパティを取得する。
-            if サイト.get("flags", 0) & 0x10 and "object_size" in サイト:
+            # MS-OFORMS の BitFlags 省略時は既定値 0x33 で、fStreamed も有効。
+            if サイト.get("flags", 0x33) & 0x10 and "object_size" in サイト:
                 サイズ = サイト["object_size"]
                 if 開始位置 + サイズ > len(オブジェクトデータ):
                     raise 解析エラー("FORM_OBJECT_TRUNCATED")
