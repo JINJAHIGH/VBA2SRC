@@ -2,7 +2,6 @@
 
 import os
 from dataclasses import replace
-from datetime import datetime
 from subprocess import SubprocessError
 
 from PySide6.QtCore import QSignalBlocker, Qt
@@ -21,7 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import __version__
-from ..paths import 日本時間, 結果フォルダ名
+from ..paths import 結果フォルダ名
 from ..preferences import GUI設定, 個人設定を書き出す, 個人設定を読み込む, 個人設定名, 既定名, 設定を保存
 from .animated_widgets import タブウィジェット, チェックボックス
 from .icon_button import icon
@@ -186,23 +185,16 @@ class 設定画面(QDialog):
         情報欄.addWidget(アイコン, alignment=中央)
         情報欄.addWidget(ラベル("VBA2SRC", "heading"), alignment=中央)
         情報欄.addWidget(ラベル(f"バージョン {__version__}", "muted"), alignment=中央)
-        self.リリース日時 = ラベル("")
-        情報欄.addWidget(self.リリース日時, alignment=中央)
+        情報欄.addWidget(ラベル(f"アップデートの自動確認  {親.更新.確認間隔分}分ごと"), alignment=中央)
         確認 = ボタン("アップデートを確認", lambda: 親.更新.確認する(手動=True), 強調=True)
         情報欄.addWidget(確認, alignment=中央)
         タブ.addTab(情報, "情報")
-        self.リリース日時を表示(親.更新.現在版)
-        親.更新.リリース日時を取得.connect(self.リリース日時を表示)
 
     def load_log(self, index):
         if self.タブ.widget(index) is self.log_page and self.ログ is None:
             parent = self.parent()
             self.ログ = ログ画面(parent.実行ログ, 別窓を開く=parent.ログを開く)
             self.log_layout.addWidget(self.ログ)
-
-    def リリース日時を表示(self, 版):
-        日時 = datetime.fromtimestamp(版.作成時刻, 日本時間).strftime("%Y/%m/%d %H:%M") if 版 else "未確認"
-        self.リリース日時.setText(f"リリース日時  {日時}")
 
     def ログを選ぶ(self):
         self.タブ.setCurrentWidget(self.log_page)

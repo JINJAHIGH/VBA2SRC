@@ -1,5 +1,6 @@
 """リリースの構成、配布バージョンの検出、成果物の配置。"""
 
+import os
 import re
 import shutil
 import sys
@@ -35,7 +36,6 @@ def リリース設定を読む():
 class リリース版:
     パス: Path
     バージョン: str
-    作成時刻: float
 
 
 def 配布状況(フォルダ):
@@ -44,18 +44,15 @@ def 配布状況(フォルダ):
     現在 = tuple(map(int, __version__.split(".")))
     現在版, 最新版 = None, None
     最新番号 = 現在
-    for パス in フォルダ.iterdir():
-        一致 = re.fullmatch(rf"VBA2SRC_v({版の書式})\.exe", パス.name, re.IGNORECASE)
-        if not 一致 or not パス.is_file():
+    # 旧版の属性取得権限がなくても確認できるように、共有先では名前だけを列挙する。
+    for 名前 in os.listdir(フォルダ):
+        一致 = re.fullmatch(rf"VBA2SRC_v({版の書式})\.exe", 名前, re.IGNORECASE)
+        if not 一致:
             continue
         バージョン = 一致[1]
         番号 = tuple(map(int, バージョン.split(".")))
         if 番号 == 現在 or 番号 > 最新番号:
-            try:
-                情報 = パス.stat()
-            except FileNotFoundError:
-                continue
-            版 = リリース版(パス, バージョン, getattr(情報, "st_birthtime", 情報.st_mtime))
+            版 = リリース版(フォルダ / 名前, バージョン)
             if 番号 == 現在:
                 現在版 = 版
             else:

@@ -4,15 +4,15 @@ import os
 import subprocess
 from threading import Thread
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtWidgets import QApplication
 
 from ..release import リリース設定を読む, 配布状況
 
 
 class 更新確認(QObject):
-    完了 = Signal(object, object, str)
-    リリース日時を取得 = Signal(object)
+    確認間隔分 = 5
+    完了 = Signal(object, str)
 
     def __init__(self, 画面):
         super().__init__(画面)
@@ -20,8 +20,10 @@ class 更新確認(QObject):
         self.確認中 = False
         self.手動 = False
         self.通知済み = None
-        self.現在版 = None
         self.完了.connect(self.結果を表示)
+        self.タイマー = QTimer(self)
+        self.タイマー.timeout.connect(self.確認する)
+        self.タイマー.start(self.確認間隔分 * 60_000)
 
     def 確認する(self, *, 手動=False):
         self.手動 |= 手動
@@ -32,19 +34,17 @@ class 更新確認(QObject):
         def 読む():
             try:
                 フォルダ, _ = リリース設定を読む()
-                現在版, 最新版 = 配布状況(フォルダ)
+                _, 最新版 = 配布状況(フォルダ)
                 案内 = "リリース先フォルダが設定されていません。" if フォルダ is None else ""
             except (ValueError, OSError) as 例外:
-                現在版, 最新版, 案内 = None, None, f"アップデートを確認できませんでした。{例外}"
-            self.完了.emit(現在版, 最新版, 案内)
+                最新版, 案内 = None, f"アップデートを確認できませんでした。{例外}"
+            self.完了.emit(最新版, 案内)
 
         Thread(target=読む, daemon=True).start()
 
-    def 結果を表示(self, 現在版, 最新版, 案内):
+    def 結果を表示(self, 最新版, 案内):
         手動 = self.手動
         self.手動 = self.確認中 = False
-        self.現在版 = 現在版
-        self.リリース日時を取得.emit(現在版)
         通知 = self.通知先()
         if 最新版 and (手動 or 最新版.バージョン != self.通知済み):
             self.通知済み = 最新版.バージョン
