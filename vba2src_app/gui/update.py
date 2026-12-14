@@ -1,13 +1,11 @@
 """共有フォルダをバックグラウンドで確認し、更新を案内する。"""
 
-import os
-import subprocess
-from threading import Thread
+from threading import Event, Thread
 
 from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtWidgets import QApplication
 
-from ..release import リリース設定を読む, 配布状況
+from ..release import リリース設定を読む, 更新用PowerShell, 配布状況
 
 
 class 更新確認(QObject):
@@ -25,16 +23,30 @@ class 更新確認(QObject):
         self.タイマー.timeout.connect(self.確認する)
         self.タイマー.start(self.確認間隔分 * 60_000)
 
+    def 中断する(self):
+        if self.確認中:
+            self.中断.set()
+
+    def 他の処理中(self):
+        return self.画面.処理中 or self.画面.終了予約 or (
+            self.画面.Git is not None and self.画面.Git.プレビュー処理中()
+        )
+
     def 確認する(self, *, 手動=False):
+        if self.他の処理中():
+            if 手動:
+                self.通知先().表示("処理が完了してからアップデートを確認してください。", "INFO")
+            return
         self.手動 |= 手動
         if self.確認中:
             return
+        self.中断 = Event()
         self.確認中 = True
 
         def 読む():
             try:
                 フォルダ, _ = リリース設定を読む()
-                _, 最新版 = 配布状況(フォルダ)
+                _, 最新版 = 配布状況(フォルダ, self.中断)
                 案内 = "リリース先フォルダが設定されていません。" if フォルダ is None else ""
             except (ValueError, OSError) as 例外:
                 最新版, 案内 = None, f"アップデートを確認できませんでした。{例外}"
@@ -45,6 +57,8 @@ class 更新確認(QObject):
     def 結果を表示(self, 最新版, 案内):
         手動 = self.手動
         self.手動 = self.確認中 = False
+        if self.中断.is_set() or self.他の処理中():
+            return
         通知 = self.通知先()
         if 最新版 and (手動 or 最新版.バージョン != self.通知済み):
             self.通知済み = 最新版.バージョン
@@ -63,8 +77,10 @@ class 更新確認(QObject):
 
     def 最新版を起動(self, パス):
         try:
-            subprocess.Popen([str(パス), "--after-update"],
-                             env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"})
+            更新用PowerShell(
+                "Start-Process -FilePath $env:VBA2SRC_UPDATE -ArgumentList '--after-update' -ErrorAction Stop",
+                {"VBA2SRC_UPDATE": str(パス), "PYINSTALLER_RESET_ENVIRONMENT": "1"},
+            )
         except OSError as 例外:
             self.通知先().表示(f"新版を起動できませんでした。{例外}", "ERROR")
             return False

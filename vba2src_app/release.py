@@ -3,6 +3,7 @@
 import os
 import re
 import shutil
+import subprocess
 import sys
 import time
 from dataclasses import dataclass
@@ -38,14 +39,57 @@ class リリース版:
     バージョン: str
 
 
-def 配布状況(フォルダ):
+名前を列挙 = """
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+try {
+    foreach ($file in [IO.Directory]::EnumerateFiles($env:VBA2SRC_RELEASE, 'VBA2SRC_v*.exe')) {
+        [Console]::WriteLine([IO.Path]::GetFileName($file))
+    }
+} catch {
+    [Console]::Error.WriteLine($_.Exception.GetBaseException().Message)
+    exit 1
+}
+"""
+
+
+def 更新用PowerShell(命令, 環境, 中断=None):
+    # パスはコマンドに埋め込まず、子プロセス専用の環境変数で渡す。
+    本体 = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    if 中断 and 中断.is_set():
+        return ""
+    with subprocess.Popen(
+        [str(本体), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", 命令],
+        env={**os.environ, **環境}, creationflags=subprocess.CREATE_NO_WINDOW,
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    ) as 実行:
+        期限 = time.monotonic() + 10
+        while True:
+            try:
+                出力, エラー = 実行.communicate(timeout=0.2 if 中断 else 10)
+                break
+            except subprocess.TimeoutExpired:
+                if 中断 and not 中断.is_set() and time.monotonic() < 期限:
+                    continue
+                実行.kill()
+                実行.communicate()
+                if 中断 and 中断.is_set():
+                    return ""
+                raise OSError("PowerShellの処理がタイムアウトしました。") from None
+        if 実行.returncode:
+            raise OSError(エラー.decode("utf-8", errors="replace").strip() or "PowerShellの処理に失敗しました。")
+        return 出力.decode("utf-8-sig")
+
+
+def 配布状況(フォルダ, 中断=None):
     if フォルダ is None:
         return None, None
     現在 = tuple(map(int, __version__.split(".")))
     現在版, 最新版 = None, None
     最新番号 = 現在
     # 旧版の属性取得権限がなくても確認できるように、共有先では名前だけを列挙する。
-    for 名前 in os.listdir(フォルダ):
+    一覧 = 更新用PowerShell(名前を列挙, {"VBA2SRC_RELEASE": str(フォルダ)}, 中断)
+    for 名前 in 一覧.splitlines():
         一致 = re.fullmatch(rf"VBA2SRC_v({版の書式})\.exe", 名前, re.IGNORECASE)
         if not 一致:
             continue

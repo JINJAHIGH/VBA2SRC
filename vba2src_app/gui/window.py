@@ -522,6 +522,7 @@ class メイン画面(QMainWindow):
         開始 = monotonic()
         分類 = 分類 or self.現在の処理分類()
         self.実行分類 = 分類
+        self.更新.中断する()
         self.処理中 = True
         self.on_error = on_error
         self.完了処理 = 完了処理
@@ -619,6 +620,7 @@ class メイン画面(QMainWindow):
         self.activateWindow()
 
     def 終了する(self):
+        self.更新.中断する()
         self.終了予約 = True
         if self.処理中:
             案内 = "処理が終わり次第、VBA2SRCを終了します。"

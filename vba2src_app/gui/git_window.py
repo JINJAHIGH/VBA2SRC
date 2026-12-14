@@ -9,6 +9,7 @@ from datetime import datetime
 from html import escape
 from pathlib import Path
 from time import time
+from weakref import WeakSet
 
 from PySide6.QtCore import (
     QEasingCurve,
@@ -171,6 +172,7 @@ class Git画面:
         self.一覧の場所 = None
         self.同期中 = ""
         self.回転角 = 0
+        self.プレビュー処理 = WeakSet()
         self.プレビュー実行器 = ThreadPoolExecutor(max_workers=1, thread_name_prefix="git-preview")
         self.プレビュー = None
         self.画面, 配置 = パネル(余白=18)
@@ -1496,7 +1498,7 @@ class Git画面:
             return
         コミット = 項目.data(データ役割)
         リポジトリ = self.リポジトリ
-        待機 = self.プレビュー実行器.submit(Git.コミット詳細を読む, リポジトリ, コミット)
+        待機 = self.プレビューを開始(Git.コミット詳細を読む, リポジトリ, コミット)
         窓 = コミット詳細画面(self.アプリ, リポジトリ, コミット, 待機,
                        lambda 名前: self.詳細から操作(リポジトリ, コミット.ID, 名前))
         窓.show()
@@ -1671,10 +1673,19 @@ class Git画面:
             有効 = bool(self.HTML対象を読む()) if 選択数 is None else bool(選択数)
         self.HTMLボタン.setEnabled(有効)
 
+    def プレビュー処理中(self):
+        return any(not 処理.done() for 処理 in self.プレビュー処理)
+
+    def プレビューを開始(self, 処理, *引数):
+        self.アプリ.更新.中断する()
+        待機 = self.プレビュー実行器.submit(処理, *引数)
+        self.プレビュー処理.add(待機)
+        return 待機
+
     def プレビューを実行(self, 処理, 完了):
         if self.プレビュー is not None:
             self.プレビュー[0].cancel()
-        self.プレビュー = self.プレビュー実行器.submit(処理), 完了
+        self.プレビュー = self.プレビューを開始(処理), 完了
         self.プレビュータイマー.start()
 
     def プレビューを確認(self):
