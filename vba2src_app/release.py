@@ -3,6 +3,7 @@
 import re
 import shutil
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -85,7 +86,14 @@ def 配布する(元, リリース先, 配布先):
         # Windowsのrenameは既存の同名EXEを上書きしない。
         一時EXE.rename(版)
         try:
-            一時CMD.replace(ランチャー)
+            for 試行 in range(5):
+                try:
+                    一時CMD.replace(ランチャー)
+                    break
+                except OSError:
+                    if 試行 == 4:
+                        raise
+                    time.sleep(1)
         except OSError:
             版.unlink(missing_ok=True)
             raise

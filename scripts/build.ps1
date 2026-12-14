@@ -165,13 +165,26 @@ Write-Host '  依存確認の後、Windows用EXEを作成します。'
 Write-Host '  不足している依存ライブラリは一件ずつ導入を確認します。' -ForegroundColor DarkGray
 Write-Host '  ビルドに進むとdist内の同名成果物を更新します。' -ForegroundColor DarkGray
 Write-Host ''
-$モード = Read-Host '0 リリースモード / 1 開発モード'
+function 実行の同意を読む([string]$質問) {
+    Write-Host "$質問 [y/n] " -NoNewline
+    if ([Console]::IsInputRedirected) {
+        $回答 = [Console]::ReadLine()
+    } else {
+        do {
+            $回答 = [Console]::ReadKey($true).KeyChar.ToString()
+        } until ($回答 -in @('y', 'n'))
+    }
+    Write-Host $回答
+    return ($回答 -eq 'y')
+}
+
+$モード = Read-Host '0 リリースモード（Enterで選択） / 1 開発モード'
+if ($モード -eq '') { $モード = '0' }
 if ($モード -notin @('0', '1')) {
     結果を表示 '中止' '0または1を指定してください。'
     exit 130
 }
-$回答 = Read-Host 'ビルドを実行しますか？ 続行する場合は yes を入力'
-if (([string]$回答).Trim() -ne 'yes') {
+if (-not (実行の同意を読む 'ビルドを実行しますか？')) {
     結果を表示 '中止' '成果物は更新していません。'
     exit 130
 }
@@ -215,9 +228,7 @@ try {
     }
     $導入対象 = @(foreach ($項目 in $導入計画.install) { '{0}=={1}' -f $項目.metadata.name, $項目.metadata.version })
     foreach ($ライブラリ in $導入対象) {
-        ビルドログを表示 "$ライブラリ を導入しますか？ 同意する場合は yes を入力"
-        $回答 = Read-Host '回答'
-        if (([string]$回答).Trim() -ne 'yes') {
+        if (-not (実行の同意を読む "$ライブラリ を導入しますか？")) {
             結果を表示 '中止' "$ライブラリ の導入が承認されなかったため、ビルドを中止しました。" @("ログ：$ログ保存先")
             exit 130
         }
