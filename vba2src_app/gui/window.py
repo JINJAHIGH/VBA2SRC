@@ -180,7 +180,7 @@ class メイン画面(QMainWindow):
     def 抽出画面(self):
         画面, 配置 = パネル(余白=22)
         配置.addWidget(ラベル("Officeファイル抽出", "heading"))
-        タブ = self.抽出タブ = タブウィジェット()
+        タブ = self.抽出タブ = タブウィジェット(先頭を即時表示=True)
         配置.addWidget(タブ, 1)
 
         抽出, 内容 = パネル(余白=18)

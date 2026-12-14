@@ -69,7 +69,7 @@ class 一括画面(QWidget):
             横並び(配置, ラベル("検索", "heading"), ラベル("BETA", "beta"), None)
         else:
             配置.addWidget(ラベル("比較", "heading"))
-        self.タブ = タブウィジェット()
+        self.タブ = タブウィジェット(先頭を即時表示=not self.検索)
         配置.addWidget(self.タブ, 1)
         self.タブ.addTab(スクロール欄(self.条件画面()), "条件" if self.検索 else "比較設定")
         self.結果プレースホルダー = QWidget()

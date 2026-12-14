@@ -41,13 +41,19 @@ class ナビ項目(QPushButton):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.angle = 0
         if symbol == "gear":
-            self.spin = QVariantAnimation(self, duration=620)
+            self.spin = QVariantAnimation(self, duration=3600)
             self.spin.setStartValue(0.0)
-            self.spin.setEndValue(360.0)
-            self.spin.setEasingCurve(QEasingCurve.Type.InOutCubic)
+            # 最初と最後は各1.44秒、中央は0.72秒で1回転。
+            self.spin.setKeyValueAt(0.4, 360.0)
+            self.spin.setKeyValueAt(0.6, 720.0)
+            self.spin.setEndValue(1080.0)
             self.spin.valueChanged.connect(self.rotate)
-            self.clicked.connect(lambda: 動きを開始(self.spin))
+            self.clicked.connect(self.回転を開始)
         self.clicked.connect(action)
+
+    def 回転を開始(self):
+        self.spin.stop()
+        動きを開始(self.spin)
 
     def rotate(self, angle):
         self.angle = angle

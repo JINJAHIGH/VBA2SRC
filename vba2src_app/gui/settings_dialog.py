@@ -133,7 +133,7 @@ class 設定画面(QDialog):
         横並び(外観欄, ラベル("アクセントカラー"), *self.色ボタン.values(), self.カスタム, self.色コード, None)
         外観欄.addWidget(ラベル("保存すると反映されます。テーマに合わせて色の明るさを調整します。", "hint"))
         self.アニメーション = チェックボックス("アニメーションを有効にする")
-        内容.addWidget(self.アニメーション)
+        外観欄.addWidget(self.アニメーション)
         self.書体欄 = []
         for 名前, 最小, 最大 in (("画面", 9, 14), ("コード", 8, 24)):
             書体 = QFontComboBox()
@@ -295,10 +295,10 @@ class 設定画面(QDialog):
         if tab == "基本":
             self.include_history.setChecked(False)
             self.include_passwords.setChecked(False)
-            self.アニメーション.setChecked(defaults.アニメーション)
             if self.自動起動 is not None and self.自動起動.isEnabled():
                 self.自動起動.setChecked(False)
         elif tab == "外観":
+            self.アニメーション.setChecked(defaults.アニメーション)
             self.pin.setChecked(defaults.サイドバー固定)
             self.フォントを初期化()
             self.色を選ぶ(defaults.アクセントカラー)

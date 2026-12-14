@@ -199,8 +199,9 @@ class タブの切り替え(QGraphicsOpacityEffect):
 
 
 class タブウィジェット(QTabWidget):
-    def __init__(self, *引数):
+    def __init__(self, *引数, 先頭を即時表示=False):
         super().__init__(*引数)
+        self.先頭を即時表示 = 先頭を即時表示
         self.setTabBar(タブバー(self))
         self.前の位置 = -1
         self.効果 = None
@@ -210,6 +211,10 @@ class タブウィジェット(QTabWidget):
         以前, self.前の位置 = self.前の位置, 位置
         if self.効果 is not None and isValid(self.効果):
             self.効果.取り除く()
+        self.効果 = None
+        # 設定フォームはスクロール領域全体を半透明で移動させず、一度に描画する。
+        if 位置 == 0 and self.先頭を即時表示:
+            return
         ページ = self.currentWidget()
         if (以前 < 0 or ページ is None or not ページ.isVisible()
                 or not 画面の動き().有効 or ページ.graphicsEffect() is not None):
