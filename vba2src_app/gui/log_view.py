@@ -1,6 +1,9 @@
 """処理のログは実行中だけメモリに保持し、明示的な操作で書き出す。"""
 
 import logging
+import re
+import subprocess
+import traceback
 from collections import deque
 from contextlib import contextmanager
 from datetime import datetime
@@ -26,14 +29,35 @@ class 実行ログ(QObject):
 
     def __init__(self, 親):
         super().__init__(親)
+        # 比較だけを使う場合も、抽出用の run.py の読み込み順に依存しない。
+        logger = logging.getLogger("vba2src")
+        logger.setLevel(logging.DEBUG)
+        logger.propagate = False
+        if not logger.handlers:
+            logger.addHandler(logging.NullHandler())
         self.記録 = deque(maxlen=保持件数)
         self.受信.connect(self.追記)
 
     def 書く(self, 分類, メッセージ, 水準="INFO"):
         時刻 = datetime.now().strftime("%H:%M:%S")
-        本文 = " ".join(str(メッセージ).splitlines())[:4000]
-        if 本文:
-            self.受信.emit((分類, 水準, f"{時刻}  {水準:<7}  [{分類}]  {本文}"))
+        for line in str(メッセージ).splitlines():
+            line = re.sub(r"(?i)((?:password|token|パスワード|authorization)\s*[:=]\s*).*", r"\1***", line)
+            self.受信.emit((分類, 水準, f"{時刻}  {水準:<7}  [{分類}]  {line}"))
+
+    def 例外(self, 分類, error):
+        self.書く(分類, "".join(traceback.format_exception(error)), "ERROR")
+        cause = error
+        seen = set()
+        while cause is not None and id(cause) not in seen:
+            seen.add(id(cause))
+            if isinstance(cause, (subprocess.CalledProcessError, subprocess.TimeoutExpired)):
+                for name in ("stdout", "stderr"):
+                    output = getattr(cause, name, None)
+                    if output:
+                        if isinstance(output, bytes):
+                            output = output.decode("utf-8", "replace")
+                        self.書く(分類, f"{name}\n{output}", "ERROR")
+            cause = cause.__cause__
 
     def 追記(self, 行):
         期限切れ = self.記録[0] if len(self.記録) == 保持件数 else None
@@ -53,8 +77,11 @@ class 実行ログ(QObject):
         class ハンドラー(logging.Handler):
             def emit(内部, 記録):
                 if 記録.thread == スレッド:
-                    水準 = "ERROR" if "exception=" in 記録.getMessage() else 記録.levelname
-                    書く(分類, 記録.getMessage(), 水準)
+                    if error := getattr(記録, "failure", None):
+                        書く(分類, 記録.getMessage().splitlines()[0], "ERROR")
+                        self.例外(分類, error)
+                    else:
+                        書く(分類, 内部.format(記録), 記録.levelname)
 
         通知 = ハンドラー()
         ログ.addHandler(通知)

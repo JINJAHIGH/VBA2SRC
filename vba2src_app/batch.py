@@ -167,6 +167,8 @@ def Officeを抽出(パス, フォルダ, *, まとめ=False, 詳細ログ=False
         else:
             比較, 検索 = 出力内容を読む(実行.フォルダ, VBA保存差分を無視=VBA保存差分を無視)
     except (OSError, ValueError) as 例外:
+        from .runtime import 例外を記録
+        例外を記録("EXTRACT_READ_FAILED")
         比較, 検索 = {}, {}
         状態, 診断 = "失敗", f"抽出内容を読み込めませんでした。{例外}"
     data = [(パス, 実行.結果, log.getvalue())] if log is not None else []

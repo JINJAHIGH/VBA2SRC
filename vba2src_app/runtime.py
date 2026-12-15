@@ -30,12 +30,13 @@ def 標準ストリームを補完():
 
 def 例外を記録(コード):
     """秘密値を含み得る例外メッセージや変数を避け、型とスタック位置を記録する。"""
-    種類, 未使用, スタック = sys.exc_info()
+    種類, 例外, スタック = sys.exc_info()
     logging.getLogger("vba2src").debug(
         "%s exception=%s\n%s",
         コード,
         種類.__name__ if 種類 else "unknown",
         "".join(traceback.format_list(traceback.extract_tb(スタック))),
+        extra={"failure": 例外},
     )
 
 

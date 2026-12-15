@@ -2,6 +2,7 @@
 
 import os
 import subprocess
+from dataclasses import replace
 from datetime import datetime
 from threading import Event, Thread
 
@@ -9,6 +10,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtWidgets import QApplication
 
 from ..paths import 日本時間
+from ..preferences import 設定を保存
 from ..release import リリース設定を読む, 現在版の日時, 配布状況
 
 
@@ -32,9 +34,12 @@ class 更新確認(QObject):
         self.日時取得完了.connect(self.日時を記録)
 
     def 設定を反映(self, 設定):
-        間隔 = 設定.更新確認間隔分 * 60_000
+        間隔 = 60 * 60_000
         if not 設定.自動更新確認:
             self.タイマー.stop()
+            if self.通知済み is not None:
+                self.画面.画面通知.更新通知を消す()
+                self.通知済み = None
             if self.確認中 and not self.手動:
                 self.中断.set()
         elif not self.タイマー.isActive() or self.タイマー.interval() != 間隔:
@@ -63,8 +68,8 @@ class 更新確認(QObject):
                 秒 = 現在版の日時(フォルダ, self.日時中断)
                 if 秒:
                     日時 = datetime.fromtimestamp(int(秒), 日本時間).strftime("%Y/%m/%d %H:%M")
-            except (OSError, ValueError, OverflowError):
-                pass
+            except (OSError, ValueError, OverflowError) as error:
+                self.画面.実行ログ.例外("設定", error)
             self.日時取得完了.emit(f"リリース日時  {日時}")
 
         Thread(target=読む, daemon=True).start()
@@ -96,6 +101,7 @@ class 更新確認(QObject):
                 _, 最新版 = 配布状況(フォルダ, self.中断)
                 案内 = "リリース先フォルダが設定されていません。" if フォルダ is None else ""
             except (ValueError, OSError) as 例外:
+                self.画面.実行ログ.例外("設定", 例外)
                 最新版, 案内 = None, f"アップデートを確認できませんでした。{例外}"
             self.完了.emit(最新版, 案内)
 
@@ -109,10 +115,35 @@ class 更新確認(QObject):
         通知 = self.通知先()
         if 最新版 and (手動 or 最新版.バージョン != self.通知済み):
             self.通知済み = 最新版.バージョン
-            通知.表示(f"VBA2SRC {最新版.バージョン} を利用できます。", "UPDATE",
-                     操作=("再起動", lambda: self.再起動する(最新版)))
+            self.画面.画面通知.更新通知を消す()
+            message = f"VBA2SRC {最新版.バージョン} を利用できます。"
+            if not self.画面.isVisible() and self.画面.トレイ:
+                self.画面.トレイ.showMessage("VBA2SRC", message)
+            通知.表示(message, "UPDATE", 操作=[
+                ("再起動", lambda: self.再起動する(最新版)),
+                ("無視", self.無視),
+                ("今後表示しない", self.停止),
+            ])
         elif 手動:
             通知.表示(案内 or "現在のバージョンは最新です。", "INFO")
+
+    def 無視(self):
+        self.通知済み = None
+
+    def 停止(self):
+        設定 = replace(self.画面.設定, 自動更新確認=False)
+        try:
+            設定を保存(設定)
+        except OSError as error:
+            self.画面.実行ログ.例外("設定", error)
+            self.通知先().表示(f"設定を保存できませんでした。{error}", "ERROR")
+            return
+        self.画面.設定を反映(設定, 通知=False)
+        dialog = QApplication.activeModalWidget()
+        if hasattr(dialog, "自動更新確認"):
+            dialog.自動更新確認.setChecked(False)
+            dialog.保存済み = 設定
+        self.通知済み = None
 
     def 通知先(self):
         設定 = QApplication.activeModalWidget()
@@ -131,6 +162,7 @@ class 更新確認(QObject):
                 close_fds=True,
             )
         except OSError as 例外:
+            self.画面.実行ログ.例外("設定", 例外)
             self.通知先().表示(f"新版を起動できませんでした。{例外}", "ERROR")
             return False
         return True

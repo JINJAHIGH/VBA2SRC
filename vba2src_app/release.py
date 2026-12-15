@@ -63,6 +63,7 @@ def 更新用PowerShell(命令, 環境, 中断=None):
         env={**os.environ, **環境}, creationflags=subprocess.CREATE_NO_WINDOW,
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
     ) as 実行:
+        失敗 = None
         期限 = time.monotonic() + 10
         while True:
             try:
@@ -72,12 +73,15 @@ def 更新用PowerShell(命令, 環境, 中断=None):
                 if 中断 and not 中断.is_set() and time.monotonic() < 期限:
                     continue
                 実行.kill()
-                実行.communicate()
+                出力, エラー = 実行.communicate()
                 if 中断 and 中断.is_set():
                     return ""
-                raise OSError("PowerShellの処理がタイムアウトしました。") from None
-        if 実行.returncode:
-            raise OSError(エラー.decode("utf-8", errors="replace").strip() or "PowerShellの処理に失敗しました。")
+                失敗 = OSError("PowerShellの処理がタイムアウトしました。")
+                break
+        if 実行.returncode or 失敗:
+            例外 = 失敗 or OSError(エラー.decode("utf-8", errors="replace").strip() or "PowerShellの処理に失敗しました。")
+            例外.add_note(f"PowerShell exit={実行.returncode}\nstdout:\n{出力.decode('utf-8', 'replace')}\nstderr:\n{エラー.decode('utf-8', 'replace')}")
+            raise 例外
         return 出力.decode("utf-8-sig")
 
 

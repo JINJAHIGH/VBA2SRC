@@ -64,6 +64,8 @@ def 通常ファイルを処理(パス):
     try:
         内容 = 内容を読む(パス, バイナリ=パス.suffix.lower() in 対応拡張子)
     except OSError as 例外:
+        from .runtime import 例外を記録
+        例外を記録("COMPARE_READ_FAILED")
         return 抽出項目(パス, None, "失敗", f"ファイルを読み込めませんでした。{例外}", {}, {})
     return 抽出項目(パス, None, "成功", "", {ファイル内容: 内容}, {})
 

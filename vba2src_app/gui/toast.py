@@ -43,8 +43,13 @@ class 通知カード(QFrame):
         内容.addWidget(説明)
         配置.addLayout(内容, 1)
         if 操作:
-            名前, 処理 = 操作
-            配置.addWidget(ボタン(名前, lambda: (self.閉じる(), 処理()), 強調=True), alignment=Qt.AlignmentFlag.AlignTop)
+            actions = 操作 if isinstance(操作, list) else [操作]
+            row = QHBoxLayout()
+            row.setSpacing(5)
+            for name, callback in actions:
+                row.addWidget(ボタン(name, lambda checked=False, fn=callback: self.実行(fn), 強調=name == "再起動"))
+            row.addStretch()
+            内容.addLayout(row)
         elif 水準 in ("ERROR", "WARNING"):
             配置.addWidget(ボタン("ログ", self.ログを開く), alignment=Qt.AlignmentFlag.AlignTop)
         閉じる = ボタン("", self.閉じる)
@@ -52,13 +57,17 @@ class 通知カード(QFrame):
         閉じる.setObjectName("toastClose")
         閉じる.setAccessibleName("通知を閉じる")
         配置.addWidget(閉じる, alignment=Qt.AlignmentFlag.AlignTop)
-        self.寿命 = QTimer(self, singleShot=True, interval={"UPDATE": 12000, "WARNING": 6500}.get(水準, 4500))
+        self.寿命 = QTimer(self, singleShot=True, interval=6500 if 水準 == "WARNING" else 4500)
         self.寿命.timeout.connect(self.閉じる)
         self.動き = QVariantAnimation(self, duration=215)
         self.動き.setEasingCurve(QEasingCurve.Type.OutCubic)
         self.動き.valueChanged.connect(self.途中を表示)
         self.動き.finished.connect(self.動きを完了)
         self.表示率 = 1.0
+
+    def 実行(self, callback):
+        self.一覧.取り除く(self)
+        QTimer.singleShot(0, callback)
 
     def ログを開く(self):
         self.閉じる()
@@ -102,7 +111,7 @@ class 通知カード(QFrame):
             self.move(self.基準)
 
     def 寿命を再開(self):
-        if self.水準 != "ERROR" and not self.退場中 and self.isVisible() and not self.underMouse():
+        if self.水準 not in ("ERROR", "UPDATE") and not self.退場中 and self.isVisible() and not self.underMouse():
             self.寿命.start()
 
     def enterEvent(self, イベント):
@@ -126,6 +135,8 @@ class 画面通知(QObject):
     def 表示(self, 本文, 水準, *, 操作=None):
         if 水準 not in ("ERROR", "WARNING", "UPDATE"):
             水準 = "INFO"
+        if 水準 == "UPDATE":
+            self.更新通知を消す()
         if len(self.カード) == 3:
             最古 = next((カード for カード in self.カード if カード.水準 != "ERROR"), self.カード[0])
             self.取り除く(最古)
@@ -133,6 +144,11 @@ class 画面通知(QObject):
         self.カード.append(カード)
         self.配置する()
         カード.表示する()
+
+    def 更新通知を消す(self):
+        for card in tuple(self.カード):
+            if card.水準 == "UPDATE":
+                self.取り除く(card)
 
     def 取り除く(self, カード):
         self.カード.remove(カード)
@@ -144,7 +160,7 @@ class 画面通知(QObject):
 
     def 配置する(self):
         画面 = self.画面
-        幅 = min(385, max(160, 画面.width() - 32))
+        幅 = min(465 if any(c.水準 == "UPDATE" for c in self.カード) else 385, max(160, 画面.width() - 32))
         下端 = (self.ステータスバー.geometry().top() if self.ステータスバー is not None
               else 画面.contentsRect().bottom() - 42) - 12
         for カード in reversed(self.カード):
