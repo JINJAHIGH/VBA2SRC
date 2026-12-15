@@ -3,6 +3,8 @@
 from dataclasses import replace
 from pathlib import Path
 
+from .formats import 対応拡張子
+
 
 def 名前を対応付ける(left, right, choose):
     candidates = {}
@@ -13,7 +15,8 @@ def 名前を対応付ける(left, right, choose):
     for a in sorted(left - right):
         for b in groups.get((a.parent, a.suffix.lower()), ()):
             short, long = sorted((a.stem.lower(), b.stem.lower()), key=len)
-            if len(short) >= 4 and short in long:
+            backup = a.suffix.lower() in 対応拡張子 and long == short + "_bk"
+            if backup or (len(short) >= 4 and short in long):
                 candidates.setdefault(a, []).append(b)
                 reverse.setdefault(b, []).append(a)
     result = {}
@@ -55,6 +58,7 @@ def 対応を反映(record, base, target):
     def rename(path):
         prefix = Path(path.parts[0]) if record.モード == "自動" else Path()
         relative = path.relative_to(prefix)
+        # 突合の対象は入力時に列挙したファイルだけ。抽出後の相対パスはそのまま残す。
         for source in (relative, *relative.parents):
             if source in mapping:
                 return prefix / mapping[source] / relative.relative_to(source)

@@ -36,7 +36,7 @@ def フォルダ内のファイル(フォルダ):
 def 比較対象を準備(本文, モード):
     入力一覧 = パス一覧を読む(本文, フォルダを許可=True)
     Officeのみ = モード == "Officeファイル"
-    フォルダ単位 = not Officeのみ and sum(パス.is_dir() for パス in 入力一覧) >= 2
+    フォルダ単位 = sum(パス.is_dir() for パス in 入力一覧) >= 2
     対象 = {}
     for パス in 入力一覧:
         if パス.is_dir():
@@ -79,7 +79,7 @@ def フォルダ結果を作成(フォルダ, 結果一覧, モード):
         exports.extend(結果.保存用抽出)
         パス = 結果.パス
         相対 = パス.relative_to(フォルダ)
-        VBA抽出 = モード == "自動" and パス.suffix.lower() in 対応拡張子
+        VBA抽出 = モード in ("自動", "Officeファイル") and パス.suffix.lower() in 対応拡張子
         if モード == "自動":
             相対 = Path("Office抽出" if VBA抽出 else "通常ファイル") / 相対
         明細.append((パス, 結果.状態, 結果.診断))
@@ -112,7 +112,7 @@ def 比較を実行(本文, モード, 出力先, 出力名, 進捗, *, まと�
             pass
     フォルダ = 作業フォルダを作成(出力先, 出力名, "比較結果") if 出力先 is not None else None
     日時 = 比較日時を取得()
-    if モード == "Officeファイル":
+    if モード == "Officeファイル" and all(子 is None for 子 in 対象.values()):
         結果 = 一括抽出(
             対象, フォルダ, 進捗, まとめ=まとめ, 詳細ログ=詳細ログ,
             シートを含む=シートを含む, VBA保存差分を無視=VBA保存差分を無視,
@@ -148,13 +148,14 @@ def ファイルを比較(対象, モード, フォルダ, 進捗, まとめ, �
     処理結果 = {}
     for 番号, パス in enumerate(ファイル一覧, 1):
         進捗(f"比較対象を読込中  {番号} / {len(ファイル一覧)} 件  ・  {パス.name}")
-        if モード == "自動" and パス.suffix.lower() in 対応拡張子:
+        if モード in ("自動", "Officeファイル") and パス.suffix.lower() in 対応拡張子:
             結果 = Officeを抽出(
                 パス, フォルダ, まとめ=まとめ, 詳細ログ=詳細ログ,
                 シートを含む=シートを含む, VBA保存差分を無視=VBA保存差分を無視,
             )
             # 自動比較では元のOfficeファイルのハッシュを差分の対象から除く。
-            結果.比較内容.pop(Path("SHA256.txt"), None)
+            if モード == "自動":
+                結果.比較内容.pop(Path("SHA256.txt"), None)
         else:
             結果 = 通常ファイルを処理(パス)
         処理結果[パス] = 結果

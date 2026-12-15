@@ -16,7 +16,7 @@ def 元ファイルの一覧(比較ファイル, 基準, 対象, モード, 対�
         接頭辞 = {
             Path("Office抽出" if パス.suffix.lower() in 対応拡張子 else "通常ファイル") / パス: パス
             for パス in 元パス一覧
-        } if モード == "自動" else {}
+        } if モード == "自動" else {p: p for p in 元パス一覧}
         if 結果 is 対象 and 対応:
             for actual, alias in 対応.items():
                 prefix = Path("Office抽出" if actual.suffix.lower() in 対応拡張子 else "通常ファイル") if モード == "自動" else Path()
