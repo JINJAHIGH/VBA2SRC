@@ -74,8 +74,8 @@ from .git_controls import (
 )
 from .git_history import Git履歴
 from .motion import 動きを開始
-from .style import 差分数を着色
-from .widgets import ページ見出し, 比較HTML保存先を選ぶ, パスを開く, パネル, ボタン, ラベル, 全形式, 横並び
+from .style import ダーク判定, 差分数を着色
+from .widgets import 比較HTML保存先を選ぶ, パスを開く, パネル, ページ見出し, ボタン, ラベル, 全形式, 横並び
 
 データ役割 = Qt.ItemDataRole.UserRole
 Office状態 = {"追加": "A", "削除": "D", "変更": "M", "同一": "="}
@@ -299,7 +299,7 @@ class Git画面:
         self.絞り込み = ボタン("絞り込み", self.絞り込みを切り替える)
         self.絞り込み.setCheckable(True)
         self.絞り込み.setIconSize(QSize(12, 12))
-        self.絞り込み.setIcon(絞り込みアイコン(self.アプリ.設定.外観 == "dark"))
+        self.絞り込み.setIcon(絞り込みアイコン(ダーク判定(self.アプリ.設定)))
         for ボタン部品 in (self.全選択, self.全解除, self.絞り込み):
             ボタン部品.setObjectName("gitCompact")
         横並び(配置, self.全選択, self.全解除, self.絞り込み, None)
@@ -750,7 +750,7 @@ class Git画面:
         self.同期状態.setToolTip(ヒント)
         表示 = escape(同期)
         if 状態.追跡先:
-            ダーク = self.アプリ.設定.外観 == "dark"
+            ダーク = ダーク判定(self.アプリ.設定)
             # ハイライトする文字列は、追跡先名より後ろにある同期件数だけ。
             左 = escape(状態.追跡先)
             記号 = f"　↑ {状態.送信待ち}　↓ {状態.取得待ち}"
@@ -789,7 +789,7 @@ class Git画面:
                 項目.setToolTip(0, 名前)
                 項目.setToolTip(1, 種別)
                 項目.setData(1, Qt.ItemDataRole.AccessibleTextRole, 種別)
-                項目.setIcon(1, ファイルアイコン(行.表示種別, self.アプリ.設定.外観 == "dark"))
+                項目.setIcon(1, ファイルアイコン(行.表示種別, ダーク判定(self.アプリ.設定)))
                 self.変更一覧.チェックを取り付ける(項目)
                 if 選択 and 選択.パス == パス:
                     選択先 = 項目
@@ -1219,7 +1219,7 @@ class Git画面:
 
         def 完了(結果):
             self.比較結果 = 結果
-            ダーク = self.アプリ.設定.外観 == "dark"
+            ダーク = ダーク判定(self.アプリ.設定)
             現在のみ = 差分数を着色(結果.現在のみ, "+", ダーク, 追加=True)
             比較先のみ = 差分数を着色(結果.比較先のみ, "−", ダーク, 追加=False)
             self.比較集計.setTextFormat(Qt.TextFormat.RichText)
@@ -1429,7 +1429,7 @@ class Git画面:
             for 変更 in 一覧:
                 名前 = 変更の表示名(変更)
                 種別 = 状態名.get(変更.種別, "変更")
-                表示 = QListWidgetItem(ファイルアイコン(変更.種別, self.アプリ.設定.外観 == "dark"), 名前)
+                表示 = QListWidgetItem(ファイルアイコン(変更.種別, ダーク判定(self.アプリ.設定)), 名前)
                 表示.setData(データ役割, 変更)
                 表示.setData(Qt.ItemDataRole.AccessibleTextRole, f"{名前}、{種別}")
                 表示.setToolTip(f"{名前}\n{種別}")
@@ -1731,7 +1731,7 @@ class Git画面:
                 return
             self.差分注意 = 注意
             if Office:
-                ダーク = self.アプリ.設定.外観 == "dark"
+                ダーク = ダーク判定(self.アプリ.設定)
                 選択 = 欄.一覧を表示(tuple((差分, 差分.状態, ファイルアイコン(Office状態.get(差分.状態, "M"), ダーク))
                                       for 差分 in 項目), 応答.Office形式)
                 self.モジュールを表示(選択.data(データ役割) if 選択 else None)

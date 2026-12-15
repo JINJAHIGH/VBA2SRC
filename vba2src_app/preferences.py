@@ -45,7 +45,7 @@ def 既定名を読む():
 
 
 既定名 = 既定名を読む()
-確認間隔上限 = 1440
+テーマ一覧 = {"auto": "自動（端末）", "light": "ライトモード", "dark": "ダークモード", "xp": "Windows XP", "win7": "Windows 7"}
 
 
 @dataclass
@@ -72,7 +72,8 @@ class GUI設定:
     比較フォルダを開く: bool = False
     VBA保存差分を無視: bool = True
     自動更新確認: bool = True
-    更新確認間隔分: int = 5
+    表の差分のみ: bool = True
+    コードの差分のみ: bool = False
     アニメーション: bool = True
     アクセントカラー: str = "#0065ce"
 
@@ -102,14 +103,14 @@ def 設定を変換(値, base):
         設定値 = 値.get(名前)
         if type(設定値) is type(既定):
             既定値[名前] = 設定値
-    for key, maximum in (("履歴日数", 365), ("履歴件数", 200), ("更新確認間隔分", 確認間隔上限)):
+    for key, maximum in (("履歴日数", 365), ("履歴件数", 200)):
         if not 1 <= 既定値[key] <= maximum:
             既定値[key] = getattr(base, key)
     if not 9 <= 既定値["画面サイズ"] <= 14:
         既定値["画面サイズ"] = base.画面サイズ
     if not 8 <= 既定値["コードサイズ"] <= 24:
         既定値["コードサイズ"] = base.コードサイズ
-    if 既定値["外観"] not in ("light", "dark"):
+    if 既定値["外観"] not in テーマ一覧:
         既定値["外観"] = base.外観
     if not re.fullmatch(r"#[0-9a-fA-F]{6}", 既定値["アクセントカラー"]):
         既定値["アクセントカラー"] = base.アクセントカラー

@@ -35,7 +35,7 @@ from .motion import 画面の動き
 from .output_dialog import OutputButton, run_export
 from .path_click import PathClick
 from .sidebar import ThemeReveal, サイドバー
-from .style import 外観を適用
+from .style import ダーク判定, 外観を適用
 from .toast import 画面通知
 from .update import 更新確認
 from .widgets import (
@@ -60,6 +60,7 @@ class メイン画面(QMainWindow):
         super().__init__()
         self.設定, self.設定の問題 = preferences.設定を診断()
         外観を適用(self.設定)
+        QApplication.styleHints().colorSchemeChanged.connect(self.端末配色変更, Qt.ConnectionType.QueuedConnection)
         self.setWindowTitle(f"VBA2SRC  |  {__version__}")
         # 高DPIのモニターでは、OSが返す論理座標で作業領域に収まる初期サイズを選ぶ。
         作業領域 = self.screen().availableGeometry()
@@ -72,7 +73,7 @@ class メイン画面(QMainWindow):
         self.サイドバー = 本体
         本体.apply_pin(self.設定.サイドバー固定)
         本体.pinChanged.connect(self.save_pin)
-        本体.外観を表示(self.設定.外観 == "dark")
+        本体.外観を表示(ダーク判定(self.設定))
         self.setCentralWidget(本体)
         self.theme_reveal = ThemeReveal(self)
         ナビ = 本体.ナビ
@@ -565,6 +566,7 @@ class メイン画面(QMainWindow):
                     raise 値
                 self.完了処理(値)
             except Exception as 例外:
+                self.実行ログ.例外(分類, 例外)
                 self.状態を表示(f"処理を完了できませんでした。\n{type(例外).__name__}: {例外}", 水準="ERROR")
             finally:
                 if not self.処理中 and self.完了通知 is None and not self.statusBar().currentMessage():
@@ -590,6 +592,7 @@ class メイン画面(QMainWindow):
         メニュー.addSeparator()
         メニュー.addAction("終了", self.終了する)
         self.トレイ.setContextMenu(メニュー)
+        self.トレイ.messageClicked.connect(self.ウィンドウを表示)
         self.トレイ.activated.connect(self.トレイを押す)
         self.トレイ.show()
         QApplication.instance().setQuitOnLastWindowClosed(False)
@@ -629,6 +632,13 @@ class メイン画面(QMainWindow):
         QApplication.instance().quit()
 
     def closeEvent(self, イベント):
+        page = self.一括[0]
+        if page is not None:
+            if page.差分 is not None:
+                page.関連窓を閉じる()
+            if hasattr(page, "テキスト比較"):
+                page.テキスト比較.差分.別窓.close()
+                page.テキスト比較.コメント別窓.close()
         if self.トレイ is not None and (not self.終了予約 or self.処理中):
             self.hide()
             イベント.ignore()
@@ -662,8 +672,23 @@ class メイン画面(QMainWindow):
             return
         self.設定 = settings
 
+    def 端末配色変更(self, scheme):
+        if self.設定.外観 == "auto" and not self.終了予約:
+            外観を適用(self.設定)
+            self.各画面の配色を更新(self.設定)
+
     def 外観を切り替える(self):
-        設定 = replace(self.設定, 外観="light" if self.設定.外観 == "dark" else "dark")
+        menu = QMenu(self)
+        for key, label in preferences.テーマ一覧.items():
+            action = menu.addAction(label)
+            action.setCheckable(True)
+            action.setChecked(key == self.設定.外観)
+            action.setData(key)
+        button = self.サイドバー.外観
+        choice = menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
+        if not choice or choice.data() == self.設定.外観:
+            return
+        設定 = replace(self.設定, 外観=choice.data())
         try:
             設定を保存(設定)
         except OSError as 例外:
@@ -750,24 +775,30 @@ class メイン画面(QMainWindow):
             外観を適用(設定)
         else:
             画面の動き().設定する(設定.アニメーション)
-        self.サイドバー.外観を表示(設定.外観 == "dark", animate=reveal)
-        self.進捗.setVisible(self.処理中 and 設定.アニメーション)
-        if self.一括[0] is not None and hasattr(self.一括[0], "テキスト比較"):
-            self.一括[0].テキスト比較.差分.配色を反映(設定.外観 == "dark")
-        if self.一括[0] is not None and self.一括[0].差分 is not None:
-            from .git_controls import 絞り込みアイコン
-
-            self.一括[0].差分.配色を反映(設定.外観 == "dark")
-            self.一括[0].絞り込みボタン.setIcon(絞り込みアイコン(設定.外観 == "dark"))
-        if self.Git is not None:
-            from .git_controls import 絞り込みアイコン
-
-            self.Git.差分.配色を反映(設定.外観 == "dark")
-            self.Git.同期概要を表示()
-            self.Git.状態アイコンを更新(設定.外観 == "dark")
-            self.Git.絞り込み.setIcon(絞り込みアイコン(設定.外観 == "dark"))
-            if 解析設定変更 and not self.処理中:
-                self.Git.タブを切り替える(self.Git.タブ.currentIndex())
+        self.各画面の配色を更新(設定, reveal)
+        if self.Git is not None and 解析設定変更 and not self.処理中:
+            self.Git.タブを切り替える(self.Git.タブ.currentIndex())
         self.状態を表示("設定を保存しました。", 分類="設定", 通知=通知)
         if snapshot is not None:
             self.theme_reveal.start(snapshot, self.サイドバー.外観)
+
+    def 各画面の配色を更新(self, 設定, reveal=False):
+        self.サイドバー.外観を表示(ダーク判定(設定), animate=reveal)
+        self.サイドバー.外観.setAccessibleDescription("現在は" + preferences.テーマ一覧[設定.外観])
+        self.進捗.setVisible(self.処理中 and 設定.アニメーション)
+        if self.一括[0] is not None and hasattr(self.一括[0], "テキスト比較"):
+            self.一括[0].テキスト比較.差分.配色を反映(ダーク判定(設定))
+        if self.一括[0] is not None and self.一括[0].差分 is not None:
+            from .git_controls import 絞り込みアイコン
+
+            self.一括[0].差分.配色を反映(ダーク判定(設定))
+            for win in self.一括[0].個別窓.values():
+                win.差分.配色を反映(ダーク判定(設定))
+            self.一括[0].絞り込みボタン.setIcon(絞り込みアイコン(ダーク判定(設定)))
+        if self.Git is not None:
+            from .git_controls import 絞り込みアイコン
+
+            self.Git.差分.配色を反映(ダーク判定(設定))
+            self.Git.同期概要を表示()
+            self.Git.状態アイコンを更新(ダーク判定(設定))
+            self.Git.絞り込み.setIcon(絞り込みアイコン(ダーク判定(設定)))

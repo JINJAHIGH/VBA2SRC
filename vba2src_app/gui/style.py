@@ -86,19 +86,31 @@ def blend(base, tint, amount):
     return QColor(*(round(a + (b - a) * amount) for a, b in zip(base.getRgb(), tint.getRgb(), strict=True)))
 
 
+def ダーク判定(設定):
+    if 設定.外観 == "auto":
+        return QApplication.styleHints().colorScheme() == Qt.ColorScheme.Dark
+    return 設定.外観 == "dark"
+
+
 def 外観を適用(設定):
     アプリ = QApplication.instance()
     画面の動き().設定する(設定.アニメーション)
-    ダーク = 設定.外観 == "dark"
-    色合い = Qt.ColorScheme.Dark if ダーク else Qt.ColorScheme.Light
-    if アプリ.styleHints().colorScheme() != 色合い:
-        アプリ.styleHints().setColorScheme(色合い)
+    色合い = {"auto": Qt.ColorScheme.Unknown, "dark": Qt.ColorScheme.Dark}
+    アプリ.styleHints().setColorScheme(色合い.get(設定.外観, Qt.ColorScheme.Light))
+    ダーク = ダーク判定(設定)
     背景, サイド, 面, 文字, 補助, 枠 = (
         ("#202124", "#28292c", "#303136", "#f1f1f5", "#b1b3be", "#45464d")
         if ダーク else
         ("#f7f7fa", "#eeeef3", "#ffffff", "#202128", "#5e6270", "#dadbe3")
     )
     強調, 選択, 選択枠, ホバー = アクセント配色(設定.アクセントカラー, ダーク, 面)
+    XP = 設定.外観 == "xp"
+    if XP:
+        背景, サイド, 面, 文字, 補助, 枠 = "#ece9d8", "#d6e5fc", "#ffffff", "#142342", "#415775", "#7f9db9"
+        強調, 選択, 選択枠, ホバー = "#1259bd", "#cde3ff", "#3671bb", "#164da2"
+    elif 設定.外観 == "win7":
+        背景, サイド, 面, 文字, 補助, 枠 = "#f0f4fa", "#dcecfb", "#ffffff", "#152638", "#445d75", "#9fbad0"
+        強調, 選択, 選択枠, ホバー = "#1667a6", "#d8effd", "#62a9db", "#07518e"
     色 = QPalette()
     for 役割, 値 in {
         "Window": 背景, "WindowText": 文字, "Base": 面, "AlternateBase": 背景,
@@ -157,7 +169,7 @@ def 外観を適用(設定):
         QFrame#card, QFrame#drop {{ background: {面}; border: 1px solid {枠}; border-radius: 13px; }}
         QTreeWidget#comparisonTree {{ selection-background-color: {選択}; background: {面}; color: {文字}; outline: none;
             border: 1px solid {枠}; border-radius: 8px; }}
-        QTreeWidget#comparisonTree::item {{ height: 26px; padding: 0 3px; border-radius: 5px; }}
+        QTreeWidget#comparisonTree::item {{ height: 30px; padding: 0 3px; border-radius: 5px; }}
         QTreeWidget#comparisonTree::item:hover {{ background: {サイド}; }}
         QTreeWidget#comparisonTree::item:selected {{ background: transparent; color: {文字}; }}
         QFrame#diffToolbar, QFrame#gitToolbar {{ background: {サイド}; border: 1px solid {枠}; border-radius: 9px; }}
@@ -251,9 +263,42 @@ def 外観を適用(設定):
         QFrame#toast QPushButton#toastClose {{ padding: 2px 5px; }}
         QPlainTextEdit#runtimeLog {{ background: #111921; color: #d6e3ec; padding: 8px;
                                      font-family: Consolas, monospace; }}
-    """)
+    """ + {"xp": XP配色, "win7": Win7配色}.get(設定.外観, ""))
     for 部品 in アプリ.allWidgets():
         if isinstance(部品, QPlainTextEdit) and 部品.property("code"):
             部品.setFont(コード書体(設定))
             if 強調 := getattr(部品, "構文強調", None):
                 強調.配色を反映(ダーク)
+
+
+XP配色 = """
+QWidget#sidebar { background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #dcecff,stop:1 #96b9ee); border-right:1px solid #7196cf; }
+QLabel#heading, QLabel#brand { color:white; border-radius:5px; padding:3px 7px;
+    background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #5195ff,stop:0.2 #0869f6,stop:0.8 #0954d6,stop:1 #02389e); }
+QPushButton { border:1px solid #33547d; border-radius:4px;
+    background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 white,stop:0.8 #f2f1e8,stop:1 #d2ceb9); }
+QPushButton:hover:enabled { border-color:#ec9800; background:#fff7dd; }
+QPushButton#accent:enabled { color:white; border:1px solid #287322; border-radius:6px;
+    background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #65b640,stop:0.35 #359927,stop:1 #237220); }
+QPushButton#accent:hover:enabled { background:#388f29; }
+QTabBar::tab { background:#f2f1e8; border:1px solid #99a8bc; border-top-left-radius:4px; border-top-right-radius:4px; }
+QTabBar::tab:selected { background:#fff; border-top:3px solid #ffad35; color:#003c74; }
+QLineEdit, QComboBox, QPlainTextEdit, QTreeWidget { border-radius:2px; }
+QHeaderView::section { background:#ece9d8; color:#17375f; border:1px solid #cbc7b8; }
+QToolTip { background:#ffffe1; border:1px solid #333; }
+"""
+
+Win7配色 = """
+QWidget#sidebar { border-right:1px solid #8eb2d2;
+    background:qlineargradient(x1:0,y1:0,x2:0.35,y2:1,stop:0 #bbdaf7,stop:0.26 #f0f9ff,stop:0.28 #d9edff,stop:1 #c6dff3); }
+QLabel#heading, QLabel#brand { color:#003f78; }
+QPushButton { border:1px solid #8196a8; border-radius:4px;
+    background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #ffffff,stop:0.49 #f2f5f8,stop:0.5 #e2e7ec,stop:1 #cfd9e4); }
+QPushButton:hover:enabled { border-color:#3c7fb1; background:#daf1ff; }
+QPushButton#accent:enabled { color:#00375e; border:1px solid #2879aa;
+    background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #f5fcff,stop:0.49 #d4f1ff,stop:0.5 #a4daf8,stop:1 #bfeaff); }
+QPushButton#accent:hover:enabled { background:#98dcff; }
+QHeaderView::section { background:#eaf3fc; color:#234e73; border:1px solid #c4d6e7; }
+QLineEdit, QComboBox, QPlainTextEdit, QTreeWidget { border-radius:3px; }
+QStatusBar { background:#d4e6f6; }
+"""

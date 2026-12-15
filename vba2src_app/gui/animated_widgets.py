@@ -104,7 +104,7 @@ class トグル(QCheckBox):
 
     def sizeHint(self):
         計測 = self.fontMetrics()
-        return QSize(68 + 計測.horizontalAdvance(self.text()), max(34, 計測.height() + 6))
+        return QSize(53 + 計測.horizontalAdvance(self.text()), max(28, 計測.height() + 6))
 
     def hitButton(self, 位置):
         return self.rect().contains(位置)
@@ -129,8 +129,9 @@ class トグル(QCheckBox):
             if not self.isEnabled():
                 筆.setOpacity(0.5)
             筆.setPen(配色.color(QPalette.ColorRole.WindowText))
-            筆.drawText(self.rect().adjusted(65, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter, self.text())
-            筆.translate(4, (self.height() - 26) / 2)
+            筆.drawText(self.rect().adjusted(50, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter, self.text())
+            筆.translate(4, (self.height() - 20) / 2)
+            筆.scale(.76, .76)
             枠 = QRectF(0, 0, 50, 26)
             if self.hasFocus():
                 筆.setPen(QPen(強調, 1.5))
