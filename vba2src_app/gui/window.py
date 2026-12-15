@@ -14,7 +14,6 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QFileDialog,
-    QGridLayout,
     QMainWindow,
     QMenu,
     QMessageBox,
@@ -40,12 +39,12 @@ from .style import 外観を適用
 from .toast import 画面通知
 from .update import 更新確認
 from .widgets import (
-    ページ見出し,
     スクロール欄,
     ドロップ枠,
     パスを開く,
     パス入力値,
     パネル,
+    ページ見出し,
     ボタン,
     ラベル,
     全形式,
@@ -127,10 +126,13 @@ class メイン画面(QMainWindow):
         self.タイマー.timeout.connect(self.通知を処理)
         self.ページ準備タイマー = QTimer(self, singleShot=True)
         self.ページ準備タイマー.timeout.connect(self.次のページを準備)
+        from .navigation import 画面履歴
+        self.画面履歴 = 画面履歴(self)
 
     def 画面を切り替える(self, 番号):
         self.ページを準備(番号)
         self.ページ.setCurrentIndex(番号)
+        self.画面履歴.記録()
         選択 = self.ナビボタン.button(番号)
         if 選択 is not None and 選択 is not self.サイドバー.選択中:
             選択.setChecked(True)
@@ -212,19 +214,8 @@ class メイン画面(QMainWindow):
         入力欄.addWidget(self.対象)
         from .recent import RestoredOptions
         self.restored = RestoredOptions(入力欄)
-        formats = QWidget()
-        labels = QGridLayout(formats)
-        labels.setContentsMargins(0, 0, 0, 0)
-        labels.setColumnStretch(1, 1)
-        for i, (name, extensions) in enumerate((
-            ("Excel", ".xlsx .xlsm .xls .xla .xlsb .xltm .xlam .xltx"),
-            ("Word", ".docx .docm .dotx .dotm .doc .dot"),
-            ("Access", ".accdb .mdb"),
-        )):
-            labels.addWidget(ラベル(name, "muted"), i, 0)
-            label = ラベル(extensions, "muted")
-            label.setWordWrap(True)
-            labels.addWidget(label, i, 1)
+        from .extensions import 対応形式欄
+        formats = self.対応形式欄 = 対応形式欄(self.対象)
         row = 横並び(入力欄, formats,
                   ボタン("抽出を実行", self.抽出を開始, 強調=True))
         row.setStretch(0, 1)
@@ -761,6 +752,8 @@ class メイン画面(QMainWindow):
             画面の動き().設定する(設定.アニメーション)
         self.サイドバー.外観を表示(設定.外観 == "dark", animate=reveal)
         self.進捗.setVisible(self.処理中 and 設定.アニメーション)
+        if self.一括[0] is not None and hasattr(self.一括[0], "テキスト比較"):
+            self.一括[0].テキスト比較.差分.配色を反映(設定.外観 == "dark")
         if self.一括[0] is not None and self.一括[0].差分 is not None:
             from .git_controls import 絞り込みアイコン
 

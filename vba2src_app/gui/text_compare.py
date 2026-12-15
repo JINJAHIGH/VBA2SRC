@@ -5,13 +5,12 @@ from difflib import SequenceMatcher
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QPlainTextEdit, QSplitter, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from ..batch import 抽出項目
 from ..comparison_store import 比較日時を取得, 比較記録
 from ..diff_rows import 差分一覧を取得
 from .batch_window import 一括画面
-from .code_language import 構文強調
 from .output_dialog import run_export
 from .widgets import ボタン
 
@@ -39,27 +38,24 @@ class テキスト比較(一括画面):
         self.クリアボタン.setToolTip("入力とコメントをすべて消去します。")
         self.更新待ち = QTimer(self, interval=180, singleShot=True)
         self.更新待ち.timeout.connect(self.更新)
-        self.入力 = []
-        panes = QSplitter(Qt.Orientation.Horizontal)
-        for label in ("変更前", "変更後"):
-            editor = QPlainTextEdit()
-            editor.setAccessibleName(label)
+        self.ファイルコメント.hide()
+        self.入力 = self.差分.左右コード
+        self.差分.編集時更新 = self.更新確定
+        for editor, label in zip(self.入力, ("変更前", "変更後"), strict=True):
+            editor.setReadOnly(False)
             editor.setPlaceholderText(label + "のテキストを入力または貼り付け")
-            editor.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
-            editor.setFont(self.差分.コード.font())
-            editor.setTabChangesFocus(False)
-            editor.側 = ("old", "new")[len(self.入力)]
-            editor.構文強調 = 構文強調(editor)
-            self.差分.言語.強調一覧.append(editor.構文強調)
-            editor.textChanged.connect(lambda: self.更新待ち.start())
-            panes.addWidget(editor)
-            self.入力.append(editor)
-        split = QSplitter(Qt.Orientation.Vertical)
-        split.addWidget(panes)
-        split.addWidget(self.差分.コード領域)
-        split.setSizes([140, 320])
-        self.差分.操作領域.layout().addWidget(split, 1)
+            editor.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+            editor.編集時更新 = self.更新確定
+            editor.document().contentsChange.connect(self.変更予約)
         self.クリア()
+
+    def 変更予約(self, position, removed, added):
+        if removed or added:
+            self.更新待ち.start()
+
+    def 更新確定(self):
+        if self.更新待ち.isActive():
+            self.更新()
 
     def クリア(self):
         for editor in self.入力:
@@ -88,6 +84,7 @@ class テキスト比較(一括画面):
 
         for editor in self.入力:
             editor.構文強調.rehighlight()
+        self.更新待ち.stop()
 
     def コメントを移動(self, side, before, after):
         # 挿入・削除に追従し、削除された行への参照を残さない。

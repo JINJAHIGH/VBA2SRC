@@ -3,8 +3,8 @@
 from dataclasses import replace
 from getpass import getuser
 
-from PySide6.QtCore import QEvent, Qt
-from PySide6.QtGui import QTextDocument, QTextOption
+from PySide6.QtCore import QEvent, QObject, QRect, QRectF, Qt
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QTextDocument, QTextOption
 from PySide6.QtWidgets import (
     QDialog,
     QFrame,
@@ -26,26 +26,47 @@ def 作者と日時(コメント):
 
 
 class コメントプレビュー(QFrame):
-    """ホバーと固定で共有し、コードのビューポート内で描画する。"""
+    """対象の上下に、テーマに左右されない配色でコメントを表示する。"""
 
     def __init__(self, 親, コメント):
         super().__init__(親)
         self.setObjectName("commentCard")
         self.計測条件 = None
+        self.本文高さ = 0
+        self.矢印 = 24
+        self.下側 = True
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         配置 = QVBoxLayout(self)
-        配置.setContentsMargins(12, 8, 12, 8)
+        配置.setContentsMargins(12, 17, 12, 17)
         配置.setSpacing(3)
         self.作者 = ラベル(作者と日時(コメント), "muted")
         self.作者.setWordWrap(True)
+        self.作者.setTextFormat(Qt.TextFormat.PlainText)
+        self.作者.setStyleSheet("color:#6c5017; background:transparent;")
         配置.addWidget(self.作者)
         self.本文 = 読み取り欄()
         self.本文.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.本文.viewport().setAutoFillBackground(False)
+        self.本文.setStyleSheet("color:#241b09; background:transparent; border:none; padding:0;")
         self.本文.setPlainText(コメント.text)
         配置.addWidget(self.本文)
 
-    def 行に配置(self, 上, 固定):
+    def paintEvent(self, event):
+        shape = QPainterPath()
+        shape.addRoundedRect(QRectF(1, 10, self.width() - 2, self.height() - 20), 9, 9)
+        tip = QPainterPath()
+        y = 11 if self.下側 else self.height() - 11
+        tip.moveTo(self.矢印 - 9, y)
+        tip.lineTo(self.矢印, 1 if self.下側 else self.height() - 1)
+        tip.lineTo(self.矢印 + 9, y)
+        tip.closeSubpath()
+        with QPainter(self) as painter:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setPen(QColor("#c99c35"))
+            painter.setBrush(QColor("#fff6d9"))
+            painter.drawPath(shape.united(tip))
+
+    def 行に配置(self, 対象, 固定=False):
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, not 固定)
         親幅 = self.parentWidget().width()
         幅 = max(1, min(360, 親幅 - 24))
@@ -62,12 +83,75 @@ class コメントプレビュー(QFrame):
             測定用.setDefaultTextOption(折返し)
             測定用.setPlainText(self.本文.toPlainText())
             測定用.setTextWidth(本文幅)
-            self.本文.setFixedHeight(min(128, round(測定用.size().height()) + 4))
+            self.本文高さ = min(148, round(測定用.size().height()) + 6)
             self.作者.setFixedHeight(self.作者.heightForWidth(本文幅))
+        # 複数行を選んだときも範囲全体の外側に置き、空きが少ない場合は本文をスクロールする。
+        親高 = self.parentWidget().height()
+        上 = max(0, 対象.top() - 4)
+        下 = max(0, 親高 - 対象.bottom() - 5)
+        余白 = self.作者.height() + 37
+        self.下側 = 下 >= self.本文高さ + 余白 or 下 >= 上
+        self.本文.setFixedHeight(min(self.本文高さ, max(28, max(上, 下) - 余白)))
         self.adjustSize()
-        self.move(min(16, max(0, 親幅 - 幅)), 上)
+        x = 対象.center().x()
+        left = max(0, min(x - 55, 親幅 - 幅))
+        self.矢印 = max(18, min(x - left, 幅 - 18))
+        y = 対象.bottom() + 1 if self.下側 else 対象.top() - self.height()
+        self.move(left, max(0, min(y, 親高 - self.height())))
+        self.update()
         self.show()
         self.raise_()
+
+
+class ファイル吹き出し(QObject):
+    def __init__(self, page):
+        super().__init__(page)
+        self.page = page
+        self.tree = page.差分一覧
+        self.title = page.差分.名前
+        self.card = None
+        self.path = None
+        for widget in (self.tree.viewport(), self.title):
+            widget.setMouseTracking(True)
+            widget.installEventFilter(self)
+        self.tree.verticalScrollBar().valueChanged.connect(self.hide)
+
+    def hide(self, *_):
+        if self.card:
+            self.card.hide()
+            self.card.deleteLater()
+            self.card = None
+
+    def eventFilter(self, obj, event):
+        kind = event.type()
+        if kind in (QEvent.Type.Leave, QEvent.Type.Hide, QEvent.Type.MouseButtonPress):
+            self.hide()
+        if kind == QEvent.Type.ToolTip and self.card:
+            return True
+        if kind not in (QEvent.Type.Enter, QEvent.Type.MouseMove):
+            return False
+        if obj is self.title:
+            path = self.page.表示パス
+            rect = obj.rect()
+        else:
+            from .comparison_list import パス役割
+            item = self.tree.itemAt(event.position().toPoint())
+            path = item.data(0, パス役割) if item and not item.childCount() else None
+            rect = self.tree.visualItemRect(item) if path else QRect()
+            if path:
+                rect.setWidth(min(rect.width(), 46 + self.tree.fontMetrics().horizontalAdvance(item.text(0))))
+        if self.card and self.path == path:
+            return False
+        self.hide()
+        if path:
+            comment = self.page.本体コメント(path)
+            if comment:
+                parent = obj.window()
+                self.card = コメントプレビュー(parent, comment)
+                self.path = path
+                point = obj.mapTo(parent, rect.topLeft())
+                self.card.行に配置(QRect(point, rect.size()))
+        return False
 
 
 class コメント一覧行(QFrame):

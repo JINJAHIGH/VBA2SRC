@@ -142,6 +142,7 @@ class 差分コード(コード欄):
         self.設定 = 設定
         self.側 = 側
         self.分割ペア = None
+        self.編集時更新 = None
         self.番号列数 = 2 if 側 == "diff" else 1
         self.setFont(コード書体(設定))
         self.タブ幅を設定()
@@ -169,6 +170,7 @@ class 差分コード(コード欄):
         self.ミニマップ = ミニマップ(側=None if 側 == "diff" else 側)
         self.ミニマップ.移動.connect(self.全体から移動)
         self.番号欄 = 行番号欄(self)
+        self.viewport().setMouseTracking(True)
         self.番号幅 = 24
         self.桁数 = 2
         self.配色を反映(設定.外観 == "dark")
@@ -219,7 +221,8 @@ class 差分コード(コード欄):
             枠 = self.blockBoundingGeometry(ブロック).translated(オフセット)
             if 枠.top() >= 高さ上限:
                 break
-            yield ブロック.blockNumber(), round(枠.top()), round(枠.height())
+            if ブロック.isVisible():
+                yield ブロック.blockNumber(), round(枠.top()), round(枠.height())
             ブロック = ブロック.next()
 
     def スクロール更新(self, 矩形, 移動量):
@@ -341,12 +344,34 @@ class 差分コード(コード欄):
         self.桁数 = len(str(最大番号))
         # QtはUnicodeの行区切りを改行扱いする。1差分行を必ず1ブロックに保つ。
         本文 = "\n".join(行[3].translate({0x0D: 32, 0x2028: 32, 0x2029: 32}) for 行 in 行一覧)
-        self.setPlainText(本文)
+        if not self.編集時更新:
+            self.setPlainText(本文)
         self.番号欄を配置()
         self.ミニマップ.行を設定(行一覧)
+        if self.編集時更新:
+            self.表示位置を更新()
+            return
         最初 = next((行 for 行, 内容 in enumerate(行一覧) if 内容[0] not in {"同一", "空き"}), 0)
         self.verticalScrollBar().setValue(max(0, 最初 - 2))
         self.表示位置を更新()
+
+    def 行を絞る(self, 絞る):
+        文書 = self.document()
+        変更 = False
+        行 = 文書.begin()
+        while 行.isValid():
+            i = 行.blockNumber()
+            表示 = not 絞る or i >= len(self.差分行) or self.差分行[i][0] != "同一"
+            if 行.isVisible() != 表示:
+                行.setVisible(表示)
+                行.setLineCount(int(表示))
+                変更 = True
+            行 = 行.next()
+        if 変更:
+            文書.markContentsDirty(0, 文書.characterCount())
+            文書.documentLayout().requestUpdate()
+            self.viewport().update()
+            self.表示位置を更新()
 
     def コメントを表示(self, コメント, 対応行=None):
         self.プレビューを片付ける()
@@ -366,6 +391,20 @@ class 差分コード(コード欄):
         self.ミニマップ.コメント行を設定(self.行のコメント)
         self.表示位置を更新()
 
+    def mouseMoveEvent(self, event):
+        super().mouseMoveEvent(event)
+        if not self.範囲 or event.buttons() or self.印を隠す:
+            self.ホバー(None)
+            return
+        cursor = self.cursorForPosition(event.position().toPoint())
+        row, col = cursor.blockNumber(), cursor.positionInBlock()
+        self.ホバー(next((ref for ref, ranges in self.範囲.items()
+                         if any(i == row and a <= col <= b for i, a, b in ranges)), None))
+
+    def leaveEvent(self, event):
+        self.ホバー(None)
+        super().leaveEvent(event)
+
     def ホバー(self, 位置):
         if 位置 != self.ホバー位置:
             self.ホバー位置 = 位置
@@ -376,6 +415,8 @@ class 差分コード(コード欄):
         self.表示位置を更新()
 
     def 検索位置へ移動(self, 行, 列):
+        if not 0 <= 行 < len(self.差分行):
+            return
         # カーソルで横方向も表示し、縦方向は行を中央に寄せる。
         ブロック = self.document().findBlockByNumber(行)
         カーソル = QTextCursor(ブロック)
@@ -406,7 +447,7 @@ class 差分コード(コード欄):
     def プレビューを配置(self, 表示):
         # 表示行からカードの座標を毎回求める。クリックで固定しても同じカードを再利用する。
         必要 = {
-            位置: 上 + 高さ
+            位置: 行
             for 行, 上, 高さ in 表示 if self.isVisible()
             for 位置 in self.行のコメント.get(行, ())
             if 位置 in (self.ホバー位置, self.一時表示) or self.固定されている(位置)
@@ -415,10 +456,23 @@ class 差分コード(コード欄):
             カード = self.プレビュー.pop(位置)
             カード.hide()
             カード.deleteLater()
-        for 位置, 上 in 必要.items():
+        for 位置, 行 in 必要.items():
             if 位置 not in self.プレビュー:
-                self.プレビュー[位置] = コメントプレビュー(self.viewport(), self.コメント[位置])
-            self.プレビュー[位置].行に配置(上, self.固定されている(位置))
+                self.プレビュー[位置] = コメントプレビュー(self.window(), self.コメント[位置])
+            範囲 = self.範囲[位置]
+            行, 左, 右 = 範囲[0]
+            始点 = self.document().findBlockByNumber(行)
+            if not 始点.isValid():
+                continue
+            cursor = QTextCursor(始点)
+            cursor.setPosition(始点.position() + min((左 + 右) // 2, 始点.length() - 1))
+            rect = self.cursorRect(cursor)
+            rect.moveLeft(max(12, min(rect.x(), self.viewport().width() - 12)))
+            終点 = self.document().findBlockByNumber(範囲[-1][0])
+            if 終点.isValid():
+                rect.setBottom(min(self.viewport().height(), self.cursorRect(QTextCursor(終点)).bottom()))
+            rect.moveTopLeft(self.viewport().mapTo(self.window(), rect.topLeft()))
+            self.プレビュー[位置].行に配置(rect, self.固定されている(位置))
 
     def hideEvent(self, イベント):
         self.プレビューを片付ける()
@@ -442,12 +496,19 @@ class 差分コード(コード欄):
         return ("diff", 番号 + 1, 0, 番号 + 1, len(本文)) if 番号 is not None else None
 
     def 選択範囲(self, 側=None):
+        if self.編集時更新:
+            self.編集時更新()
         選択 = self.textCursor()
         if not self.差分行 or not 選択.hasSelection():
             return None
         始点, 終点 = 選択.selectionStart(), 選択.selectionEnd()
         最初 = self.document().findBlock(始点)
         最後 = self.document().findBlock(終点)
+        if 最後.blockNumber() >= len(self.差分行):
+            最後 = 最後.previous()
+            if not 最後.isValid() or 最初.blockNumber() > 最後.blockNumber():
+                return None
+            終点 = 最後.position() + 最後.length() - 1
         側 = 側 or self.側
         if 側 != "diff" and not any(self.差分行[最初.blockNumber()][1:3]):
             側 = "diff"
@@ -472,7 +533,7 @@ class 差分コード(コード欄):
             return 側, 開始行, 開始列, 終了行, 終了列
         return None
 
-    def 表のセル(self, 行):
+    def 表のセル(self, 行, 切出し=None):
         種類, 旧, 新, 本文 = self.差分行[行]
         背景 = self.色.get(種類)
         地色 = 背景.name() if 背景 else ("#202124" if self.ダーク else "#ffffff")
@@ -489,7 +550,8 @@ class 差分コード(コード欄):
 
         部分 = []
         強調 = self.文字差分.get(行, ())
-        境界 = {0, len(本文)}
+        開始, 終了 = 切出し or (0, len(本文))
+        境界 = {0, len(本文), 開始, 終了}
         for 左, 右 in 強調:
             境界.update((左, 右))
         色分け = {}
@@ -505,6 +567,8 @@ class 差分コード(コード欄):
         for 左, 右 in zip(sorted(境界), sorted(境界)[1:]):
             if 左 in 色分け:
                 終端, 色 = 色分け[左]
+            if 左 < 開始 or 右 > 終了:
+                continue
             断片 = 表示(本文[左:右])
             if 左 < 終端:
                 断片 = f'<font color="{色}">{断片}</font>'
@@ -513,22 +577,43 @@ class 差分コード(コード欄):
                 断片 = f'<b><span style="background-color:{色名}">{断片}</span></b>'
             部分.append(断片)
         内容 = "".join(部分).replace("\t", "&nbsp;" * タブ桁数)
-        原文 = escape(本文).replace("\t", "&#9;")
+        if 切出し is not None:
+            番号 = ""
+        原文 = escape(本文[開始:終了]).replace("\t", "&#9;")
         return 番号 + (
             f'<td x:str="{原文}" style="{書式}mso-number-format:\\@;white-space:pre;'
             f'font-family:Consolas,monospace">{内容}</td>'
         )
 
     def createMimeDataFromSelection(self):
+        if self.編集時更新:
+            self.編集時更新()
         選択 = self.textCursor()
         if not 選択.hasSelection() or not self.差分行:
             return super().createMimeDataFromSelection()
         文書 = self.document()
         先頭 = 文書.findBlock(選択.selectionStart()).blockNumber()
         末尾 = 文書.findBlock(選択.selectionEnd() - 1).blockNumber()
-        return self.表データ(self.分割ペア or (self,), range(先頭, 末尾 + 1), 選択.selection().toPlainText())
+        本文 = 選択.selection().toPlainText()
+        if self.側 != "diff":
+            行一覧 = []
+            選択行 = []
+            for i in range(先頭, min(末尾 + 1, len(self.差分行))):
+                block = 文書.findBlockByNumber(i)
+                if self.差分行[i][0] == "空き" or not block.isVisible():
+                    continue
+                raw = block.text().encode("utf-16-le")
+                範囲 = tuple(len(raw[:max(0, pos - block.position()) * 2].decode("utf-16-le", "ignore"))
+                           for pos in (選択.selectionStart(), 選択.selectionEnd()))
+                選択行.append(block.text()[slice(*範囲)])
+                行一覧.append(f"<tr>{self.表のセル(i, 範囲)}</tr>")
+            終端 = "\n" if 本文.endswith("\n") else ""
+            return self.HTMLデータ(行一覧, "\n".join(選択行) + 終端)
+        return self.表データ((self,), range(先頭, 末尾 + 1), 本文)
 
     def 全文データ(self):
+        if self.編集時更新:
+            self.編集時更新()
         if self.構文元 and len(self.差分行) != len(self.構文元[0]):
             # 絞り込みで非表示の行も、全文用の文書で構文色を計算する。
             全文 = 差分コード(self.設定, None, self.側)
@@ -546,10 +631,17 @@ class 差分コード(コード欄):
 
     @staticmethod
     def 表データ(欄一覧, 行番号, 本文):
-        表 = ['<html xmlns:x="urn:schemas-microsoft-com:office:excel"><body><table>']
+        表 = []
         for 行 in 行番号:
-            セル = "".join(欄.表のセル(行) for 欄 in 欄一覧)
+            組 = [行] * len(欄一覧) if isinstance(行, int) else 行
+            セル = "".join(欄.表のセル(i) if i is not None else "<td></td><td></td>"
+                         for 欄, i in zip(欄一覧, 組, strict=True))
             表.append(f"<tr>{セル}</tr>")
+        return 差分コード.HTMLデータ(表, 本文)
+
+    @staticmethod
+    def HTMLデータ(表, 本文):
+        表.insert(0, '<html xmlns:x="urn:schemas-microsoft-com:office:excel"><body><table>')
         表.append("</table></body></html>")
         データ = QMimeData()
         データ.setText(本文)
@@ -633,6 +725,7 @@ class 差分ビュー(QWidget):
         操作.addWidget(self.表示モードボタン)
         self.絞り込み = 絞り込み
         self.操作を集約 = 操作を集約
+        self.編集時更新 = None
         self.差分のみ = チェックボックス("差分のみ表示")
         self.差分のみ.setVisible(絞り込み)
         操作.addWidget(self.差分のみ)
@@ -701,8 +794,19 @@ class 差分ビュー(QWidget):
             左右.addWidget(ペイン)
         左右.setSizes([1, 1])
         左バー, 右バー = (コード.verticalScrollBar() for コード in self.左右コード)
-        左バー.valueChanged.connect(右バー.setValue)
-        右バー.valueChanged.connect(左バー.setValue)
+        self.同期中 = False
+
+        def 同期(相手, 値):
+            if self.同期中:
+                return
+            self.同期中 = True
+            try:
+                相手.setValue(値)
+            finally:
+                self.同期中 = False
+
+        左バー.valueChanged.connect(lambda v: 同期(右バー, v))
+        右バー.valueChanged.connect(lambda v: 同期(左バー, v))
         self.コード領域.addWidget(左右)
         if self.操作を集約:
             操作.insertWidget(2, self.言語)
@@ -781,6 +885,14 @@ class 差分ビュー(QWidget):
         self.全コピー.setVisible(表示)
 
     def 全てコピー(self):
+        if self.編集時更新:
+            self.編集時更新()
+            行一覧 = [[欄.コピー対応.get(i) for 欄, i in zip(self.左右コード, 組, strict=True)]
+                   for 組 in self.コピー行]
+            本文 = "\n".join("\t".join(欄.差分行[i][3] if i is not None else ""
+                                     for 欄, i in zip(self.左右コード, 組, strict=True)) for 組 in 行一覧)
+            QApplication.clipboard().setMimeData(差分コード.表データ(self.左右コード, 行一覧, 本文))
+            return
         欄一覧 = self.表示中のコード()
         行番号 = range(len(欄一覧[0].差分行))
         本文 = "\n".join("\t".join(欄.差分行[i][3] for 欄 in 欄一覧) for i in 行番号)
@@ -830,7 +942,7 @@ class 差分ビュー(QWidget):
         self.本体配置.addWidget(self.操作領域, 1)
         self.操作領域.show()
         self.別窓案内.hide()
-        self.別窓ボタン.setEnabled(bool(self.コード.差分行))
+        self.別窓ボタン.setEnabled(bool(self.編集時更新 or self.コード.差分行))
         self.別窓ボタン.表示を設定(
             "window-restore", "別ウィンドウで表示",
             説明="コードとミニマップを別のウィンドウに移します。閉じると本体に戻ります。",
@@ -864,6 +976,8 @@ class 差分ビュー(QWidget):
         )
 
     def 次の差分へ(self):
+        if self.編集時更新:
+            self.編集時更新()
         if not self.次ボタン.isEnabled():
             return
         self.巡回案内.hide()
@@ -930,6 +1044,18 @@ class 差分ビュー(QWidget):
         左, 右 = self.行対応
         左右の行 = 左.get(行, 右.get(行))
         左右の終了 = 左.get(終了 - 1, 右.get(終了 - 1))
+        if self.編集時更新:
+            # 編集中は挿入・削除分の仮の行がないため、各文書の実際の行番号を使う。
+            for コード, 対応 in zip(self.左右コード, self.行対応, strict=True):
+                対象 = [対応[i] for i in range(行, 終了) if i in 対応]
+                コード.差分枠 = (対象[0], 対象[-1]) if 対象 else None
+                コード.強調行 = 対象[0] if 対象 else None
+                コード.番号欄.update()
+                if 対象:
+                    コード.検索位置へ移動(対象[0], 0)
+            self.差分枠固定 = True
+            self.差分枠を更新()
+            return
         for コード in self.左右コード:
             コード.差分枠 = 左右の行, 左右の終了
             コード.強調行 = 左右の行
@@ -975,7 +1101,7 @@ class 差分ビュー(QWidget):
         self.移動先 = -1
         self.次ボタンを更新()
         self.表示モードボタン.setEnabled(bool(整列.全行))
-        self.別窓ボタン.setEnabled(bool(整列.全行) or self.別窓.isVisible())
+        self.別窓ボタン.setEnabled(bool(self.編集時更新 or 整列.全行) or self.別窓.isVisible())
         self.差分枠固定 = self.差分枠ホバー = False
         self.差分枠を更新()
         絞る = self.絞り込み and self.差分のみ.isChecked()
@@ -991,8 +1117,26 @@ class 差分ビュー(QWidget):
         残す行 = set(番号一覧) if 絞る else 番号一覧
         左右番号 = [番号 for 番号, 組 in enumerate(整列.左右) if any(元 in 残す行 for 元 in 組)]
         対応 = []
+        if self.編集時更新:
+            self.コピー行 = [整列.左右[i] for i in 左右番号]
         for 列, コード in enumerate(self.左右コード):
             元の統合 = 整列.元の行(列)
+            if self.編集時更新:
+                # 入力文書に整列用の空行を挿入せず、対応表だけを更新する。
+                行一覧 = []
+                統合行 = []
+                コード.コピー対応 = {}
+                for i, row in enumerate(整列.側の行(列)):
+                    if row[0] == "空き":
+                        continue
+                    コード.コピー対応[整列.左右[i][列]] = len(行一覧)
+                    統合行.append(元の統合[i])
+                    行一覧.append(row)
+                対応.append({n: i for i, n in enumerate(統合行) if n is not None})
+                色 = {i: 整列.文字差分[n] for i, n in enumerate(統合行) if n in 整列.文字差分}
+                コード.内容を設定(行一覧, 色, 統合行)
+                コード.行を絞る(絞る)
+                continue
             統合行 = [元の統合[番号] for 番号 in 左右番号]
             対応.append({元: 行 for 行, 元 in enumerate(統合行) if 元 is not None})
             文字差分 = {行: 整列.文字差分[元] for 行, 元 in enumerate(統合行) if 元 in 整列.文字差分}

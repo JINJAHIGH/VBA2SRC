@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
     QComboBox,
+    QDialog,
     QFileDialog,
     QHBoxLayout,
     QLineEdit,
@@ -118,10 +119,14 @@ class 一括画面(QWidget):
             操作.insertWidget(操作.count() - 1, self.部分一致)
             操作.insertWidget(操作.count() - 1, ヘルプボタン("ファイル名の部分一致",
                 "フォルダ比較では同じ階層の完全一致を優先します。拡張子が同じで、短い名前（拡張子を除き4文字以上）が"
-                "長い名前に含まれる場合も比較します。例：売上集計.xlsm と 【開発】売上集計_bk.xlsm。候補が複数ある場合は確認します。"))
+                "長い名前に含まれる場合も比較します。例：売上集計.xlsm と 【開発】売上集計_bk.xlsm。Officeファイルの末尾の _bk は4文字未満でも許可します。候補が複数ある場合は確認します。"))
             操作.addWidget(ボタン("フォルダを追加…", self.フォルダを追加))
         操作.addWidget(ボタン("クリア", self.ファイル一覧.clear))
         パス配置.addWidget(self.ファイル一覧)
+        if not self.検索:
+            from .extensions import 対応形式欄
+            self.対応形式欄 = 対応形式欄(self.ファイル一覧)
+            パス配置.addWidget(self.対応形式欄)
         内容.addWidget(パス枠)
 
         if self.検索:
@@ -418,6 +423,8 @@ class 一括画面(QWidget):
         self.差分一覧.ファイル選択.connect(self.差分を表示)
         self.差分領域.addWidget(self.差分一覧)
         self.差分 = 差分ビュー(self.アプリ.設定, self.行コメントを開く, 絞り込み=True, 操作を集約=True)
+        from .line_comment import ファイル吹き出し
+        self.ファイル吹き出し = ファイル吹き出し(self)
         self.差分.巡回を設定(lambda: self.表示パス, self.次のファイルを選ぶ)
         self.検索表示パス = None
         self.検索結果 = []
@@ -487,7 +494,13 @@ class 一括画面(QWidget):
         self.コメント欄.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
         閉じる = ボタン("閉じる", self.コメント欄を切替)
         閉じる.setToolTip("コメント一覧を閉じます。")
-        横並び(内容, ラベル("コメント一覧", "section"), None, 閉じる)
+        self.コメント別窓 = QDialog(self, Qt.WindowType.Window)
+        self.コメント別窓.setWindowTitle("コメント一覧 — VBA2SRC")
+        self.コメント別窓.resize(390, 540)
+        QVBoxLayout(self.コメント別窓)
+        self.コメント別窓.finished.connect(self.コメント欄を戻す)
+        self.切離し = 丸アイコンボタン("window-restore", "コメント一覧を別ウィンドウで表示", self.コメント欄を切り離す)
+        横並び(内容, ラベル("コメント一覧", "section"), None, self.切離し, 閉じる)
         一覧, self.コメント一覧 = パネル(余白=0)
         self.コメント一覧.setSpacing(0)
         self.コメント一覧.addStretch()
@@ -737,12 +750,7 @@ class 一括画面(QWidget):
                 行一覧.append((パス, 表示名, 項目.状態, 印 if コメントあり else None))
         with QSignalBlocker(self.差分一覧):
             self.差分一覧.更新(行一覧)
-            from html import escape
-
-            for path, leaf in self.差分一覧.項目.items():
-                for ref, comment in self.ファイルのコメント(path).items():
-                    if ref.side == "file":
-                        leaf.setToolTip(0, "<pre>" + escape(leaf.toolTip(0) + "\n" + comment.text) + "</pre>")
+            self.ファイル吹き出し.hide()
         self.表示ファイル = self.差分一覧.順序()
         self.ファイルコメント.setEnabled(bool(self.表示ファイル))
         if self.表示ファイル:
@@ -760,9 +768,16 @@ class 一括画面(QWidget):
             return
         self.差分一覧.setCurrentItem(項目)
         メニュー = QMenu(self)
-        メニュー.addAction(コメント印(), "ファイル全体のコメントを追加・編集", lambda: self.行コメントを開く("file", 1))
+        名前 = "ファイル自体のコメントを編集" if self.本体コメント(self.表示パス) else "ファイル自体へコメントを追加"
+        メニュー.addAction(コメント印(), 名前, lambda: self.行コメントを開く("file", 1))
         メニュー.exec(self.差分一覧.viewport().mapToGlobal(点))
         メニュー.deleteLater()
+
+    def 本体コメント(self, パス):
+        from ..comparison_store import 行参照
+
+        if パス is not None:
+            return self.記録.コメント.get(行参照(*self.比較組, パス.as_posix(), "file", 1))
 
     def ファイルのコメント(self, パス):
         return self.記録.ファイルのコメント(*self.比較組, パス)
@@ -830,7 +845,30 @@ class 一括画面(QWidget):
             コード.固定.clear()
             コード.表示位置を更新()
 
+    def コメント欄を切り離す(self):
+        if self.コメント別窓.isVisible():
+            self.コメント別窓.close()
+            return
+        self.コメント動作.stop()
+        self.コメント欄の幅 = max(200, self.差分領域.sizes()[2])
+        self.コメント別窓.layout().addWidget(self.コメント欄)
+        self.切離し.表示を設定("window-maximize", "コメント一覧を本体に戻す")
+        self.コメント別窓.show()
+        self.コメント欄.show()
+
+    def コメント欄を戻す(self, *_):
+        self.差分領域.addWidget(self.コメント欄)
+        self.差分領域.setCollapsible(2, True)
+        self.切離し.表示を設定("window-restore", "コメント一覧を別ウィンドウで表示")
+        self.コメント欄.setVisible(self.コメント欄を開く)
+        if self.コメント欄を開く:
+            self.コメント欄を広げる(self.コメント欄の幅)
+
     def コメント欄を切替(self):
+        if self.コメント別窓.isVisible():
+            self.コメント欄を開く = False
+            self.コメント別窓.close()
+            return
         開く = not self.コメント欄を開く
         self.コメント欄を開く = 開く
         現在幅 = self.差分領域.sizes()[2]
@@ -890,7 +928,10 @@ class 一括画面(QWidget):
                 self.行コメントを開く("file", 1)
                 return
             self.差分ページ.setCurrentIndex(0)
-            if self.差分.差分のみ.isChecked() and not any(位置 in 欄.範囲 for 欄 in self.差分.表示中のコード()):
+            if self.差分.差分のみ.isChecked() and not any(
+                位置 in 欄.範囲 and 欄.document().findBlockByNumber(欄.範囲[位置][0][0]).isVisible()
+                for 欄 in self.差分.表示中のコード()
+            ):
                 self.差分.差分のみ.setChecked(False)
             for コード in self.差分.表示中のコード():
                 if 範囲 := コード.範囲.get(位置):

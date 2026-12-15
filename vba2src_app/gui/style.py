@@ -113,8 +113,6 @@ def 外観を適用(設定):
     書体.setPointSize(設定.画面サイズ)
     アプリ.setFont(書体)
     リンク = "#ffda75" if ダーク else "#825500"
-    コメント面 = "rgba(55, 49, 33, 216)" if ダーク else "rgba(255, 249, 233, 211)"
-    コメント枠 = "#7f6738" if ダーク else "#d8b75b"
     成功, 注意, エラー = ("#81d7a2", "#ffda75", "#ff9298") if ダーク else ("#20723b", "#8a5d00", "#ad2730")
     アプリ.setStyleSheet(f"""
         QWidget#sidebar {{ background: {サイド}; border-right: 1px solid {枠}; }}
@@ -214,7 +212,7 @@ def 外観を適用(設定):
         QTabBar::tab:hover {{ color: {文字}; }}
         QTabBar::tab:selected {{ color: {文字}; font-weight: 700; }}
         QTabBar::tab:disabled {{ color: {補助}; }}
-        QFrame#commentCard {{ background: {コメント面}; border: 1px solid {コメント枠}; border-radius: 10px; }}
+        QFrame#commentCard {{ background: transparent; border: none; }}
         QFrame#commentCard QPlainTextEdit {{ background: transparent; padding: 0; border: none; }}
         QFrame#commentRow {{ border-bottom: 1px solid {枠}; }}
         QPushButton#commentLink {{ color: {リンク}; background: transparent; border: none;

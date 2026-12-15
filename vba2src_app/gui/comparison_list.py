@@ -42,10 +42,12 @@ def ファイル種別(パス):
 def 種類アイコン(文字, 色):
     if not 文字:
         return icon("file-code", "#8694aa")
-    画像 = QPixmap(40, 40)
+    画像 = QPixmap(160, 160)
     画像.fill(Qt.GlobalColor.transparent)
     with QPainter(画像) as 筆:
+        筆.scale(4, 4)
         筆.setRenderHint(QPainter.RenderHint.Antialiasing)
+        筆.setRenderHint(QPainter.RenderHint.TextAntialiasing)
         if 文字 == "変更":
             筆.setPen(QPen(QColor("#d0a00d"), 4))
             筆.setBrush(Qt.GlobalColor.white)
@@ -62,9 +64,11 @@ def 種類アイコン(文字, 色):
             書体.setPixelSize({1: 26, 2: 21}.get(len(文字), 15))
             筆.setFont(書体)
             筆.setPen(Qt.GlobalColor.white)
-            筆.drawText(画像.rect(), Qt.AlignmentFlag.AlignCenter, 文字)
-    画像.setDevicePixelRatio(2)
-    return QIcon(画像)
+            筆.drawText(QRect(0, 0, 40, 40), Qt.AlignmentFlag.AlignCenter, 文字)
+    result = QIcon()
+    for size in (16, 20, 24, 32, 40, 48, 64, 80):
+        result.addPixmap(画像.scaled(size, size, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+    return result
 
 
 class 比較ツリー(QTreeWidget):
