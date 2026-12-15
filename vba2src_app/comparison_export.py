@@ -31,7 +31,7 @@ def export_html(folder, settings, record, pair, show_all, selected, visible=None
     try:
         現在の比較をHTML保存(path, record, base, target, 全件=show_all or visible is not None, 選択=selected,
                       他の対象=others if visible is None else (), 差分=visible, 絞込出力=visible is not None,
-                      accent=settings.アクセントカラー)
+                      accent=settings.アクセントカラー, 表示既定=(settings.表の差分のみ, settings.コードの差分のみ))
     except Exception:
         path.unlink(missing_ok=True)
         raise

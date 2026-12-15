@@ -8,7 +8,7 @@ function setupReport(report, links, refresh) {
   const info=JSON.parse(report.querySelector('.source-info').textContent);
   const source=link=>info[link.hash.slice(1)];
   const options=add(tools,'details');
-  add(options,'summary','並び順・絞り込み');
+  add(options,'summary','絞り込み');
   const type=add(options,'select'),order=add(options,'select');
   type.setAttribute('aria-label','種類');
   type.add(new Option('すべての種類',''));
@@ -30,9 +30,7 @@ function setupReport(report, links, refresh) {
     for(const link of links)link.parentNode.parentNode.append(link.parentNode);
     refresh();
   };
-  const diffLabel=add(options,'label'),diffOnly=add(diffLabel,'input');
-  diffOnly.type='checkbox';diffLabel.append(' 差分のみ');
-  diffOnly.onchange=()=>{report.classList.toggle('changes-only',diffOnly.checked);refresh()};
+  tools.append(list.querySelector('label'));
   const path=search(tools,'ファイル名を検索',q=>{query=q;refresh()});
   const status=add(tools,'select');
   status.setAttribute('aria-label','絞り込み');
@@ -66,7 +64,7 @@ function setupReport(report, links, refresh) {
   }
   find.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)next()};
   button(tools,'次を検索',next);
-  button(tools,'解除',()=>{query=code=path.value=find.value=status.value=counter.textContent=type.value='';diffOnly.checked=false;report.classList.remove('changes-only');order.selectedIndex=0;order.onchange()});
+  button(tools,'解除',()=>{query=code=path.value=find.value=status.value=counter.textContent=type.value='';order.selectedIndex=0;order.onchange()});
   function modal(title){
     const dialog=add(document.body,'dialog',null,'rv rv-modal');
     const bar=add(dialog,'div',null,'rv-bar');
@@ -77,7 +75,15 @@ function setupReport(report, links, refresh) {
     return dialog;
   }
   button(panel,'ファイル別の処理結果',()=>{
-    const d=modal('ファイル別の処理結果');
+    const child=window.open('','_blank','popup,width=900,height=600');
+    if(!child)return;
+    window.addEventListener('pagehide',()=>child.close(),{once:true});
+    child.document.title='ファイル別の処理結果';
+    child.document.head.append(document.querySelector('style').cloneNode(true));
+    const d=child.document.body;
+    d.className='rv';
+    d.style.padding='16px';
+    add(d,'h2',child.document.title);
     grid(d,['ファイル','状態','理由'],JSON.parse(report.querySelector('.process-results').textContent));
   });
   for(const link of links){
@@ -94,7 +100,8 @@ function setupReport(report, links, refresh) {
       const bar=add(d,'div',null,'rv-bar'),kind=add(bar,'select'),label=add(bar,'label'),only=add(label,'input');
       kind.setAttribute('aria-label','シート項目');
       for(const name of new Set(['すべて','シート情報',...rows.map(x=>x[1])]))kind.add(new Option(name,name));
-      only.type='checkbox';only.checked=true;label.append(' 差分のみ');
+      only.type='checkbox';const mainOnly=art.querySelector('.only');
+      only.checked=mainOnly.checked;label.append(' 差分のみ');
       const box=add(d,'div'),info=add(d,'pre');
       function draw(){
         box.replaceChildren();
@@ -108,7 +115,8 @@ function setupReport(report, links, refresh) {
           if(c>2&&row[1]==='値'&&row[c].startsWith('"'))try{return JSON.parse(row[c])}catch{}
         });
       }
-      only.onchange=kind.onchange=draw;
+      only.onchange=()=>{mainOnly.checked=only.checked;mainOnly.onchange();draw()};
+      kind.onchange=draw;
       draw();
     });
   }
@@ -120,4 +128,57 @@ function setupReport(report, links, refresh) {
     (!type.value||String(source(link)[0])===type.value)&&
     (!status.value||status.value===link.parentNode.dataset.status||status.value==='comment'&&
     article(link).querySelector('.line-comment'));
+}
+
+// 元の構文色は残し、言語を手動変更したときだけトークンを作り直す。
+function setupLanguage(article) {
+  const menu=article.querySelector('.language');
+  const keywords={
+    VBA:'sub end function public private dim as integer long string set new if then else for each to next option explicit true false nothing return const select case while do loop byval byref exit with object variant',
+    SQL:'select from where order by group having insert into values delete update set join left right outer on as case when then else end null is not and or distinct union create table alter drop limit',
+    JSON:'true false null',
+    Python:'def return if elif else for in while break continue class try except finally import from as with true false none not and or lambda yield async await pass',
+    JavaScript:'let var const function for if else break continue case switch new class extends return true false null undefined this async await import export from try catch finally throw'
+  };
+  for(const name of [...Object.keys(keywords),'プレーンテキスト']) {
+    if(name!==menu.options[0].text)menu.add(new Option(name,name));
+  }
+  menu.onchange=()=>{
+    article.querySelectorAll('.manual-syntax').forEach(s=>s.replaceWith(...s.childNodes));
+    article.querySelectorAll('[data-original-token]').forEach(s=>{
+      s.className=s.dataset.originalToken;
+      delete s.dataset.originalToken;
+    });
+    if(!menu.selectedIndex)return;
+    for(const s of article.querySelectorAll('[class^="syntax-"]')){
+      s.dataset.originalToken=s.className;s.className='';
+    }
+    const name=menu.value;
+    if(!keywords[name])return;
+    const words=new Set(keywords[name].split(' '));
+    const tokens= name==='VBA'? /'.*|"(?:[^"]|"")*"|\w+/g :
+      name==='SQL'? /--.*|'(?:[^']|'')*'|"[^"]*"|\w+/g :
+      /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\/.*|#.*|\w+/g;
+    for(const code of article.querySelectorAll('td.code code')){
+      const walker=document.createTreeWalker(code,NodeFilter.SHOW_TEXT), nodes=[];
+      for(let t=walker.nextNode();t;t=walker.nextNode())if(!t.parentElement.closest('button'))nodes.push(t);
+      for(const t of nodes){
+        const fragment=document.createDocumentFragment();
+        let last=0;
+        for(const match of t.data.matchAll(tokens)){
+          const v=match[0];
+          const color=words.has(v.toLowerCase())?'keyword':
+            /^(--|#|\/\/)/.test(v)||(name==='VBA'&&v[0]==="'")?'comment':
+            /^["']/.test(v)?'string':null;
+          if(!color)continue;
+          const span=document.createElement('span');
+          span.className='syntax-'+color+' manual-syntax';
+          span.textContent=v;
+          fragment.append(t.data.slice(last,match.index),span);
+          last=match.index+v.length;
+        }
+        if(last){fragment.append(t.data.slice(last));t.replaceWith(fragment)}
+      }
+    }
+  };
 }

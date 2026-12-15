@@ -60,10 +60,11 @@
 .list-header .rv-bar{gap:5px}
 .list-header .rv button{padding:4px 8px}
 
-.list-header details{width:100%}
+.list-header details[open]{width:100%}
+.list-header .rv-bar>label{font-size:.82rem;margin:0}
 .list-header summary{cursor:pointer;color:var(--rv-accent)}
 .list-header details select{display:block;width:100%;margin-top:6px}
-.changes-only tr[data-kind=equal]:not(:has(.comment-marker)){display:none}
+.changes-only tr[data-kind=equal]{display:none}
 .rv-modal .rv-popup{color:CanvasText}
 
 .rv-code{display:flex;gap:8px;margin-top:10px}

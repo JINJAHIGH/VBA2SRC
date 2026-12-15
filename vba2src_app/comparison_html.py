@@ -7,7 +7,7 @@ from datetime import datetime
 from html import escape
 from itertools import tee
 
-from .comparison_sources import 元ファイルの一覧
+from .comparison_sources import ファイル種別, 元ファイルの一覧
 from .comparison_store import コメント範囲を割り当て, ファイルを書き出す, 日本日時を表示, 比較日時を取得
 from .diff_rows import タブ桁数, 変更の種類, 変更ブロック, 差分を整列, 差分一覧を取得
 from .fontawesome import svg
@@ -124,7 +124,7 @@ tr:has(.comment-anchor) td, .split-view tr.has-marker td { padding-top: 18px; }
 }
 .comment-range.empty.is-lit::before { content: " "; }
 .comment-range.is-lit .changed-text { background: transparent; }
-.line-comment.is-pinned { pointer-events: auto; overflow: auto; }
+.line-comment.is-pinned { pointer-events: auto; overflow: visible; }
 .line-comment.is-outside { visibility: hidden; }
 .comment-close { display: none; width: 18px; height: 18px; margin-inline-start: 8px; }
 .line-comment.is-pinned .comment-close { display: grid; float: right; }
@@ -148,8 +148,25 @@ article { overflow: clip; scroll-margin-top: var(--report-top, 0px); margin-bott
 .file-title { display:flex; align-items:center; gap:6px; min-width:0; }
 .counts { display: flex; gap: 8px; color: var(--muted); white-space: nowrap; }
 .table-wrap { overflow: auto; }
-.diff-controls { display: flex; align-items: center; gap: 8px; }
-button[id$="open-comments"] { background:#ffdb64; color:#402f00; border-color:#d7ab28; }
+.diff-controls { display:flex; flex:1 0 100%; align-items:center; flex-wrap:wrap; gap:8px; }
+.diff-controls .next-diff { margin-left:auto; }
+.diff-controls .diff-mode { order:1; }
+.diff-controls .detach { order:2; }
+.diff-controls .language { order:3; max-width:10em; }
+.diff-controls button { position:relative; }
+.type-icon { display:inline-grid; place-items:center; flex:none; width:24px; height:24px; border-radius:5px; color:white; font:bold 10px "Segoe UI",sans-serif; }
+.detached nav,.detached .detach,.detached .report dl,.detached .report h1 { display:none; }
+.detached main { grid-template-columns:minmax(0,1fr) auto; padding:6px; }
+.detached header.report { padding:2px 10px; }
+.detached .report-actions { margin:0; }
+.comment-range { outline:1px dotted #dba600; outline-offset:-1px; }
+.note-menu { position:fixed; z-index:30; padding:5px; border-radius:8px; background:var(--panel); box-shadow:0 3px 16px #0004; }
+.note-menu button { display:block; width:100%; text-align:left; }
+.file-title .comment-marker { color:#dfa300; }
+.line-comment::after { content:""; position:absolute; left:var(--tip,18px); top:-7px; width:12px; height:12px; transform:rotate(45deg); background:#fff6d9; border:solid #d4a63e; border-width:1px 0 0 1px; }
+.line-comment.above::after { top:auto; bottom:-7px; transform:rotate(225deg); }
+.line-comment p { max-height:40vh; overflow:auto; }
+button[id$="open-comments"] { background:#ffecaa; color:#402f00; border-color:#dfbf63; }
 .copy-all { display: flex; align-items: center; gap: 5px; padding: 2px 8px; white-space: nowrap; }
 .copy-all svg { width: 14px; height: 14px; }
 .diff-mode, .next-diff, .copy-code, .sidebar-header .icon-button { position: relative; }
@@ -201,13 +218,13 @@ tr.is-current-change:not(:has(+ .is-current-change)) { --box-bottom: -2px; }
 .split-pane[data-side="old"] .num { right: 0; border-left: 1px solid var(--line); border-right: 0; }
 .split-pane[data-side="new"] .num { left: 0; }
 .count-comment { color: var(--comment-ink); background: var(--comment); border-radius: 4px; padding: 0 4px; }
-.line-comment { position: fixed; z-index: 2; width: max-content; max-width: min(360px, calc(100vw - 16px));
-                max-height: calc(100vh - 16px); overflow: hidden; padding: 8px 10px;
+.line-comment { position: fixed; z-index: 20; width: max-content; max-width: min(360px, calc(100vw - 16px));
+                max-height: calc(100vh - 16px); overflow: visible; padding: 8px 10px;
                 border: 1px solid var(--comment-line); border-radius: 10px; box-shadow: 0 5px 18px #0003;
-                color: var(--ink); background: var(--comment-glass); text-align: start; white-space: normal;
+                color:#241b09; background:#fff6d9; border-color:#d4a63e; text-align: start; white-space: normal;
                 backdrop-filter: blur(8px);
                 pointer-events: none; }
-.line-comment header { color: var(--comment-ink); font-size: .8rem; font-weight: 600; overflow-wrap: anywhere; }
+.line-comment header { color:#72520a; font-size: .8rem; font-weight: 600; overflow-wrap: anywhere; }
 .line-comment p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .back-to-top { position: fixed; z-index: 5; bottom: 18px; display: grid; place-items: center;
                width: 38px; height: 38px; border-radius: 50%; padding: 0; border: 0;
@@ -339,7 +356,7 @@ function initComparison(report) {
     hovered = id;
     refreshComment(id);
   }
-  markers.forEach(marker => {
+  function bindMarker(marker) {
     marker.addEventListener('pointerenter', event => {
       if (event.pointerType !== 'touch') showComment(marker);
     });
@@ -353,22 +370,35 @@ function initComparison(report) {
       if (pinned.has(id)) pinned.delete(id); else pinned.add(id);
       refreshComment(id);
     });
+  }
+  markers.forEach(bindMarker);
+  report.addEventListener('pointerover', e => {
+    const span = e.target.closest('.comment-range');
+    if (span) showComment(markerFor(span.dataset.comments.split(' ')[0]));
   });
+  report.addEventListener('pointerout', e => {
+    if (e.target.closest('.comment-range')) hideComment();
+  });
+  function positionNote(card, rect) {
+    const x = (rect.left + rect.right)/2;
+    const left = Math.max(8, Math.min(x-40,innerWidth-card.offsetWidth-8));
+    const above = rect.bottom+card.offsetHeight+14>innerHeight && rect.top>innerHeight-rect.bottom;
+    card.classList.toggle('above',above);
+    card.style.setProperty('--tip',Math.max(9,Math.min(x-left-6,card.offsetWidth-22))+'px');
+    card.style.left = left+'px';
+    card.style.top = Math.max(8,Math.min(innerHeight-card.offsetHeight-8,
+      above ? rect.top-card.offsetHeight-10 : rect.bottom+10))+'px';
+  }
   function placeCard(card) {
     // 座標は本文中の吹き出しから取り、固定中もページとコード欄のスクロールに追従させる。
     const marker = markerFor(card.id);
-    const anchor = marker.getBoundingClientRect();
-    const rowAnchor = marker.parentElement.getBoundingClientRect();
-    const table = (card.closest('.table-wrap') || card.closest('article')).getBoundingClientRect();
-    const row = (card.closest('tr') || marker).getBoundingClientRect();
-    const outside = !marker.parentElement.getClientRects().length
-      || (card.dataset.side !== 'file' && row.bottom <= codeTop()) || row.top >= innerHeight;
+    const spans = (ranges.get(card.id)||[]).filter(el => el.getClientRects().length);
+    const rect = (spans[0] || marker).getBoundingClientRect();
+    const end = spans.length ? spans.at(-1).getBoundingClientRect() : rect;
+    const top = card.dataset.side === 'file' ? 0 : codeTop();
+    const outside = !rect.height || end.bottom <= top || rect.top >= innerHeight;
     card.classList.toggle('is-outside', outside);
-    if (outside) return;
-    const x = anchor.width ? anchor.right : rowAnchor.left;
-    const y = anchor.height ? anchor.bottom : rowAnchor.top;
-    card.style.left = Math.max(8, Math.min(x + 9, table.right - 8, innerWidth - card.offsetWidth - 8)) + 'px';
-    card.style.top = Math.max(codeTop(), y + 5) + 'px';
+    if (!outside) positionNote(card, {left:rect.left,right:rect.right,top:Math.max(rect.top,top),bottom:end.bottom});
   }
 
   let placementFrame = 0;
@@ -510,7 +540,9 @@ function initComparison(report) {
   report.querySelectorAll('.sidebar-list a').forEach(link => link.addEventListener('click', event => {
     event.preventDefault();
     const card = document.getElementById(link.hash.slice(1));
-    selectFile(card.closest('article').id);
+    const article = card.closest('article');
+    if (card.closest('tr')?.dataset.kind === 'equal') article.querySelector('.only').checked = false;
+    selectFile(article.id,true);
     dismissPreview();
     preview = card.id;
     refreshComment(card.id);
@@ -580,7 +612,7 @@ function initComparison(report) {
     const current = activeArticle;
     if (!current) return;
     current.querySelector('.diff-end').hidden = true;
-    const visible = articles.filter((article, index) => !fileLinks[index].closest('li').hidden);
+    const visible = detached ? [current] : articles.filter((article, index) => !fileLinks[index].closest('li').hidden);
     const start = visible.indexOf(current);
     for (let offset = 0; offset <= visible.length; offset++) {
       const article = visible[(start + offset) % visible.length];
@@ -608,6 +640,11 @@ function initComparison(report) {
   function copyTable(article, range, pane) {
     const tables = pane ? [pane] : [...article.querySelectorAll(mode === 'split'
       ? '.split-pane .table-wrap table' : '.inline-view table')];
+    const selectionOnly = range && mode==='split';
+    if(selectionOnly) {
+      const selected = tables.find(t => t.contains(range.startContainer));
+      if(selected)tables.splice(0,tables.length,selected);
+    }
     const theme = getComputedStyle(article);
     const color = name => theme.getPropertyValue('--' + name).trim();
     const tab = ' '.repeat(Number(color('tab-size')) || 4);
@@ -620,11 +657,16 @@ function initComparison(report) {
     function appendCode(target, node) {
       for (const part of node.childNodes) {
         if (part.nodeType === Node.TEXT_NODE) {
-          const text = part.data.replace(/\t/g, tab);
+          if(selectionOnly && !range.intersectsNode(part))continue;
+          const value = selectionOnly ? part.data.slice(
+            part===range.startContainer?range.startOffset:0,
+            part===range.endContainer?range.endOffset:part.length) : part.data;
+          const text = value.replace(/\t/g, tab);
           target.append(text.replace(/ {2,}|^ (?=.)/g, spaces =>
             spaces.length === 1 && (part.previousSibling || node.tagName !== 'CODE')
               ? spaces : '\u00a0'.repeat(spaces.length)));
         } else if (part.matches('span:not(.comment-anchor)')) {
+          if(selectionOnly && !range.intersectsNode(part))continue;
           const syntax = part.className.startsWith('syntax-');
           const token = document.createElement(syntax ? 'font' : part.matches('.changed-text') ? 'b' : 'span');
           if (syntax) {
@@ -651,15 +693,16 @@ function initComparison(report) {
         const kind = source.dataset.kind;
         const fill = color(i ? fills[kind] || 'panel' : 'field');
         for (const cell of source.cells) {
-          const td = row.insertCell();
           const code = cell.querySelector('code');
+          if(selectionOnly && !code)continue;
+          const td = row.insertCell();
           const align = cell.matches('.num') ? 'right' : cell.matches('.sign') ? 'center' : 'left';
           td.setAttribute('bgcolor', fill);
           td.style.cssText = 'background-color:' + fill + ';color:' + color(i ? 'ink' : 'muted')
             + ';text-align:' + align + ';font-family:Consolas,monospace;white-space:pre';
           if (code) {
             appendCode(td, code);
-            td.setAttribute('x:str', code.textContent);
+            td.setAttribute('x:str', selectionOnly ? td.textContent : code.textContent);
             td.setAttribute('style', td.style.cssText + 'mso-number-format:\\@');
           } else {
             td.textContent = cell.textContent;
@@ -713,10 +756,191 @@ function initComparison(report) {
     label.textContent = copied ? 'コピーしました' : 'コピー失敗';
     setTimeout(() => { label.textContent = '全てコピー'; }, 1800);
   }
+  // 出力済みファイルを変更せず、閲覧中のメモを両表示に反映する。
+  function editNote(article,title,old,label,selection=[]) {
+    let card = old && document.getElementById(old.dataset.comment);
+    const value = prompt(label+'のコメント（この画面を閉じると変更は消えます）',card?.querySelector('p').textContent||'');
+    if(!value?.trim()) return;
+    if(card) {
+      card.querySelector('p').textContent=value;
+      const previewEntry=previews.find(([a])=>a.hash==='#'+card.id);
+      if(previewEntry) {previewEntry[0].textContent=value; previewEntry[1]=value}
+      return card;
+    }
+    card=document.createElement('aside');
+    card.id=article.id+'-note-'+comments.length;
+    card.className='line-comment';
+    card.dataset.side=title?'file':'diff';
+    card.hidden=true;
+    const head=document.createElement('header'),body=document.createElement('p');
+    head.textContent=label+' ・ 一時コメント';
+    body.textContent=value;
+    card.append(head,body);
+    comments.push(card);
+    const id=card.id;
+    function mark(node,suffix) {
+      const holder=document.createElement('span'), b=document.createElement('button');
+      b.className='comment-marker';
+      b.dataset.comment=id;
+      b.id=id+suffix+'-marker';
+      b.setAttribute('aria-label','コメントを固定または解除');
+      b.append(report.querySelector('.bubble-icon').content.cloneNode(true));
+      bindMarker(b);
+      markers.push(b);
+      if(title)b.style.position='static';else holder.className='comment-anchor';
+      holder.append(b);
+      if(title)node.append(holder);else node.prepend(holder);
+      if(!suffix)(title?holder:node.closest('td')).append(card);
+    }
+    if(title)mark(title,'');
+    else {
+      const spans=[];
+      for(const [i,{source,start,end}] of selection.entries()) {
+        for(const row of article.querySelectorAll('[data-diff-row="'+source+'"],[data-source-row="'+source+'"]')) {
+          const code=row.querySelector('code');
+          const walker=document.createTreeWalker(code,NodeFilter.SHOW_TEXT);
+          let pos=0;
+          const pieces=[];
+          for(let t=walker.nextNode();t;t=walker.nextNode()) {
+            if(t.parentElement.closest('button'))continue;
+            const lo=Math.max(0,start-pos),hi=Math.min(t.length,end-pos);
+            if(lo<hi)pieces.push([t,lo,hi]);
+            pos+=t.length;
+          }
+          for(const [t,lo,hi] of pieces) {
+            const r=document.createRange(),span=document.createElement('span');
+            r.setStart(t,lo);r.setEnd(t,hi);
+            span.className='comment-range';span.dataset.comments=id;
+            r.surroundContents(span);spans.push(span);
+          }
+          if(!i)mark(code,row.dataset.diffRow?'':'-'+row.closest('.split-pane').dataset.side);
+        }
+      }
+      ranges.set(id,spans);
+    }
+    const list=sidebar.querySelector('ol'),item=document.createElement('li'),a=document.createElement('a');
+    list.querySelector('.notice')?.remove();
+    a.href='#'+id;a.textContent=value;
+    item.append(a);list.append(item);previews.push([a,value]);
+    sidebar.querySelector('.count-comment').textContent=comments.length;
+    report.querySelector('.report-actions').hidden=false;
+    let count=article.querySelector('.count-comment');
+    if(!count){count=document.createElement('b');count.className='count-comment';article.querySelector('.counts').append(count)}
+    count.textContent=Number(count.textContent)+1;
+    const link=fileLinks.find(l=>l.hash==='#'+article.id);
+    if(!link.querySelector('.file-comment')){
+      const icon=document.createElement('span');icon.className='file-comment';
+      icon.append(report.querySelector('.bubble-icon').content.cloneNode(true));link.prepend(icon);
+    }
+    updateMode();
+    return card;
+  }
+  document.addEventListener('keydown',e=>{
+    if(report.hidden||!activeArticle||!e.ctrlKey||e.code!=='Space'||e.isComposing)return;
+    const sel=getSelection();
+    if(!sel.rangeCount)return;
+    const range=sel.getRangeAt(0),root=range.startContainer.parentElement.closest('.table-wrap');
+    if(!root||!activeArticle.contains(root)||!root.contains(range.endContainer))return;
+    e.preventDefault();
+    if(e.repeat)return;
+    const parts=[];
+    for(const code of root.querySelectorAll('td.code code')) {
+      if(!range.intersectsNode(code)||!code.getClientRects().length)continue;
+      const row=code.closest('tr'),source=row.dataset.diffRow||row.dataset.sourceRow;
+      if(!source)continue;
+      function offset(node,n,fallback){
+        if(sel.isCollapsed||!code.contains(node))return fallback;
+        const r=document.createRange();r.selectNodeContents(code);r.setEnd(node,n);return r.toString().length;
+      }
+      parts.push({source,start:offset(range.startContainer,range.startOffset,0),end:offset(range.endContainer,range.endOffset,code.textContent.length)});
+    }
+    if(parts.length)editNote(activeArticle,null,null,'選択範囲',parts);
+  });
+  const detached = window.name.startsWith('vba2src-view-');
+  if(detached) {
+    report.classList.add('detached');
+    mode = window.name.startsWith('vba2src-view-split-') ? 'split' : mode;
+  }
+  function detach(article) {
+    const child = window.open(location.href.split('#')[0]+'#'+article.id,
+      'vba2src-view-'+mode+'-'+article.id, 'popup,width=1100,height=740');
+    if(child) window.addEventListener('pagehide',()=>child.close(),{once:true});
+  }
   function copyCode(button) {
     return copyAll(button, button.closest('.table-wrap').querySelector('table'));
   }
+  for (const link of fileLinks) {
+    const article = document.getElementById(link.hash.slice(1));
+    const title = article.querySelector('.file-title');
+    const marker = () => title.querySelector('.comment-marker');
+    title.onpointerenter = () => { if(marker()) showComment(marker()); };
+    title.onpointerleave = hideComment;
+    const bubble = document.createElement('aside');
+    bubble.className = 'line-comment';
+    link.onpointerenter = () => {
+      if(!link.dataset.note)return;
+      bubble.textContent = link.dataset.note;
+      document.body.append(bubble);
+      positionNote(bubble,link.querySelector('.path').getBoundingClientRect());
+    };
+    link.onpointerleave = () => bubble.remove();
+    if(report.classList.contains('text-only')) continue;
+    link.oncontextmenu = title.oncontextmenu = e => {
+      e.preventDefault();
+      bubble.remove();
+      hideComment();
+      document.querySelector('.note-menu')?.remove();
+      const menu = document.createElement('div');
+      menu.className = 'note-menu';
+      const action = (text,callback) => {
+        const b = document.createElement('button');
+        b.textContent = text;
+        b.onclick = () => {menu.remove(); callback()};
+        menu.append(b);
+      };
+      if(!detached) action('別ウィンドウで開く',()=>detach(article));
+      action(marker()?'ファイル自体のコメントを編集':'ファイル自体へコメントを追加',()=>{
+        const card = editNote(article,title,marker(),'ファイル自体');
+        if(card) link.dataset.note=card.querySelector('p').textContent;
+      });
+      document.body.append(menu);
+      menu.style.left = Math.min(e.clientX, innerWidth-menu.offsetWidth)+'px';
+      menu.style.top = Math.min(e.clientY,innerHeight-menu.offsetHeight)+'px';
+      document.addEventListener('pointerdown',event=>{if(!menu.contains(event.target))menu.remove()},{once:true});
+    };
+  }
   for (const article of articles) {
+    const only = article.querySelector('.only');
+    only.checked = document.body.dataset[article.dataset.view] === '1';
+    only.onchange = () => {
+      report.classList.toggle('changes-only',only.checked);
+      updateMode();
+      placePinned();
+    };
+    setupLanguage(article);
+    article.querySelector('.detach').onclick = () => detach(article);
+    article.querySelector('.find-code').onclick = () => {
+      let field = article.querySelector('.file-search');
+      if (!field) {
+        field = document.createElement('input');
+        field.type = 'search';
+        field.className = 'file-search';
+        field.placeholder = '検索して Enter';
+        field.onkeydown = e => {
+          if(e.key==='Escape') field.remove();
+          if(e.key!=='Enter'||e.isComposing||!field.value)return;
+          const hits = [...article.querySelectorAll('td.code code')].filter(c =>
+            c.textContent.toLowerCase().includes(field.value.toLowerCase()) && c.getClientRects().length);
+          const hit = hits.find(c => c.getBoundingClientRect().top > innerHeight/2+2) || hits[0];
+          if(hit) { hit.scrollIntoView({block:'center'}); hit.animate([{background:'#ffda60'},{}],1400); }
+          else field.setCustomValidity('一致する行がありません');
+          field.reportValidity();
+        };
+        field.oninput = () => field.setCustomValidity('');
+        article.querySelector('.find-code').after(field);
+      }
+      field.focus();
+    };
     article.querySelector('.copy-all')?.addEventListener('click', event => copyAll(event.currentTarget));
     article.querySelector('.diff-mode')?.addEventListener('click', () => {
       const first = visibleRows().find(row => row.getBoundingClientRect().bottom > codeTop());
@@ -764,6 +988,7 @@ function initComparison(report) {
     });
     empty.hidden = Boolean(active);
     activeArticle = active ? document.getElementById(active.hash.slice(1)) : null;
+    report.classList.toggle('changes-only',!!activeArticle?.querySelector('.only').checked);
     if (activeArticle) activeArticle.querySelector('.diff-end').hidden = true;
     updateMode();
     placePinned();
@@ -807,7 +1032,7 @@ function initMinimap(canvas, reportTop, codeTop, split) {
   mapTheme.addEventListener('change', () => queue(true));
   let body = null;
   let rows = [];
-  let commentRows = [];
+  let commentRows = [], highlighted = [];
   let offsets = [];
   let drawHeight = 0;
   let scaleX = 1;
@@ -821,7 +1046,9 @@ function initMinimap(canvas, reportTop, codeTop, split) {
   function select(article) {
     observer.disconnect();
     body = article?.querySelector('tbody') || null;
-    rows = body ? [...body.rows] : [];
+    const only = article?.closest('article')?.querySelector('.only').checked;
+    rows = body ? [...body.rows].filter(row => !only || row.dataset.kind !== 'equal') : [];
+    highlighted = rows.flatMap((row,i) => row.querySelector('.comment-range') ? [i] : []);
     commentRows = rows.flatMap((row, i) => row.querySelector(".comment-marker") ? [i] : []);
     canvas.hidden = rows.length === 0;
     offsets = [];
@@ -874,6 +1101,8 @@ function initMinimap(canvas, reportTop, codeTop, split) {
       });
       ink.fill();
     }
+    ink.fillStyle='#ffdb50';
+    for (const i of highlighted) ink.fillRect(0,rowY(i),width,Math.max(2,drawHeight/rows.length));
   }
 
   function rowAt(y) {
@@ -911,10 +1140,14 @@ function initMinimap(canvas, reportTop, codeTop, split) {
         ctx.strokeRect(.5, top, canvas.clientWidth - 1, bottom - top);
       }
       ctx.fillStyle = '#ffdc36';
+      ctx.fillStyle = '#ffdb50';
+
       ctx.strokeStyle = '#8c6000';
       for (const index of commentRows) {
         ctx.beginPath();
-        ctx.arc(8, 4 + (index + .5) * drawHeight / rows.length, 3.5, 0, 2 * Math.PI);
+        const y = Math.max(6,Math.min(drawHeight,4+(index+.5)*drawHeight/rows.length));
+        ctx.roundRect(2,y-5,13,10,3);
+        ctx.moveTo(5,y+4);ctx.lineTo(4,y+8);ctx.lineTo(9,y+4);
         ctx.fill();
         ctx.stroke();
       }
@@ -1198,6 +1431,8 @@ def 差分のHTML(識別子, 項目, コメント一覧, コメントID, 言語�
         if 行[0] in 変更の種類:
             ブロック[番号] = 開始
     操作 = '<div class="diff-controls"><span class="diff-end" role="status" hidden>差分は以上です</span>'
+    表 = 項目.種類 == "Excelシート" or isinstance(項目.左, dict) or isinstance(項目.右, dict) or (言語パス or 項目.パス).suffix.lower() in (".csv", ".json", ".tsv")
+    操作 += '<label><input class="only" type="checkbox"> 差分のみ表示</label>'
     ファイル印 = ""
     for 位置, コメント in コメント一覧.items():
         if 位置.side == "file":
@@ -1219,10 +1454,14 @@ def 差分のHTML(識別子, 項目, コメント一覧, コメントID, 言語�
     操作 += (
             '<button type="button" class="icon-button next-diff" aria-label="次の差分へ" '
             'data-hint="次の差分へ&#10;ファイル一覧を一周するとお知らせします。">'
-            f'{svg("arrow-down")}</button></div>'
+            f'{svg("arrow-down")}</button>'
+            f'<button class="icon-button find-code" aria-label="検索" data-hint="検索">{svg("magnifying-glass")}</button>'
+            f'<button class="icon-button detach" aria-label="別ウィンドウで開く" data-hint="別ウィンドウで開く">{svg("window-restore")}</button>'
+            f'<select class="language" aria-label="言語"><option>{escape(言語 or "自動")}</option></select>'
+            '</div>'
     )
     yield (
-        f'<article id="{識別子}" data-path="{パス}" data-status="{状態}" data-type="{escape(項目.種類)}">\n'
+        f'<article id="{識別子}" data-view="{"table" if 表 else "code"}" data-path="{パス}" data-status="{状態}" data-type="{escape(項目.種類)}">\n'
         f'<header class="file-header"><div class="file-title"><h2>{パス}</h2>{ファイル印}</div><span class="counts">'
         f"{escape(項目.種類)} ・ {状態表示}"
         f' <b class="count-add" title="コード追加">+{追加}</b> <b class="count-del" title="コード削除">−{削除}</b>{コメント数}</span>{操作}</header>\n'
@@ -1329,7 +1568,7 @@ def 比較本文を出力(出力, 記録, 基準, 対象, 全件, 選択, 接頭
         f"<dt>基準</dt><dd>{escape(基準名)}{更新表示[0]}{基準の診断}</dd>"
         f"<dt>比較対象</dt><dd>{escape(対象名)}{更新表示[1]}{対象の診断}</dd>{補足}"
         f"<dt>比較日時</dt><dd>{日時表示}</dd></dl>"
-        f'<div class="report-actions"{コメント非表示}><button id="{接頭辞}open-comments" aria-controls="{接頭辞}comment-sidebar" '
+        f'<template class="bubble-icon">{svg("comment")}</template><div class="report-actions"{コメント非表示}><button id="{接頭辞}open-comments" aria-controls="{接頭辞}comment-sidebar" '
         'aria-expanded="false">コメント一覧</button><div class="comment-settings">'
         f'<button id="{接頭辞}open-comment-options" aria-controls="{接頭辞}comment-options" '
         'aria-expanded="false">コメント設定</button>'
@@ -1360,11 +1599,13 @@ def 比較本文を出力(出力, 記録, 基準, 対象, 全件, 選択, 接頭
     出力.write(
         '<nav aria-label="ファイル一覧"><div class="list-header"><h2>ファイル</h2>'
         f'<label><input id="{接頭辞}show-all" type="checkbox" disabled{" checked" if 全件 else ""}> '
-        f'すべてのファイルを表示</label></div><ol id="{接頭辞}files">\n'
+        f'全てのファイルを表示</label></div><ol id="{接頭辞}files">\n'
     )
     for 項目 in ファイル.values():
         説明 = next((c.text for ref, c in コメント別[項目.パス].items() if ref.side == "file"), "")
-        ヒント = f' title="{escape(説明)}"' if 説明 else ""
+        ヒント = f' data-note="{escape(説明)}"' if 説明 else ""
+        字, 色 = ファイル種別(項目.パス)
+        種別印 = f'<i class="type-icon" style="background:{色}">{escape(字)}</i>' if 字 else ""
         印 = (
             '<span class="file-comment" role="img" aria-label="コメントあり">'
             f'{svg("comment")}</span>'
@@ -1373,7 +1614,7 @@ def 比較本文を出力(出力, 記録, 基準, 対象, 全件, 選択, 接頭
         )
         出力.write(
             f'<li data-status="{状態名[項目.状態]}"><a href="#{識別子[項目.パス]}"{ヒント}>'
-            f'{印}<span class="path">{escape(項目.パス.as_posix())}</span>'
+            f'{種別印}{印}<span class="path">{escape(項目.パス.as_posix())}</span>'
             f'<span class="status">{"同一" if 項目.状態 == "同一" else 項目.状態}</span></a></li>\n'
         )
     案内 = "処理に失敗した対象があるため比較できません。" if 失敗 else "表示する差分はありません。"
@@ -1427,7 +1668,7 @@ def 比較本文を出力(出力, 記録, 基準, 対象, 全件, 選択, 接頭
     出力.write("</ol></aside></main></div>\n")
 
 
-def 現在の比較をHTML保存(パス, 記録, 基準, 対象, *, 全件=False, 選択=None, 他の対象=(), レポート=None, 絞込出力=False, 差分=None, accent="#0065ce"):
+def 現在の比較をHTML保存(パス, 記録, 基準, 対象, *, 全件=False, 選択=None, 他の対象=(), レポート=None, 絞込出力=False, 差分=None, accent="#0065ce", 表示既定=(True, False)):
     対象一覧 = (対象, *他の対象)
     メタ情報 = {
         "schema": "vba2src.diff-report",
@@ -1459,7 +1700,7 @@ def 現在の比較をHTML保存(パス, 記録, 基準, 対象, *, 全件=False
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
             f"<title>VBA2SRC {escape(タイトル)}</title>"
             f'<script id="comparison-metadata" type="application/json">\n{JSON}\n</script>'
-            f"<style>:root{{--tab-size:{タブ桁数}}}{スタイル}{構文色のCSS}{style(accent)}</style></head>\n<body><!--[if !mso]><!-->"
+            f"<style>:root{{--tab-size:{タブ桁数}}}{スタイル}{構文色のCSS}{style(accent)}</style></head>\n<body data-table='{int(表示既定[0])}' data-code='{int(表示既定[1])}'><!--[if !mso]><!-->"
         )
         if 他の対象:
             出力.write('<label class="report-target">比較対象を切り替え<select id="comparison-target">')
