@@ -11,6 +11,9 @@ def paths():
 
 
 def svg(name, color="currentColor"):
+    if name == "database":
+        return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="2">'
+                '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5M3 12a9 3 0 0 0 18 0"/></svg>')
     if name == "window-split":
         return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true">'
                 f'<rect x="1.25" y="2.75" width="21.5" height="18.5" rx="2" fill="none" stroke="{color}" stroke-width="2"/>'

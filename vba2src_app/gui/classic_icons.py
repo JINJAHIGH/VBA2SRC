@@ -6,6 +6,7 @@ from PySide6.QtCore import QRectF
 from PySide6.QtSvg import QSvgRenderer
 
 図形 = {
+    "database": '<g stroke="#24538c" fill="#d5eaff" stroke-width="2"><path d="M4 6v20a12 4 0 0 0 24 0V6"/><ellipse cx="16" cy="6" rx="12" ry="4"/><path d="M4 16a12 4 0 0 0 24 0"/></g>',
     "sun": """
         <path d="M16 1v5m0 20v5M1 16h5m20 0h5M5 5l4 4m14 14 4 4M5 27l4-4M23 9l4-4" stroke="#d38700" stroke-width="3"/>
         <circle cx="16" cy="16" r="9" fill="url(#gold)" stroke="#e78a09"/>""",
