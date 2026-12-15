@@ -3,7 +3,7 @@
 from functools import lru_cache
 from html import escape
 
-from PySide6.QtCore import QEasingCurve, QRectF, Qt, QTimer, QVariantAnimation
+from PySide6.QtCore import QEasingCurve, QMimeData, QRectF, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import QColor, QIcon, QPainter, QPalette, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton
@@ -137,7 +137,11 @@ class コピーボタン(丸アイコンボタン):
         if not 本文:
             return False
         クリップボード = QApplication.clipboard()
-        クリップボード.setText(本文)
+        if isinstance(本文, QMimeData):
+            データ, 本文 = 本文, 本文.text()
+            クリップボード.setMimeData(データ)
+        else:
+            クリップボード.setText(本文)
         if クリップボード.text() != 本文:
             return False
         self.表示を設定("check", "コピーしました", 交換時間=150)

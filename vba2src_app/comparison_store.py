@@ -91,6 +91,8 @@ class 比較記録:
     識別子: str = field(default_factory=lambda: str(uuid4()))
     コメント: dict[行参照, 行コメント] = field(default_factory=dict)
     旧版差分: dict | None = None
+    ファイル対応: dict = field(default_factory=dict)
+    テキスト言語: str | None = None
 
     def ファイルのコメント(self, 基準, 対象, パス):
         return {
@@ -153,6 +155,8 @@ def 比較記録を保存(記録, *, report=None):
         {"schema": 比較形式, "version": 形式バージョン, "id": 記録.識別子,
          "compared_at": 記録.日時, "mode": 記録.モード,
          **({"report_file": report} if report else {}),
+         "file_pairs": [[a, b, [[k.as_posix(), v.as_posix()] for k, v in pairs.items()]]
+                        for (a, b), pairs in 記録.ファイル対応.items()],
          "targets": [入力を保存形式に変換(項目) for 項目 in 記録.結果]},
     )
 
@@ -274,6 +278,9 @@ def 比較記録を読む(フォルダ):
             識別子 = str(UUID(値["id"]))
             値を確認(isinstance(値["targets"], list) and len(値["targets"]) >= 2)
             記録 = 比較記録(フォルダ, 値["compared_at"], 値["mode"], [入力を読む(行) for 行 in 値["targets"]], 識別子)
+            for a, b, pairs in 値.get("file_pairs", []):
+                値を確認(0 <= a < len(記録.結果) and 0 <= b < len(記録.結果))
+                記録.ファイル対応[a, b] = {相対パスを読む(k): 相対パスを読む(v) for k, v in pairs}
         except (AttributeError, KeyError, TypeError, ValueError) as 例外:
             raise ValueError(f"{結果ファイル} の項目が正しくありません。") from 例外
     記録.コメント = コメントを読む(記録)

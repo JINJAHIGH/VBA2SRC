@@ -2,9 +2,16 @@
 
 from functools import cache
 
-from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtCore import QRect, Qt, Signal
-from PySide6.QtWidgets import QHeaderView, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTreeWidget, QTreeWidgetItem
+from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtWidgets import (
+    QHeaderView,
+    QStyle,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
+    QTreeWidget,
+    QTreeWidgetItem,
+)
 
 from .git_controls import ファイルアイコン
 from .icon_button import icon
@@ -154,6 +161,9 @@ class 比較パスの描画(QStyledItemDelegate):
         if 表示.state & QStyle.StateFlag.State_Selected:
             筆.fillRect(表示.rect.adjusted(-表示.rect.left(), 0, 0, 0), 表示.palette.highlight())
             表示.state &= ~QStyle.StateFlag.State_Selected
+            表示.state &= ~QStyle.StateFlag.State_MouseOver
+        elif 表示.state & QStyle.StateFlag.State_MouseOver:
+            筆.fillRect(表示.rect.adjusted(-表示.rect.left(), 0, 0, 0), QColor(135, 141, 150, 38))
             表示.state &= ~QStyle.StateFlag.State_MouseOver
         幅 = (int(bool(種別)) + int(bool(印))) * 20
         表示.rect.adjust(0, 0, -幅, 0)

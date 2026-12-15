@@ -73,6 +73,8 @@ dl { max-height: 22vh; overflow: auto; display: grid; grid-template-columns: max
 dt { color: var(--muted); }
 dd { margin: 0; overflow-wrap: anywhere; }
 .processing-note { display: block; color: var(--muted); }
+.text-only main { grid-template-columns: minmax(0, 1fr) auto; }
+.text-only nav, .text-only .diff-mode { display:none; }
 main { display: grid; grid-template-columns: minmax(160px, 22%) minmax(0, 1fr) auto; gap: 16px; padding: 16px; }
 .report-actions { display: flex; gap: 8px; margin-top: 14px; }
 button { color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
@@ -143,9 +145,11 @@ nav a:is(:hover, [aria-current="true"]) { background: var(--select); }
 article { overflow: clip; scroll-margin-top: var(--report-top, 0px); margin-bottom: 14px; }
 .file-header { position: sticky; top: var(--report-top, 0px); z-index: 4; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 10px 14px;
                background: var(--field); border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.file-title { display:flex; align-items:center; gap:6px; min-width:0; }
 .counts { display: flex; gap: 8px; color: var(--muted); white-space: nowrap; }
 .table-wrap { overflow: auto; }
 .diff-controls { display: flex; align-items: center; gap: 8px; }
+button[id$="open-comments"] { background:#ffdb64; color:#402f00; border-color:#d7ab28; }
 .copy-all { display: flex; align-items: center; gap: 5px; padding: 2px 8px; white-space: nowrap; }
 .copy-all svg { width: 14px; height: 14px; }
 .diff-mode, .next-diff, .copy-code, .sidebar-header .icon-button { position: relative; }
@@ -243,7 +247,7 @@ function initComparison(report) {
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
   let activeArticle;
   let reportTop = 0;
-  let mode = 'inline';
+  let mode = report.classList.contains('text-only') ? 'split' : 'inline';
   let currentBlock = null;
   let cycleStart = null;
   let boxedRows = [];
@@ -601,8 +605,8 @@ function initComparison(report) {
     currentBlock = cycleStart = null;
     current.querySelector('.diff-end').hidden = false;
   }
-  function copyTable(article) {
-    const tables = [...article.querySelectorAll(mode === 'split'
+  function copyTable(article, range, pane) {
+    const tables = pane ? [pane] : [...article.querySelectorAll(mode === 'split'
       ? '.split-pane .table-wrap table' : '.inline-view table')];
     const theme = getComputedStyle(article);
     const color = name => theme.getPropertyValue('--' + name).trim();
@@ -630,12 +634,16 @@ function initComparison(report) {
             }
             token.color = colors.get(part.className);
           }
+          if (part.matches('.changed-text')) token.style.backgroundColor = getComputedStyle(part).backgroundColor;
           appendCode(token, part);
           target.append(token);
         }
       }
     }
     for (let i = 0; i < tables[0].rows.length; i++) {
+      if (!pane && i && tables.every(table => !table.rows[i].getClientRects().length)) continue;
+      if (range && !tables.some(table => range.intersectsNode(table.rows[i]))) continue;
+      if (pane && tables[0].rows[i].dataset.kind === 'gap') continue;
       const row = output.insertRow();
       const fields = [];
       for (const table of tables) {
@@ -646,6 +654,7 @@ function initComparison(report) {
           const td = row.insertCell();
           const code = cell.querySelector('code');
           const align = cell.matches('.num') ? 'right' : cell.matches('.sign') ? 'center' : 'left';
+          td.setAttribute('bgcolor', fill);
           td.style.cssText = 'background-color:' + fill + ';color:' + color(i ? 'ink' : 'muted')
             + ';text-align:' + align + ';font-family:Consolas,monospace;white-space:pre';
           if (code) {
@@ -663,8 +672,21 @@ function initComparison(report) {
     return {text: lines.join('\n'), html: '<html xmlns:x="urn:schemas-microsoft-com:office:excel"><body>'
       + output.outerHTML + '</body></html>'};
   }
-  async function copyAll(button) {
-    const {text, html} = copyTable(button.closest('article'));
+  report.addEventListener('copy', event => {
+    const selection = window.getSelection();
+    if (!selection.rangeCount || selection.isCollapsed) return;
+    const range = selection.getRangeAt(0);
+    const article = range.startContainer.parentElement?.closest('article');
+    if (!article || !article.contains(range.endContainer) ||
+        !range.startContainer.parentElement.closest('.table-wrap') ||
+        range.startContainer.parentElement.closest('.line-comment')) return;
+    const {text, html} = copyTable(article, range);
+    event.preventDefault();
+    event.clipboardData.setData('text/plain', selection.toString());
+    event.clipboardData.setData('text/html', html);
+  });
+  async function copyAll(button, pane) {
+    const {text, html} = copyTable(button.closest('article'), null, pane);
     let copied = false;
     try {
       await navigator.clipboard.write([new ClipboardItem({
@@ -684,26 +706,15 @@ function initComparison(report) {
       finally { document.removeEventListener('copy', fallback); }
     }
     const label = button.querySelector('span');
+    if (!label) {
+      button.dataset.hint = copied ? 'コピーしました' : 'コピー失敗';
+      return;
+    }
     label.textContent = copied ? 'コピーしました' : 'コピー失敗';
     setTimeout(() => { label.textContent = '全てコピー'; }, 1800);
   }
-  async function copyCode(button) {
-    const lines = [...button.closest('.table-wrap').querySelectorAll('tr:not([data-kind="gap"]) td.code code')];
-    const text = lines.map(line => line.textContent).join('\n');
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      const input = document.createElement('textarea');
-      input.value = text;
-      input.style.cssText = 'position: fixed; opacity: 0';
-      report.append(input);
-      input.select();
-      const copied = document.execCommand('copy');
-      input.remove();
-      button.focus({preventScroll: true});
-      if (!copied) return;
-    }
-    button.dataset.hint = 'コピーしました';
+  function copyCode(button) {
+    return copyAll(button, button.closest('.table-wrap').querySelector('table'));
   }
   for (const article of articles) {
     article.querySelector('.copy-all')?.addEventListener('click', event => copyAll(event.currentTarget));
@@ -853,18 +864,16 @@ function initMinimap(canvas, reportTop, codeTop, split) {
       ink.fillRect(start, rowY(index), Math.min(Math.max(0, width - start - 5), length * .82), lineHeight);
     });
     // コードの形の上から色を描き、複数の行が1画素に縮んでも左右の色を維持する。
-    for (const glow of [true, false]) {
-      ink.globalAlpha = glow ? .20 : 1;
+    for (const [kind, color] of Object.entries(colors)) {
+      ink.fillStyle = color;
+      const left = kind === 'field' ? half - 1 : !split && kind === 'added' ? half : 0;
+      ink.beginPath();
       rows.forEach((row, index) => {
-        const kind = row.dataset.kind;
-        if (!Object.hasOwn(colors, kind)) return;
-        ink.fillStyle = colors[kind];
-        const left = kind === 'field' ? half - 1 : !split && kind === 'added' ? half : 0;
-        ink.fillRect(left, rowY(index) - (glow ? 2 : 0), kind === 'field' ? 2 : split ? width : half,
-                     lineHeight + (glow ? 4 : 0));
+        if (row.dataset.kind === kind)
+          ink.rect(left, rowY(index), kind === 'field' ? 2 : split ? width : half, lineHeight);
       });
+      ink.fill();
     }
-
   }
 
   function rowAt(y) {
@@ -1163,12 +1172,12 @@ def Excel差分表(整列, 言語):
         yield "<tr>" + Excel行(旧, 左, True) + Excel行(新, 右, False) + "</tr>\n"
 
 
-def 差分のHTML(識別子, 項目, コメント一覧, コメントID, 言語パス=None):
+def 差分のHTML(識別子, 項目, コメント一覧, コメントID, 言語パス=None, 選択言語=None):
     パス = escape(項目.パス.as_posix())
     状態 = 状態名[項目.状態]
     # セルコメントの座標は同一セルを含む全行に対応する。
     行一覧 = list(項目.行を列挙(シート全行=any(位置.side == "diff" for 位置 in コメント一覧)))
-    言語 = (
+    言語 = 選択言語 or (
         プレーン if 項目.種類 == "バイナリファイル"
         else 言語を判定(言語パス or 項目.パス, "\n".join(行[3][:512] for 行 in 行一覧[:100]))
     )
@@ -1189,10 +1198,11 @@ def 差分のHTML(識別子, 項目, コメント一覧, コメントID, 言語�
         if 行[0] in 変更の種類:
             ブロック[番号] = 開始
     操作 = '<div class="diff-controls"><span class="diff-end" role="status" hidden>差分は以上です</span>'
+    ファイル印 = ""
     for 位置, コメント in コメント一覧.items():
         if 位置.side == "file":
             番号 = コメントID[位置]
-            操作 += (
+            ファイル印 += (
                 f'<span><button type="button" class="comment-marker" style="position:static" '
                 f'id="{番号}-marker" data-comment="{番号}" aria-label="ファイル全体のコメント" '
                 f'aria-controls="{番号}" aria-pressed="false">{svg("comment")}</button>'
@@ -1213,7 +1223,7 @@ def 差分のHTML(識別子, 項目, コメント一覧, コメントID, 言語�
     )
     yield (
         f'<article id="{識別子}" data-path="{パス}" data-status="{状態}" data-type="{escape(項目.種類)}">\n'
-        f'<header class="file-header"><h2>{パス}</h2><span class="counts">'
+        f'<header class="file-header"><div class="file-title"><h2>{パス}</h2>{ファイル印}</div><span class="counts">'
         f"{escape(項目.種類)} ・ {状態表示}"
         f' <b class="count-add" title="コード追加">+{追加}</b> <b class="count-del" title="コード削除">−{削除}</b>{コメント数}</span>{操作}</header>\n'
     )
@@ -1307,13 +1317,14 @@ def 比較本文を出力(出力, 記録, 基準, 対象, 全件, 選択, 接頭
     コメント非表示 = "" if any(コメント別.values()) else " hidden"
     非表示 = "" if 表示 else " hidden"
     タイトル = レポート.タイトル if レポート else "比較結果"
+    表示種別 = ' class="text-only"' if 記録.モード == "テキスト比較" else ""
     基準名, 対象名 = (レポート.基準, レポート.対象) if レポート else (str(左.パス), str(右.パス))
     出力.write(Excel開始 + '<table xmlns:x="urn:schemas-microsoft-com:office:excel" border="0">'
              f'<tr><td colspan="3" x:str>基準　{Excel文字(基準名)}</td>'
              f'<td colspan="3" x:str>比較対象　{Excel文字(対象名)}</td></tr>' + Excel終了)
     補足 = "".join(f"<dt>{escape(名前)}</dt><dd>{escape(値)}</dd>" for 名前, 値 in レポート.補足) if レポート else ""
     出力.write(
-        f'<div data-prefix="{接頭辞}" data-initial-file="{初期表示}"{非表示}>'
+        f'<div{表示種別} data-prefix="{接頭辞}" data-initial-file="{初期表示}"{非表示}>'
         f'<header class="report"><h1>{escape(タイトル)}</h1><dl>'
         f"<dt>基準</dt><dd>{escape(基準名)}{更新表示[0]}{基準の診断}</dd>"
         f"<dt>比較対象</dt><dd>{escape(対象名)}{更新表示[1]}{対象の診断}</dd>{補足}"
@@ -1334,7 +1345,7 @@ def 比較本文を出力(出力, 記録, 基準, 対象, 全件, 選択, 接頭
         # 処理明細と診断には非表示のパスが含まれるため比較元の概要だけを残す。
         rows = [(str(item.パス), item.状態, "") for item in (左, 右)]
     出力.write(data_block("process-results", rows))
-    sources = 元ファイルの一覧(ファイル, 左, 右, 記録.モード)
+    sources = 元ファイルの一覧(ファイル, 左, 右, 記録.モード, 記録.ファイル対応.get((基準, 対象)))
     出力.write(data_block("source-info", {
         識別子[key]: [kind, path.as_posix(), date.isoformat() if date else None, size]
         for key, ((kind, path), date, size) in sources.items()
@@ -1352,14 +1363,16 @@ def 比較本文を出力(出力, 記録, 基準, 対象, 全件, 選択, 接頭
         f'すべてのファイルを表示</label></div><ol id="{接頭辞}files">\n'
     )
     for 項目 in ファイル.values():
+        説明 = next((c.text for ref, c in コメント別[項目.パス].items() if ref.side == "file"), "")
+        ヒント = f' title="{escape(説明)}"' if 説明 else ""
         印 = (
-            '<span class="file-comment" title="コメントあり" role="img" aria-label="コメントあり">'
+            '<span class="file-comment" role="img" aria-label="コメントあり">'
             f'{svg("comment")}</span>'
             if コメント別[項目.パス]
             else ""
         )
         出力.write(
-            f'<li data-status="{状態名[項目.状態]}"><a href="#{識別子[項目.パス]}">'
+            f'<li data-status="{状態名[項目.状態]}"><a href="#{識別子[項目.パス]}"{ヒント}>'
             f'{印}<span class="path">{escape(項目.パス.as_posix())}</span>'
             f'<span class="status">{"同一" if 項目.状態 == "同一" else 項目.状態}</span></a></li>\n'
         )
@@ -1378,7 +1391,7 @@ def 比較本文を出力(出力, 記録, 基準, 対象, 全件, 選択, 接頭
     for 項目 in ファイル.values():
         コメント一覧 = コメント別[項目.パス]
         言語パス = (右.パス if 項目.右 is not None else 左.パス) if 項目.パス == ファイル内容 else None
-        出力.writelines(差分のHTML(識別子[項目.パス], 項目, コメント一覧, コメントID, 言語パス))
+        出力.writelines(差分のHTML(識別子[項目.パス], 項目, コメント一覧, コメントID, 言語パス, 記録.テキスト言語))
     出力.write(Excel開始 + "</table>" + Excel終了)
     出力.write(
         f'<button type="button" id="{接頭辞}back-to-top" class="back-to-top" '

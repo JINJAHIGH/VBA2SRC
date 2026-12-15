@@ -38,7 +38,7 @@ from .line_comment import コメントプレビュー
 from .minimap import ミニマップ
 from .style import コード書体, 差分数を着色
 from .syntax import プレーン
-from .widgets import コメント印, ラベル
+from .widgets import コメント印, ボタン, ラベル, 横並び
 
 
 class 行番号欄(QWidget):
@@ -139,6 +139,7 @@ class 差分コード(コード欄):
         self.setReadOnly(True)
         self.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         self.setProperty("code", True)
+        self.設定 = 設定
         self.側 = 側
         self.分割ペア = None
         self.番号列数 = 2 if 側 == "diff" else 1
@@ -149,11 +150,12 @@ class 差分コード(コード欄):
         self.差分行 = ()
         self.統合行 = ()
         self.文字差分 = {}
+        self.全文文字差分 = {}
         self.強調行 = None
         self.差分枠 = None
         self.差分枠を表示 = False
         self.構文元 = None
-        self.コピー本文 = self.全文
+        self.コピー本文 = self.全文データ
         self.コメント = {}
         self.範囲 = {}
         self.行のコメント = {}
@@ -486,15 +488,30 @@ class 差分コード(コード欄):
             return escape(文字).replace(" ", "&nbsp;")
 
         部分 = []
-        開始 = 0
-        for 左, 右 in self.文字差分.get(行, ()):
-            部分.append(表示(本文[開始:左]))
-            色 = "#92edb6" if self.ダーク else "#116539"
-            if 種類 == "削除":
-                色 = "#ffb7bf" if self.ダーク else "#a41e35"
-            部分.append(f'<b><font color="{色}">{表示(本文[左:右])}</font></b>')
-            開始 = 右
-        部分.append(表示(本文[開始:]))
+        強調 = self.文字差分.get(行, ())
+        境界 = {0, len(本文)}
+        for 左, 右 in 強調:
+            境界.update((左, 右))
+        色分け = {}
+        ブロック = self.document().findBlockByNumber(行)
+        if ブロック.isValid():
+            生 = 本文.encode("utf-16-le")
+            for 範囲 in ブロック.layout().formats():
+                左, 右 = (len(生[:i * 2].decode("utf-16-le", "ignore"))
+                         for i in (範囲.start, 範囲.start + 範囲.length))
+                境界.update((左, 右))
+                色分け[左] = (右, 範囲.format.foreground().color().name())
+        終端 = 0
+        for 左, 右 in zip(sorted(境界), sorted(境界)[1:]):
+            if 左 in 色分け:
+                終端, 色 = 色分け[左]
+            断片 = 表示(本文[左:右])
+            if 左 < 終端:
+                断片 = f'<font color="{色}">{断片}</font>'
+            if any(a <= 左 < b for a, b in 強調):
+                色名 = self.文字色[種類].name()
+                断片 = f'<b><span style="background-color:{色名}">{断片}</span></b>'
+            部分.append(断片)
         内容 = "".join(部分).replace("\t", "&nbsp;" * タブ桁数)
         原文 = escape(本文).replace("\t", "&#9;")
         return 番号 + (
@@ -509,13 +526,33 @@ class 差分コード(コード欄):
         文書 = self.document()
         先頭 = 文書.findBlock(選択.selectionStart()).blockNumber()
         末尾 = 文書.findBlock(選択.selectionEnd() - 1).blockNumber()
+        return self.表データ(self.分割ペア or (self,), range(先頭, 末尾 + 1), 選択.selection().toPlainText())
+
+    def 全文データ(self):
+        if self.構文元 and len(self.差分行) != len(self.構文元[0]):
+            # 絞り込みで非表示の行も、全文用の文書で構文色を計算する。
+            全文 = 差分コード(self.設定, None, self.側)
+            try:
+                全文.配色を反映(self.ダーク)
+                言語 = コードの言語(全文)
+                言語.対象を設定("全文", 既定=self.構文強調.言語)
+                全文.内容を設定(self.構文元[0], self.全文文字差分)
+                全文.構文強調.rehighlight()
+                return 全文.全文データ()
+            finally:
+                全文.deleteLater()
+        return self.表データ((self,), (i for i, row in enumerate(self.差分行) if row[0] != "空き"),
+                          "\n".join(row[3] for row in self.差分行 if row[0] != "空き"))
+
+    @staticmethod
+    def 表データ(欄一覧, 行番号, 本文):
         表 = ['<html xmlns:x="urn:schemas-microsoft-com:office:excel"><body><table>']
-        for 行 in range(先頭, 末尾 + 1):
-            セル = "".join(欄.表のセル(行) for 欄 in self.分割ペア or (self,))
+        for 行 in 行番号:
+            セル = "".join(欄.表のセル(行) for 欄 in 欄一覧)
             表.append(f"<tr>{セル}</tr>")
         表.append("</table></body></html>")
         データ = QMimeData()
-        データ.setText(選択.selection().toPlainText())
+        データ.setText(本文)
         データ.setHtml("".join(表))
         return データ
 
@@ -651,7 +688,13 @@ class 差分ビュー(QWidget):
             ペイン.setMinimumWidth(104)
             ペイン配置 = QVBoxLayout(ペイン)
             ペイン配置.setContentsMargins(0, 0, 0, 0)
-            ペイン配置.addWidget(ラベル(見出し, "muted"))
+            if self.操作を集約:
+                コピー = コード.コピーボタン
+                コピー.名前 = 見出し + "のコード全体をコピー"
+                コピー.元に戻す()
+                横並び(ペイン配置, ラベル(見出し, "muted"), コピー, None)
+            else:
+                ペイン配置.addWidget(ラベル(見出し, "muted"))
             ペイン配置.addWidget(self.コードとマップ(コード), 1)
             if not self.操作を集約:
                 ペイン配置.addWidget(self.言語.同じ操作を作る(), 0, Qt.AlignmentFlag.AlignRight)
@@ -663,16 +706,16 @@ class 差分ビュー(QWidget):
         self.コード領域.addWidget(左右)
         if self.操作を集約:
             操作.insertWidget(2, self.言語)
-            self.コピー見出し = []
-            for 欄, 名前 in zip((self.コード, *self.左右コード), ("", "変更前の", "変更後の"), strict=True):
-                if 名前:
-                    見出し = ラベル(名前[:-1], "muted")
-                    self.コピー見出し.append(見出し)
-                    操作.insertWidget(操作.indexOf(self.次ボタン), 見出し)
-                コピー = 欄.コピーボタン
-                コピー.名前 = 名前 + "コード全体をコピー"
-                コピー.元に戻す()
-                操作.insertWidget(操作.indexOf(self.次ボタン), コピー)
+            self.コード.コピーボタン.hide()
+            self.全コピー = ボタン("全てコピー", self.全てコピー)
+            操作.insertWidget(操作.indexOf(self.次ボタン), self.全コピー)
+            self.統合コピー = QWidget()
+            行 = QHBoxLayout(self.統合コピー)
+            行.setContentsMargins(0, 0, 0, 0)
+            for 欄 in self.左右コード:
+                行.addWidget(ボタン(欄.コピーボタン.名前, 欄.全文をコピー))
+            行.addStretch()
+            操作領域配置.insertWidget(1, self.統合コピー)
             self.コード操作を表示(True)
         else:
             操作領域配置.addWidget(self.言語, 0, Qt.AlignmentFlag.AlignRight)
@@ -734,10 +777,14 @@ class 差分ビュー(QWidget):
     def コード操作を表示(self, 表示):
         for 部品 in (self.表示モードボタン, self.言語, self.次ボタン, self.別窓ボタン):
             部品.setVisible(表示)
-        for 見出し in self.コピー見出し:
-            見出し.setVisible(表示 and self.コード領域.currentIndex() == 1)
-        for 欄 in (self.コード, *self.左右コード):
-            欄.コピーボタン.setVisible(表示 and 欄 in self.表示中のコード())
+        self.統合コピー.setVisible(表示 and self.コード領域.currentIndex() == 0)
+        self.全コピー.setVisible(表示)
+
+    def 全てコピー(self):
+        欄一覧 = self.表示中のコード()
+        行番号 = range(len(欄一覧[0].差分行))
+        本文 = "\n".join("\t".join(欄.差分行[i][3] for 欄 in 欄一覧) for i in 行番号)
+        QApplication.clipboard().setMimeData(差分コード.表データ(欄一覧, 行番号, 本文))
 
     def 表示を切り替える(self):
         番号 = 1 - self.コード領域.currentIndex()
@@ -950,6 +997,7 @@ class 差分ビュー(QWidget):
             対応.append({元: 行 for 行, 元 in enumerate(統合行) if 元 is not None})
             文字差分 = {行: 整列.文字差分[元] for 行, 元 in enumerate(統合行) if 元 in 整列.文字差分}
             全行 = list(整列.側の行(列))
+            コード.全文文字差分 = {i: 整列.文字差分[n] for i, n in enumerate(元の統合) if n in 整列.文字差分}
             コード.内容を設定([全行[番号] for 番号 in 左右番号], 文字差分, 統合行, (全行, 左右番号))
         self.行対応 = tuple(対応)
         self.コメントを表示(self.表示コメント)

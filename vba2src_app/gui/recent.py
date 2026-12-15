@@ -38,6 +38,8 @@ def valid_records(page, rows):
         elif page == "compare":
             strings.append("mode")
             flags = ["sheets", "ignore"]
+            if "partial" in opts:
+                flags.append("partial")
         else:
             strings.extend(("keyword", "kind", "output", "name"))
             flags = ["folder", "split", "log"]

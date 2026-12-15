@@ -224,6 +224,10 @@ const ReportUI = (() => {
         headers.forEach((_,c)=>{
           const td=add(tr,'td',value(i,c)),r=page*size+k;
           td.title=value(i,c);
+          if (headers[c]==='状態') {
+            const fill={'追加':'#27b87455','削除':'#ec516755','変更':'#edb32055'}[td.title];
+            if(fill)td.style.backgroundColor=fill;
+          }
           td.onmousedown=e=>{if(!e.button){wrap.focus({preventScroll:true});pick(e,r,c)}};
           td.onmouseenter=e=>{if(e.buttons===1&&drag&&anchor[0]>=0)pick(e,r,c,true)};
         });

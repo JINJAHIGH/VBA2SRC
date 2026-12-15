@@ -7,7 +7,7 @@ from .file_content import 通常ファイル情報
 from .formats import 対応拡張子
 
 
-def 元ファイルの一覧(比較ファイル, 基準, 対象, モード):
+def 元ファイルの一覧(比較ファイル, 基準, 対象, モード, 対応=None):
     対応表 = []
     for 結果 in (基準, 対象):
         親 = 結果.パス
@@ -17,6 +17,10 @@ def 元ファイルの一覧(比較ファイル, 基準, 対象, モード):
             Path("Office抽出" if パス.suffix.lower() in 対応拡張子 else "通常ファイル") / パス: パス
             for パス in 元パス一覧
         } if モード == "自動" else {}
+        if 結果 is 対象 and 対応:
+            for actual, alias in 対応.items():
+                prefix = Path("Office抽出" if actual.suffix.lower() in 対応拡張子 else "通常ファイル") if モード == "自動" else Path()
+                接頭辞[prefix / alias] = actual
         対応表.append((結果, 接頭辞))
     一覧 = {}
     for パス, 差分 in 比較ファイル.items():

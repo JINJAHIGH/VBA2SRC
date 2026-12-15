@@ -4,6 +4,7 @@ import json
 import re
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QSignalBlocker, Qt
+from PySide6.QtGui import QColor, QShortcut
 from PySide6.QtWidgets import (
     QComboBox,
     QLineEdit,
@@ -13,16 +14,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from PySide6.QtGui import QShortcut
-
 from ..batch import 差分行
 from ..worksheet import JSON行, シート一覧パス, セル値を表示, セル項目, 範囲項目
 from ..worksheet_compare import シート内容を読む, シート項目順, 目次を読む
 from .animated_widgets import タブウィジェット, チェックボックス
 from .code_language import コードの言語
-from .result_table import ResultTable, SheetView, filter_icon, copy_values
+from .result_table import ResultTable, SheetView, copy_values, filter_icon
 from .results import 保存パスを取得
-from .widgets import パネル, ボタン, ラベル, 横並び, 読み取り欄, コメント印
+from .widgets import コメント印, パネル, ボタン, ラベル, 横並び, 読み取り欄
 
 
 class 行モデル(QAbstractTableModel):
@@ -63,6 +62,12 @@ class 行モデル(QAbstractTableModel):
         return None
 
     def data(self, 位置, 役割):
+        if 位置.isValid() and 役割 == Qt.ItemDataRole.BackgroundRole and self.列[位置.column()] == "状態":
+            色 = {"変更": "#edb320", "追加": "#27b874", "削除": "#ec5167"}.get(self.行[self.order[位置.row()]][位置.column()])
+            if 色:
+                背景 = QColor(色)
+                背景.setAlpha(85)
+                return 背景
         if 位置.isValid() and 役割 in (Qt.ItemDataRole.DecorationRole, Qt.ItemDataRole.ToolTipRole):
             本文 = self.コメント.get((self.order[位置.row()], 位置.column()))
             if 本文:
