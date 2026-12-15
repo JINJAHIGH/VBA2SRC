@@ -24,3 +24,12 @@ Git実行ファイル = ""
 比較HTML名 = "比較データ_{YYYYMMDD}_{HHmmss}.html"
 検索フォルダ名 = "検索作業_{YYYYMMDD}_{HHmmss}"
 GitHTML名 = "比較データ_{YYYYMMDD}_{HHmmss}.html"
+
+# ── 4. SQL Server（サンプル。変更後は再ビルド） ───────────────
+# 認証は Windows または SQL。SQL の場合は実行端末の環境変数
+# VBA2SRC_SQL_<接続名>_USER / _PASSWORD を使う。秘密情報はここに書かない。
+SQLサーバー = {
+    "DEV": {"アドレス": "sql-dev.example.invalid", "本番": False, "認証": "Windows", "証明書を信頼": False},
+    "PRD": {"アドレス": "sql-prd.example.invalid", "本番": True, "認証": "Windows", "証明書を信頼": False},
+}
+SQL大容量行数 = 1000000
