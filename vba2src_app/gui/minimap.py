@@ -1,6 +1,6 @@
 """差分全体を右端の小さな画像に圧縮し、表示中の範囲を重ねる。"""
 
-from PySide6.QtCore import QEvent, QRect, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtWidgets import QWidget
 
@@ -106,7 +106,7 @@ class ミニマップ(QWidget):
                 筆.fillRect(枠.adjusted(0, -2, 0, 2), 光)
             for 枠, 色, _ in 色付き:
                 筆.fillRect(枠, 色)
-            黄色 = QColor("#ffda54")
+            黄色 = QColor("#ffedaa")
             for i in self.コメント範囲:
                 筆.fillRect(0, round(i * 高さ / 行数), 幅, max(2, round(高さ / 行数)), 黄色)
         筆.end()
@@ -128,12 +128,6 @@ class ミニマップ(QWidget):
             筆.setPen(QColor(255, 255, 255, 130) if self.ダーク else QColor(47, 110, 173, 125))
             筆.drawLine(範囲.topLeft(), 範囲.topRight())
             筆.drawLine(範囲.bottomLeft(), 範囲.bottomRight())
-        if self.コメント行:
-            from .widgets import コメント印
-            step = self.描画高さ() / len(self.行一覧)
-            for 番号 in self.コメント行:
-                y = round(4 + (番号 + .5) * step)
-                コメント印().paint(筆, QRect(1, max(0, min(y - 7, self.height() - 14)), 14, 14))
         if self.hasFocus():
             筆.setBrush(Qt.BrushStyle.NoBrush)
             筆.setPen(QColor("#79adf6"))

@@ -8,6 +8,8 @@ from PySide6.QtGui import QColor, QPainter, QPainterPath, QTextDocument, QTextOp
 from PySide6.QtWidgets import (
     QDialog,
     QFrame,
+    QMenu,
+    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QSizePolicy,
@@ -165,7 +167,7 @@ class ファイル吹き出し(QObject):
 
 
 class コメント一覧行(QFrame):
-    def __init__(self, 本文, ファイル名, 記入者, 日時, 移動):
+    def __init__(self, 本文, ファイル名, 記入者, 日時, 移動, 管理=None):
         super().__init__()
         self.setObjectName("commentRow")
         self.本文, self.ファイル名, self.記入者, self.日時 = 本文, ファイル名, 記入者, 日時
@@ -177,12 +179,24 @@ class コメント一覧行(QFrame):
         self.リンク.setCursor(Qt.CursorShape.PointingHandCursor)
         self.リンク.setAccessibleName(本文)
         self.リンク.setToolTip(本文)
+        if 管理:
+            self.リンク.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            self.リンク.customContextMenuRequested.connect(lambda point: self.管理メニュー(point, 管理))
         self.リンク.clicked.connect(移動)
         self.明細 = ラベル("", "commentMeta")
         self.明細.setToolTip(f"{ファイル名} · {記入者} · {日時}")
         for 欄 in (self.リンク, self.明細):
             欄.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
             配置.addWidget(欄)
+
+    def 管理メニュー(self, point, 管理):
+        menu = QMenu(self)
+        edit = menu.addAction("コメントを編集")
+        delete = menu.addAction("コメントを削除")
+        action = menu.exec(self.リンク.mapToGlobal(point))
+        menu.deleteLater()
+        if action is edit or action is delete:
+            管理(action is delete)
 
     def resizeEvent(self, イベント):
         super().resizeEvent(イベント)
@@ -218,6 +232,15 @@ class コメント一覧行(QFrame):
 
 
 
+def 削除確認(親):
+    message = QMessageBox(QMessageBox.Icon.Question, "コメントを削除", "このコメントを削除しますか？", parent=親)
+    delete = message.addButton("削除", QMessageBox.ButtonRole.DestructiveRole)
+    cancel = message.addButton("キャンセル", QMessageBox.ButtonRole.RejectRole)
+    message.setDefaultButton(cancel)
+    message.exec()
+    return message.clickedButton() is delete
+
+
 class コメント画面(QDialog):
     def __init__(self, 親, 位置, 既存, 確定):
         super().__init__(親)
@@ -239,20 +262,20 @@ class コメント画面(QDialog):
         self.エラー = ラベル("", "muted")
         self.エラー.setWordWrap(True)
         配置.addWidget(self.エラー)
-        削除 = ボタン("削除", lambda: self.保存(None))
+        削除 = ボタン("削除", lambda: 削除確認(self) and self.保存(None))
         削除.setEnabled(既存 is not None)
         閉じる = ボタン("閉じる", self.reject)
         登録 = ボタン("変更" if 既存 else "追加", self.入力を保存, 強調=True)
         削除.setToolTip("このコメントを削除します。")
         閉じる.setToolTip("入力内容を保存せずに閉じます。")
-        登録.setToolTip("コメントを保存します（Ctrl+Space）。")
+        登録.setToolTip("コメントを保存します（Ctrl+Enter）。")
         横並び(配置, 削除, None, 閉じる, 登録)
-        配置.addWidget(ラベル("Ctrl + Space でコメントを送信", "hint"))
+        配置.addWidget(ラベル("Ctrl + Enter でコメントを送信", "hint"))
         self.本文.installEventFilter(self)
         self.本文.setFocus()
 
     def eventFilter(self, obj, event):
-        if (event.type() == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Space
+        if (event.type() == QEvent.Type.KeyPress and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
                 and event.modifiers() & Qt.KeyboardModifier.ControlModifier):
             if not event.isAutoRepeat():
                 self.入力を保存()

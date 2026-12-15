@@ -56,3 +56,18 @@ def ファイル種別(パス):
         ".md": ("M↓", "#596677"), ".txt": ("T", "#69788b"),
         ".docm": ("W", "#245da6"), ".accdb": ("A", "#a72b48"),
     }.get(拡張子, ("", ""))
+
+
+def 一覧の表示名(項目):
+    from .worksheet_compare import シート差分の種類
+
+    表示名 = 項目.パス.name
+    if 項目.種類 == シート差分の種類 and (項目.既存行 is None or 項目.左 is not None or 項目.右 is not None):
+        左, 右 = 項目.左 or {}, 項目.右 or {}
+        変更数 = sum(左.get(キー) != 右.get(キー) for キー in 左.keys() | 右.keys())
+        名前 = 右.get("シート / シート名") or 左.get("シート / シート名")
+        if 名前:
+            表示名 = f"{名前}  {変更数}件"
+        if 項目.注記:
+            表示名 += "  比較不可あり" if 左 or 右 else "  比較不可"
+    return 表示名

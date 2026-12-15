@@ -125,7 +125,7 @@ class RestoredOptions(QWidget):
         self.fields = {}
         content = QVBoxLayout(self)
         content.setContentsMargins(0, 0, 0, 0)
-        横並び(content, ラベル("履歴から復元した設定", "muted"), None, ボタン("現在の設定に戻す", self.hide))
+        横並び(content, ラベル("履歴から復元した設定", "muted"), None, ボタン("現在の設定に戻す", self.reset))
         for key, label in (("sheets", "Excelシートの内容を取得する"),
                            ("recursive", "サブフォルダを含める"), ("ignore", "VBA保存差分を無視する")):
             self.fields[key] = チェックボックス(label)
@@ -135,6 +135,14 @@ class RestoredOptions(QWidget):
         content.addWidget(self.name)
         layout.addWidget(self)
         self.hide()
+
+    def reset(self):
+        self.hide()
+        self.pattern = None
+        self.name.clear()
+        for field in self.fields.values():
+            field.setChecked(False)
+            field.hide()
 
     def restore(self, opts):
         for key, field in self.fields.items():

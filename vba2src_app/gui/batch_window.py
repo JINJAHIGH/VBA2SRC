@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..comparison_sources import 一覧の表示名
 from ..console import 表示値
 from ..formats import 対応拡張子, 比較モード一覧
 from ..paths import 日本時間
@@ -122,7 +123,7 @@ class 一括画面(QWidget):
                 "フォルダ比較では同じ階層の完全一致を優先します。拡張子が同じで、短い名前（拡張子を除き4文字以上）が"
                 "長い名前に含まれる場合も比較します。例：売上集計.xlsm と 【開発】売上集計_bk.xlsm。Officeファイルの末尾の _bk は4文字未満でも許可します。候補が複数ある場合は確認します。"))
             操作.addWidget(ボタン("フォルダを追加…", self.フォルダを追加))
-        操作.addWidget(ボタン("クリア", self.ファイル一覧.clear))
+        操作.addWidget(ボタン("クリア", self.入力をクリア))
         パス配置.addWidget(self.ファイル一覧)
         if not self.検索:
             from .extensions import 対応形式欄
@@ -217,6 +218,13 @@ class 一括画面(QWidget):
             self.アプリ.処理を開始("比較結果を読み込んでいます…", 読む, self.完了)
         else:
             self.アプリ.状態を表示("比較HTMLまたは比較結果フォルダを指定してください。")
+
+    def 入力をクリア(self):
+        self.ファイル一覧.clear()
+        if not self.検索:
+            self.restored.reset()
+            self.部分一致.setChecked(True)
+            self.比較モード.setCurrentIndex(0)
 
     def replay(self, opts, execute=True):
         self.タブ.setCurrentIndex(0)
@@ -379,8 +387,8 @@ class 一括画面(QWidget):
             選択パネル, 選択配置 = パネル(余白=0)
             選択配置.setSpacing(3)
             横並び(選択配置, ラベル(名前), 選択).setStretch(1, 1)
-            日付欄 = ラベル("最終更新日：—", "hint")
-            選択配置.addWidget(日付欄)
+            日付欄 = ラベル("—", "hint")
+            横並び(選択配置, ラベル("最終更新日：", "hint"), 日付欄, None).setSpacing(0)
             self.最終更新日.append(日付欄)
             選択行.addWidget(選択パネル, 1)
             選択パネル.setVisible(not 一時)
@@ -475,7 +483,11 @@ class 一括画面(QWidget):
         バー.insertWidget(2, self.差分形式)
         バー.insertWidget(3, self.シート差分.絞り込み)
         self.シート差分.絞り込み.hide()
-        for 部品 in (self.差分.次ボタン, self.検索ボタン, self.差分.表示モードボタン, self.差分.別窓ボタン, self.差分.言語):
+        self.表示区切り = ラベル("｜", "muted")
+        self.言語区切り = ラベル("｜", "muted")
+        self.表示区切り.setContentsMargins(5, 0, 5, 0)
+        for 部品 in (self.差分.次ボタン, self.検索ボタン, self.表示区切り, self.差分.表示モードボタン,
+                   self.差分.別窓ボタン, self.言語区切り, self.差分.言語):
             バー.addWidget(部品)
         self.差分.差分のみ.toggled.connect(self.表示条件を保存)
         if not 一時:
@@ -697,7 +709,7 @@ class 一括画面(QWidget):
             時刻.append(datetime.fromisoformat(値).astimezone(日本時間) if 値 else None)
         for 欄, 自分, 相手 in zip(self.最終更新日, 時刻, reversed(時刻), strict=True):
             日時 = 自分.strftime("%Y/%m/%d %H:%M") if 自分 else "—"
-            欄.setText(f"最終更新日：{日時}")
+            欄.setText(日時)
             新旧 = ""
             if 自分 and 相手 and 自分 != 相手:
                 新旧 = "older" if 自分 < 相手 else "newer"
@@ -765,15 +777,7 @@ class 一括画面(QWidget):
             項目 = self.比較ファイル[パス]
             コメントあり = bool(self.ファイルのコメント(パス))
             if self.全件.isChecked() or 項目.状態 != "同一" or コメントあり or パス == self.検索表示パス:
-                表示名 = パス.name
-                if 項目.種類 == シート差分の種類 and (項目.既存行 is None or 項目.左 is not None or 項目.右 is not None):
-                    左, 右 = 項目.左 or {}, 項目.右 or {}
-                    変更数 = sum(左.get(キー) != 右.get(キー) for キー in 左.keys() | 右.keys())
-                    名前 = 右.get("シート / シート名") or 左.get("シート / シート名")
-                    if 名前:
-                        表示名 = f"{名前}  {変更数}件"
-                    if 項目.注記:
-                        表示名 += "  比較不可あり" if 左 or 右 else "  比較不可"
+                表示名 = 一覧の表示名(項目)
                 コメントあり = コメントあり and not self.差分.コード.印を隠す
                 行一覧.append((パス, 表示名, 項目.状態, 印 if コメントあり else None))
         with QSignalBlocker(self.差分一覧):
@@ -894,6 +898,7 @@ class 一括画面(QWidget):
         self.シート差分.絞り込み.setVisible(シート)
         for 部品 in self.シート操作:
             部品.setVisible(シート)
+        self.表示区切り.setVisible(not シート and not self.差分.編集時更新)
         self.差分.コード操作を表示(not シート)
         if not self.差分.編集時更新:
             self.差分.別窓ボタン.show()
@@ -988,7 +993,8 @@ class 一括画面(QWidget):
             本文 = " ".join(コメント.text.split())
             欄.insertWidget(欄.count() - 1, コメント一覧行(
                 本文, Path(位置.path).name + ("（ファイル全体）" if 位置.side == "file" else ""), コメント.user_id, 日時,
-                lambda _, 位置=位置: self.コメントへ移動(位置)
+                lambda _, 位置=位置: self.コメントへ移動(位置),
+                lambda 削除, 位置=位置: self.コメントを管理(位置, 削除)
             ))
         if not 位置一覧:
             欄.insertWidget(0, ラベル("コメントはありません。", "muted"))
@@ -1068,8 +1074,7 @@ class 一括画面(QWidget):
         return len(self.検索結果)
 
     def 行コメントを開く(self, 側, 番号, 開始列=None, 終了行=None, 終了列=None):
-        from ..comparison_store import コメントを更新, 行参照
-        from .line_comment import コメント画面
+        from ..comparison_store import 行参照
 
         if self.アプリ.処理中 or self.表示パス is None:
             return
@@ -1082,6 +1087,15 @@ class 一括画面(QWidget):
                 行 = next(行 for 行 in self.差分.元の行 if 行[列] == 番号)
                 if 終了列 == len(行[3]):
                     位置 = 旧位置
+        self.コメントを管理(位置)
+
+    def コメントを管理(self, 位置, 削除=False):
+        from ..comparison_store import コメントを更新
+        from .line_comment import コメント画面, 削除確認
+
+        if self.アプリ.処理中 or self.記録 is None:
+            return
+        記録, パス = self.記録, Path(位置.path)
         既存 = 記録.コメント.get(位置)
 
         def 確定(コメント):
@@ -1089,14 +1103,9 @@ class 一括画面(QWidget):
                 コメントを更新(記録, 位置, コメント, 既存)
             finally:
                 一覧 = self.ファイルのコメント(パス)
-                self.差分.コメントを表示(一覧)
-                if not self.差分形式.isHidden():
-                    self.シート差分.コメント更新(一覧)
-                self.差分.集計を設定(self.比較ファイル[パス], self.差分.元の行, 一覧)
-                self.一覧を表示()
                 owner = getattr(self, "元画面", self)
                 for view in (owner, *owner.個別窓.values()):
-                    if view is self or view.比較組 != self.比較組:
+                    if view.比較組 != self.比較組:
                         continue
                     if view.表示パス == パス:
                         view.差分.コメントを表示(一覧)
@@ -1108,7 +1117,17 @@ class 一括画面(QWidget):
             self.アプリ.状態を表示("コメントを削除しました。" if コメント is None else "コメントを更新しました。", 通知=True)
 
         親 = self.差分.別窓 if self.差分.別窓.isVisible() else self
-        コメント画面(親, 位置, 既存, 確定).exec()
+        if self.コメント別窓.isVisible():
+            親 = self.コメント別窓
+        if 削除:
+            if 既存 and 削除確認(親):
+                try:
+                    確定(None)
+                except (OSError, ValueError) as error:
+                    self.アプリ.実行ログ.例外("比較", error)
+                    QMessageBox.warning(親, "削除できませんでした", str(error))
+        else:
+            コメント画面(親, 位置, 既存, 確定).exec()
 
     def HTMLを出力(self, folder=None):
         self.export(True, folder)
@@ -1130,11 +1149,13 @@ class 一括画面(QWidget):
         if not initial and record.旧版差分 is None:
             initial = str(source.parent)
 
+        languages = {path: value for (key, path), value in self.差分.言語.選択済み.items()
+                     if key == (record.識別子, pair)} if html else {}
         visible = {path: self.比較ファイル[path] for path in self.表示ファイル} if html else {}
 
         def write(root, modules, logs, *, filtered=False):
             if html:
-                return export_html(root, settings, record, pair, show_all, selected, visible if filtered else None)
+                return export_html(root, settings, record, pair, show_all, selected, visible if filtered else None, languages=languages)
             return export_folder(root, settings, record, modules, logs)
 
         run_export(app, html, folder, initial, name, any(item.保存用抽出 for item in record.結果), write,

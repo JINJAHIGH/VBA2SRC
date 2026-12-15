@@ -4,7 +4,7 @@ from bisect import bisect_right
 from collections import defaultdict
 from html import escape
 
-from PySide6.QtCore import QEvent, QMimeData, QRect, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QMimeData, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QBrush,
     QColor,
@@ -243,7 +243,7 @@ class 差分コード(コード欄):
         super().paintEvent(イベント)
         if self.範囲:
             with QPainter(self.viewport()) as painter:
-                painter.setPen(QPen(QColor("#ffd34a" if self.ダーク else "#c18a00"), 1, Qt.PenStyle.DotLine))
+                painter.setPen(QPen(QColor("#ffe372" if self.ダーク else "#b47a00"), 1.6, Qt.PenStyle.DotLine))
                 for i, top, height in self.表示行():
                     for start, end in self.点線.get(i, ()):
                         block = self.document().findBlockByNumber(i)
@@ -704,13 +704,39 @@ class 差分コード(コード欄):
             self.コメントを開く(*範囲)
 
 
+class ファイル名ラベル(QLabel):
+    """自然幅は一行分とし、収まらない長いパスだけ文字単位で折り返す。"""
+
+    def __init__(self):
+        super().__init__("差分")
+        self.setObjectName("section")
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setWordWrap(True)
+
+    def sizeHint(self):
+        fm = self.fontMetrics()
+        return QSize(fm.horizontalAdvance(self.text()) + 4, fm.height() + 2)
+
+    def minimumSizeHint(self):
+        return QSize(1, self.fontMetrics().height())
+
+    def heightForWidth(self, width):
+        rect = self.fontMetrics().boundingRect(QRect(0, 0, max(1, width), 100000),
+                                              Qt.TextFlag.TextWrapAnywhere, self.text())
+        return rect.height() + 2
+
+    def paintEvent(self, event):
+        with QPainter(self) as painter:
+            painter.setPen(self.palette().windowText().color())
+            painter.drawText(self.rect(), Qt.TextFlag.TextWrapAnywhere, self.text())
+
+
 class 差分ビュー(QWidget):
     def __init__(self, 設定, コメントを開く, *, ミニマップ分割=None, 絞り込み=False, 操作を集約=False):
         super().__init__()
         配置 = QVBoxLayout(self)
         配置.setContentsMargins(0, 0, 0, 0)
-        self.名前 = ラベル("差分", "section")
-        self.名前.setWordWrap(True)
+        self.名前 = ファイル名ラベル()
         配置.addWidget(self.名前)
         self.集計 = 進行ラベル("muted")
         self.ダーク = ダーク判定(設定)
@@ -724,8 +750,7 @@ class 差分ビュー(QWidget):
         self.別窓.resize(1050, 680)
         self.別窓.finished.connect(self.本体に戻す)
         self.別窓配置 = QVBoxLayout(self.別窓)
-        self.別窓名前 = QLabel()
-        self.別窓名前.setTextFormat(Qt.TextFormat.PlainText)
+        self.別窓名前 = ファイル名ラベル()
         self.別窓集計 = QLabel()
         self.別窓配置.addWidget(self.別窓名前)
         self.別窓配置.addWidget(self.別窓集計)

@@ -21,7 +21,7 @@ def html_path(folder, name):
             number += 1
 
 
-def export_html(folder, settings, record, pair, show_all, selected, visible=None):
+def export_html(folder, settings, record, pair, show_all, selected, visible=None, *, languages=None):
     base, target = pair
     if visible is not None and not visible:
         raise ValueError("表示中のファイルがありません。絞り込みを変更してください。")
@@ -31,7 +31,7 @@ def export_html(folder, settings, record, pair, show_all, selected, visible=None
     try:
         現在の比較をHTML保存(path, record, base, target, 全件=show_all or visible is not None, 選択=selected,
                       他の対象=others if visible is None else (), 差分=visible, 絞込出力=visible is not None,
-                      accent=settings.アクセントカラー, 表示既定=(settings.表の差分のみ, settings.コードの差分のみ))
+                      言語設定=languages, accent=settings.アクセントカラー, 表示既定=(settings.表の差分のみ, settings.コードの差分のみ))
     except Exception:
         path.unlink(missing_ok=True)
         raise

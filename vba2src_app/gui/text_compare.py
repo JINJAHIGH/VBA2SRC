@@ -33,6 +33,7 @@ class テキスト比較(一括画面):
         self.全件.setChecked(False)
         self.差分.表示を切り替える()
         self.差分.巡回を設定(lambda: self.パス, lambda: False)
+        self.表示区切り.hide()
         self.差分.表示モードボタン.hide()
         self.差分.操作バー.layout().addWidget(self.クリアボタン)
         self.クリアボタン.setToolTip("入力とコメントをすべて消去します。")
