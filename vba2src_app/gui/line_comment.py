@@ -3,7 +3,7 @@
 from dataclasses import replace
 from getpass import getuser
 
-from PySide6.QtCore import QEvent, QObject, QRect, QRectF, Qt
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QTextDocument, QTextOption
 from PySide6.QtWidgets import (
     QDialog,
@@ -122,6 +122,16 @@ class ファイル吹き出し(QObject):
             self.card.deleteLater()
             self.card = None
 
+    def 名前に表示(self):
+        self.hide()
+        path = self.page.表示パス
+        comment = self.page.本体コメント(path)
+        if comment:
+            parent = self.title.window()
+            self.card = コメントプレビュー(parent, comment)
+            self.path = path
+            self.card.行に配置(QRect(self.title.mapTo(parent, QPoint()), self.title.size()))
+
     def eventFilter(self, obj, event):
         kind = event.type()
         if kind in (QEvent.Type.Leave, QEvent.Type.Hide, QEvent.Type.MouseButtonPress):
@@ -235,14 +245,14 @@ class コメント画面(QDialog):
         登録 = ボタン("変更" if 既存 else "追加", self.入力を保存, 強調=True)
         削除.setToolTip("このコメントを削除します。")
         閉じる.setToolTip("入力内容を保存せずに閉じます。")
-        登録.setToolTip("コメントを保存します（Ctrl+Enter）。")
+        登録.setToolTip("コメントを保存します（Ctrl+Space）。")
         横並び(配置, 削除, None, 閉じる, 登録)
-        配置.addWidget(ラベル("Ctrl + Enter でコメントを送信", "hint"))
+        配置.addWidget(ラベル("Ctrl + Space でコメントを送信", "hint"))
         self.本文.installEventFilter(self)
         self.本文.setFocus()
 
     def eventFilter(self, obj, event):
-        if (event.type() == QEvent.Type.KeyPress and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+        if (event.type() == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Space
                 and event.modifiers() & Qt.KeyboardModifier.ControlModifier):
             if not event.isAutoRepeat():
                 self.入力を保存()

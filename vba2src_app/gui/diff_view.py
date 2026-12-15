@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QFrame,
     QHBoxLayout,
+    QLabel,
     QMenu,
     QPlainTextEdit,
     QSplitter,
@@ -36,7 +37,7 @@ from .code_navigation import コード欄
 from .icon_button import icon, 丸アイコンボタン
 from .line_comment import コメントプレビュー
 from .minimap import ミニマップ
-from .style import コード書体, 差分数を着色
+from .style import コード書体, ダーク判定, 差分数を着色
 from .syntax import プレーン
 from .widgets import コメント印, ボタン, ラベル, 横並び
 
@@ -159,6 +160,7 @@ class 差分コード(コード欄):
         self.コピー本文 = self.全文データ
         self.コメント = {}
         self.範囲 = {}
+        self.点線 = {}
         self.行のコメント = {}
         self.固定 = set()
         self.全固定 = False
@@ -173,7 +175,7 @@ class 差分コード(コード欄):
         self.viewport().setMouseTracking(True)
         self.番号幅 = 24
         self.桁数 = 2
-        self.配色を反映(設定.外観 == "dark")
+        self.配色を反映(ダーク判定(設定))
         self.updateRequest.connect(self.スクロール更新)
         self.verticalScrollBar().valueChanged.connect(self.表示位置を更新)
         self.番号欄を配置()
@@ -239,6 +241,18 @@ class 差分コード(コード欄):
 
     def paintEvent(self, イベント):
         super().paintEvent(イベント)
+        if self.範囲:
+            with QPainter(self.viewport()) as painter:
+                painter.setPen(QPen(QColor("#ffd34a" if self.ダーク else "#c18a00"), 1, Qt.PenStyle.DotLine))
+                for i, top, height in self.表示行():
+                    for start, end in self.点線.get(i, ()):
+                        block = self.document().findBlockByNumber(i)
+                        cursor = QTextCursor(block)
+                        def x(offset):
+                            cursor.setPosition(block.position() + min(offset, block.length() - 1))
+                            return self.cursorRect(cursor).left()
+                        left, right = x(start), x(end)
+                        painter.drawRect(left - 1, top, max(5, right - left + 2), height - 1)
         if self.側 == "diff" and not self.差分枠を表示:
             return
         筆 = QPainter(self.viewport())
@@ -388,7 +402,12 @@ class 差分コード(コード欄):
             if 位置 not in self.範囲:
                 self.行のコメント[行].append(位置)
             self.範囲[位置].append((行, UTF16長(本文[:開始]), UTF16長(本文[:終了])))
-        self.ミニマップ.コメント行を設定(self.行のコメント)
+        self.点線 = defaultdict(list)
+        for ranges in self.範囲.values():
+            for i, start, end in ranges:
+                self.点線[i].append((start, end))
+        self.ミニマップ.コメント行を設定(self.行のコメント, self.点線)
+        self.viewport().update()
         self.表示位置を更新()
 
     def mouseMoveEvent(self, event):
@@ -661,16 +680,21 @@ class 差分コード(コード欄):
             if 0 <= 行 < len(self.差分行):
                 範囲 = self.行全体の範囲(行)
         if 範囲 and self.コメントを開く:
-            メニュー.addAction(コメント印(), "コメントを追加\tCtrl+Enter", lambda: self.コメントを開く(*範囲))
+            メニュー.addAction(コメント印(), "コメントを追加\tCtrl+Space", lambda: self.コメントを開く(*範囲))
         メニュー.exec(イベント.globalPos())
         メニュー.deleteLater()
 
     def keyPressEvent(self, event):
-        if (self.コメントを開く and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
-                and event.modifiers() & Qt.KeyboardModifier.ControlModifier and self.textCursor().hasSelection()):
+        if (self.コメントを開く and event.modifiers() & Qt.KeyboardModifier.ControlModifier
+                and event.key() in (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter)):
             event.accept()
-            if not event.isAutoRepeat():
-                self.選択範囲を開く()
+            if event.key() == Qt.Key.Key_Space and not event.isAutoRepeat():
+                範囲 = self.選択範囲()
+                行 = self.textCursor().blockNumber()
+                if not 範囲 and 行 < len(self.差分行):
+                    範囲 = self.行全体の範囲(行)
+                if 範囲:
+                    self.コメントを開く(*範囲)
             return
         super().keyPressEvent(event)
 
@@ -689,7 +713,7 @@ class 差分ビュー(QWidget):
         self.名前.setWordWrap(True)
         配置.addWidget(self.名前)
         self.集計 = 進行ラベル("muted")
-        self.ダーク = 設定.外観 == "dark"
+        self.ダーク = ダーク判定(設定)
         self.集計内容 = ("", None, "")
         self.集計注意 = ""
         self.件数の対象 = "行"
@@ -700,6 +724,11 @@ class 差分ビュー(QWidget):
         self.別窓.resize(1050, 680)
         self.別窓.finished.connect(self.本体に戻す)
         self.別窓配置 = QVBoxLayout(self.別窓)
+        self.別窓名前 = QLabel()
+        self.別窓名前.setTextFormat(Qt.TextFormat.PlainText)
+        self.別窓集計 = QLabel()
+        self.別窓配置.addWidget(self.別窓名前)
+        self.別窓配置.addWidget(self.別窓集計)
         self.別窓案内 = QFrame()
         self.別窓案内.setObjectName("detachedDiff")
         案内配置 = QVBoxLayout(self.別窓案内)
@@ -809,10 +838,11 @@ class 差分ビュー(QWidget):
         右バー.valueChanged.connect(lambda v: 同期(左バー, v))
         self.コード領域.addWidget(左右)
         if self.操作を集約:
-            操作.insertWidget(2, self.言語)
+            操作.addWidget(self.言語)
+            操作.insertWidget(操作.indexOf(self.別窓ボタン), self.表示モードボタン)
             self.コード.コピーボタン.hide()
             self.全コピー = ボタン("全てコピー", self.全てコピー)
-            操作.insertWidget(操作.indexOf(self.次ボタン), self.全コピー)
+            操作.insertWidget(1, self.全コピー)
             self.統合コピー = QWidget()
             行 = QHBoxLayout(self.統合コピー)
             行.setContentsMargins(0, 0, 0, 0)
@@ -932,6 +962,9 @@ class 差分ビュー(QWidget):
             self.別窓.close()
             return
         self.別窓案内.show()
+        self.別窓名前.setText(self.名前.text())
+        self.別窓集計.setTextFormat(self.集計.textFormat())
+        self.別窓集計.setText(self.集計.text())
         self.別窓配置.addWidget(self.操作領域)
         self.別窓.setWindowTitle(f"{self.名前.text()} — VBA2SRC 差分")
         self.別窓ボタン.表示を設定("window-maximize", "本体ウィンドウに戻す")
@@ -1210,6 +1243,10 @@ class 差分ビュー(QWidget):
             self.集計.setToolTip("")
             self.集計.setTextFormat(Qt.TextFormat.PlainText)
         self.集計.setText(本文)
+        if self.別窓.isVisible():
+            self.別窓名前.setText(self.名前.text())
+            self.別窓集計.setTextFormat(self.集計.textFormat())
+            self.別窓集計.setText(本文)
 
     def 配色を反映(self, ダーク):
         for コード in (self.コード, *self.左右コード):

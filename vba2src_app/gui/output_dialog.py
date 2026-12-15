@@ -68,20 +68,26 @@ class OutputDialog(QDialog):
         self.filtered = None
         if html and visible_count is not None:
             self.filtered = チェックボックス("絞り込みを適用する", self)
-            layout.addWidget(self.filtered)
+            group = QVBoxLayout()
+            group.setSpacing(0)
+            layout.addLayout(group)
+            group.addWidget(self.filtered)
             self.filtered.setEnabled(filter_active)
             note = ラベル(f"ファイル一覧に表示されている {visible_count} 件の差分のみを出力します。", "muted")
             note.setStyleSheet("font-size: 9pt; padding-left: 22px;")
             note.setWordWrap(True)
-            layout.addWidget(note)
-            self.filtered.setToolTip(note.text())
+            group.addWidget(note)
         self.open_after = チェックボックス("出力完了後にファイルを開く" if html else "出力完了後にフォルダを開く")
         self.open_after.setChecked(open_after)
         layout.addWidget(self.open_after)
+        self.open_destination = None
+        if save_file:
+            self.open_destination = チェックボックス("出力完了後に出力先フォルダを開く", self)
+            self.open_destination.setChecked(True)
+            layout.addWidget(self.open_destination)
         submit = ボタン("出力", self.accept, 強調=True)
         submit.setDefault(True)
         submit.setToolTip("選択した設定で出力します。")
-        self.open_after.setToolTip("出力が完了したら保存先を開きます。")
         if not save_file:
             self.folder.textChanged.connect(lambda: submit.setEnabled(bool(パス入力値(self.folder))))
             submit.setEnabled(bool(パス入力値(self.folder)))
@@ -96,6 +102,7 @@ def run_export(app, html, folder, initial, name, office, writer, *, visible_coun
     open_after = getattr(settings, key)
     modules = logs = filtered = False
     destination = None
+    show_folder = False
     if folder is None:
         save_file = html and (save_file or visible_count is not None)
         dialog = OutputDialog(app, html, initial, name, open_after, office, visible_count, filter_active, save_file)
@@ -105,6 +112,7 @@ def run_export(app, html, folder, initial, name, office, writer, *, visible_coun
         filtered = dialog.filtered is not None and dialog.filtered.isChecked()
         modules, logs = dialog.modules.isChecked(), dialog.logs.isChecked()
         requested_open = dialog.open_after.isChecked()
+        show_folder = bool(dialog.open_destination and dialog.open_destination.isChecked())
         if save_file:
             filename, _ = QFileDialog.getSaveFileName(app, "HTMLを保存", str(Path(initial) / name), "HTML (*.html)")
             if not filename:
@@ -139,6 +147,9 @@ def run_export(app, html, folder, initial, name, office, writer, *, visible_coun
         message = "出力しました。"
         if open_after and not パスを開く(path):
             message = "出力しましたが、開けませんでした。"
+        if show_folder:
+            from .explorer import フォルダを表示
+            フォルダを表示(path.parent, app.実行ログ)
         app.状態を表示(f"{message} {path}", 通知=True)
 
     app.処理を開始("結果を出力しています…", write, done)

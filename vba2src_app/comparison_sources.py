@@ -39,3 +39,20 @@ def 元ファイルの一覧(比較ファイル, 基準, 対象, モード, 対�
         分類 = int(元パス.suffix.lower() in 対応拡張子)
         一覧[パス] = ((分類, 元パス), datetime.fromisoformat(日時) if 日時 else None, サイズ)
     return 一覧
+
+
+def ファイル種別(パス):
+    拡張子 = パス.suffix.lower()
+    if "Excelシート" in パス.parts or 拡張子 in (".xls", ".xlsx", ".xlsm", ".xlsb"):
+        return "X", "#188356"
+    if "VBAソース" in パス.parts or 拡張子 in (".bas", ".cls", ".frm", ".vba"):
+        return "VB", "#6855b7"
+    return {
+        ".py": ("Py", "#3372a8"), ".pyw": ("Py", "#3372a8"),
+        ".sql": ("SQL", "#0e7995"), ".json": ("{}", "#a56113"),
+        ".js": ("JS", "#a56113"), ".ts": ("TS", "#2665bb"),
+        ".ps1": (">_", "#2367b5"), ".csv": ("CSV", "#168067"),
+        ".xml": ("<>", "#a84c29"), ".html": ("<>", "#bc4728"),
+        ".md": ("M↓", "#596677"), ".txt": ("T", "#69788b"),
+        ".docm": ("W", "#245da6"), ".accdb": ("A", "#a72b48"),
+    }.get(拡張子, ("", ""))

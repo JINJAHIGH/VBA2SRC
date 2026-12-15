@@ -335,11 +335,11 @@ class シート差分表(シート表):
         if コメントを開く:
             self.一覧.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             self.一覧.customContextMenuRequested.connect(self.セルメニュー)
-            self.一覧.setToolTip("右クリックまたは Ctrl+Enter でセルのコメントを追加・編集します。")
-            for key in ("Ctrl+Return", "Ctrl+Enter"):
-                shortcut = QShortcut(key, self.一覧)
-                shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
-                shortcut.activated.connect(self.セルを編集)
+            self.一覧.setToolTip("右クリックまたは Ctrl+Space でセルのコメントを追加・編集します。")
+            shortcut = QShortcut("Ctrl+Space", self.一覧)
+            shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
+            shortcut.setAutoRepeat(False)
+            shortcut.activated.connect(self.セルを編集)
         self.一覧.setObjectName("worksheetDiff")
         self.差分のみ = 差分のみ or チェックボックス("差分のみ表示")
         self.絞り込み = QComboBox()

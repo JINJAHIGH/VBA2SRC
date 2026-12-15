@@ -1,6 +1,6 @@
 """差分全体を右端の小さな画像に圧縮し、表示中の範囲を重ねる。"""
 
-from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtWidgets import QWidget
 
@@ -22,6 +22,7 @@ class ミニマップ(QWidget):
         self.側 = 側
         self.ダーク = self.palette().window().color().lightness() < 128
         self.行一覧 = ()
+        self.コメント範囲 = ()
         self.コメント行 = frozenset()
         self.画像 = None
         self.開始, self.終了 = 0, 0
@@ -41,6 +42,7 @@ class ミニマップ(QWidget):
 
     def 行を設定(self, 行一覧):
         self.コメント行 = frozenset()
+        self.コメント範囲 = ()
         self.行一覧 = [
             (種類, len(展開) - len(展開.lstrip()), len(展開.rstrip()))
             for 種類, _, _, 内容 in 行一覧 for 展開 in (内容.expandtabs(タブ桁数),)
@@ -48,9 +50,11 @@ class ミニマップ(QWidget):
         self.画像 = None
         self.update()
 
-    def コメント行を設定(self, 行一覧):
+    def コメント行を設定(self, 行一覧, 範囲=None):
         新しい行 = frozenset(行一覧)
-        if 新しい行 != self.コメント行:
+        新範囲 = tuple(範囲 or 新しい行)
+        if 新しい行 != self.コメント行 or 新範囲 != self.コメント範囲:
+            self.コメント範囲 = 新範囲
             self.コメント行 = 新しい行
             self.画像 = None
             self.update()
@@ -102,6 +106,9 @@ class ミニマップ(QWidget):
                 筆.fillRect(枠.adjusted(0, -2, 0, 2), 光)
             for 枠, 色, _ in 色付き:
                 筆.fillRect(枠, 色)
+            黄色 = QColor("#ffda54")
+            for i in self.コメント範囲:
+                筆.fillRect(0, round(i * 高さ / 行数), 幅, max(2, round(高さ / 行数)), 黄色)
         筆.end()
         self.画像 = 画像
 
@@ -122,13 +129,11 @@ class ミニマップ(QWidget):
             筆.drawLine(範囲.topLeft(), 範囲.topRight())
             筆.drawLine(範囲.bottomLeft(), 範囲.bottomRight())
         if self.コメント行:
-            # 丸印を表示範囲のハイライトより手前に描く。
-            筆.setRenderHint(QPainter.RenderHint.Antialiasing)
-            筆.setPen(QColor("#8c6000"))
-            筆.setBrush(QColor("#ffdc36"))
+            from .widgets import コメント印
+            step = self.描画高さ() / len(self.行一覧)
             for 番号 in self.コメント行:
-                y = 4 + (番号 + 0.5) * self.描画高さ() / len(self.行一覧)
-                筆.drawEllipse(QPointF(8, y), 3.5, 3.5)
+                y = round(4 + (番号 + .5) * step)
+                コメント印().paint(筆, QRect(1, max(0, min(y - 7, self.height() - 14)), 14, 14))
         if self.hasFocus():
             筆.setBrush(Qt.BrushStyle.NoBrush)
             筆.setPen(QColor("#79adf6"))

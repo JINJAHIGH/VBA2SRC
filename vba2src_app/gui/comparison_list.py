@@ -2,7 +2,7 @@
 
 from functools import cache
 
-from PySide6.QtCore import QRect, Qt, Signal
+from PySide6.QtCore import QEvent, QRect, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QHeaderView,
@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QTreeWidgetItem,
 )
 
+from ..comparison_sources import ファイル種別
 from .git_controls import ファイルアイコン
 from .icon_button import icon
 from .motion import 画面の動き
@@ -21,34 +22,25 @@ from .motion import 画面の動き
 パス役割 = 差分状態役割 + 1
 
 
-def ファイル種別(パス):
-    拡張子 = パス.suffix.lower()
-    if "Excelシート" in パス.parts or 拡張子 in (".xls", ".xlsx", ".xlsm", ".xlsb"):
-        return "X", "#188356"
-    if "VBAソース" in パス.parts or 拡張子 in (".bas", ".cls", ".frm", ".vba"):
-        return "VB", "#6855b7"
-    return {
-        ".py": ("Py", "#3372a8"), ".pyw": ("Py", "#3372a8"),
-        ".sql": ("SQL", "#0e7995"), ".json": ("{}", "#a56113"),
-        ".js": ("JS", "#a56113"), ".ts": ("TS", "#2665bb"),
-        ".ps1": (">_", "#2367b5"), ".csv": ("CSV", "#168067"),
-        ".xml": ("<>", "#a84c29"), ".html": ("<>", "#bc4728"),
-        ".md": ("M↓", "#596677"), ".txt": ("T", "#69788b"),
-        ".docm": ("W", "#245da6"), ".accdb": ("A", "#a72b48"),
-    }.get(拡張子, ("", ""))
-
-
 @cache
 def 種類アイコン(文字, 色):
     if not 文字:
         return icon("file-code", "#8694aa")
-    画像 = QPixmap(160, 160)
+    return 描画アイコン(文字, 色, 16, 1.0)
+
+
+@cache
+def 描画アイコン(文字, 色, 辺, 倍率):
+    if not 文字:
+        return icon("file-code", "#8694aa")
+    px = round(辺 * 倍率)
+    画像 = QPixmap(px, px)
     画像.fill(Qt.GlobalColor.transparent)
     with QPainter(画像) as 筆:
-        筆.scale(4, 4)
         筆.setRenderHint(QPainter.RenderHint.Antialiasing)
         筆.setRenderHint(QPainter.RenderHint.TextAntialiasing)
         if 文字 == "変更":
+            筆.scale(px / 40, px / 40)
             筆.setPen(QPen(QColor("#d0a00d"), 4))
             筆.setBrush(Qt.GlobalColor.white)
             筆.drawRoundedRect(4, 4, 32, 32, 5, 5)
@@ -58,17 +50,20 @@ def 種類アイコン(文字, 色):
         else:
             筆.setPen(Qt.PenStyle.NoPen)
             筆.setBrush(QColor(色))
-            筆.drawRoundedRect(1, 2, 38, 36, 6, 6)
+            筆.drawRoundedRect(0, 1, px, px - 2, px / 6, px / 6)
             書体 = QFont("Segoe UI")
-            書体.setBold(True)
-            書体.setPixelSize({1: 26, 2: 21}.get(len(文字), 15))
-            筆.setFont(書体)
+            書体.setWeight(QFont.Weight.DemiBold if len(文字) > 2 else QFont.Weight.Bold)
+            size = round(px * {1: .70, 2: .56}.get(len(文字), .43))
+            while size > 6:
+                書体.setPixelSize(size)
+                筆.setFont(書体)
+                if 筆.fontMetrics().horizontalAdvance(文字) <= px - 2:
+                    break
+                size -= 1
             筆.setPen(Qt.GlobalColor.white)
-            筆.drawText(QRect(0, 0, 40, 40), Qt.AlignmentFlag.AlignCenter, 文字)
-    result = QIcon()
-    for size in (16, 20, 24, 32, 40, 48, 64, 80):
-        result.addPixmap(画像.scaled(size, size, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
-    return result
+            筆.drawText(画像.rect(), Qt.AlignmentFlag.AlignCenter, 文字)
+    画像.setDevicePixelRatio(倍率)
+    return QIcon(画像)
 
 
 class 比較ツリー(QTreeWidget):
@@ -77,6 +72,7 @@ class 比較ツリー(QTreeWidget):
     def __init__(self):
         super().__init__()
         self.setObjectName("comparisonTree")
+        self.setIconSize(QSize(24, 24))
         self.setAccessibleName("比較ファイル一覧")
         self.setHeaderLabel("ファイル")
         self.header().setStretchLastSection(False)
@@ -94,6 +90,12 @@ class 比較ツリー(QTreeWidget):
         self.currentItemChanged.connect(self.選択変更)
         self.setAnimated(画面の動き().有効)
         画面の動き().変更.connect(self.動きを更新)
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.DevicePixelRatioChange:
+            for path, item in self.項目.items():
+                item.setIcon(0, 描画アイコン(*ファイル種別(path), 24, self.devicePixelRatioF()))
 
     def 動きを更新(self):
         self.setAnimated(画面の動き().有効)
@@ -125,7 +127,7 @@ class 比較ツリー(QTreeWidget):
             葉.setData(0, パス役割, パス)
             葉.setData(0, 差分状態役割, 状態)
             葉.setToolTip(0, f"{パス.as_posix()}\n{状態}")
-            葉.setIcon(0, 種類アイコン(*ファイル種別(パス)))
+            葉.setIcon(0, 描画アイコン(*ファイル種別(パス), 24, self.devicePixelRatioF()))
             if 印:
                 葉.setData(0, パス役割 + 1, 印)
             self.項目[パス] = 葉
