@@ -1,5 +1,7 @@
 """共有フォルダをバックグラウンドで確認し、更新を案内する。"""
 
+import os
+import subprocess
 from datetime import datetime
 from threading import Event, Thread
 
@@ -7,7 +9,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtWidgets import QApplication
 
 from ..paths import 日本時間
-from ..release import リリース設定を読む, 更新用PowerShell, 現在版の日時, 配布状況
+from ..release import リリース設定を読む, 現在版の日時, 配布状況
 
 
 class 更新確認(QObject):
@@ -122,9 +124,11 @@ class 更新確認(QObject):
 
     def 最新版を起動(self, パス):
         try:
-            更新用PowerShell(
-                "Start-Process -FilePath $env:VBA2SRC_UPDATE -ArgumentList '--after-update' -ErrorAction Stop",
-                {"VBA2SRC_UPDATE": str(パス), "PYINSTALLER_RESET_ENVIRONMENT": "1"},
+            # 新版の展開や共有フォルダへのアクセスをPowerShellの通信期限に含めない。
+            subprocess.Popen(
+                [str(パス), "--after-update"],
+                env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"},
+                close_fds=True,
             )
         except OSError as 例外:
             self.通知先().表示(f"新版を起動できませんでした。{例外}", "ERROR")
