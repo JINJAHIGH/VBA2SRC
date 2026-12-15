@@ -18,6 +18,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QMenu, QPushButton, QSizePoli
 
 from .. import __version__
 from .animated_widgets import glass_selection
+from .classic_icons import 描く
 from .icon_button import draw_icon, icon
 from .motion import 動きを開始, 画面の動き
 from .widgets import ツールロゴ, パネル, ラベル
@@ -40,7 +41,7 @@ class ナビ項目(QPushButton):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.angle = 0
         if symbol == "gear":
-            self.spin = QVariantAnimation(self, duration=1000)
+            self.spin = QVariantAnimation(self, duration=1650)
             self.spin.setStartValue(0.0)
             self.spin.setEndValue(1.0)
             self.spin.valueChanged.connect(self.rotate)
@@ -51,14 +52,8 @@ class ナビ項目(QPushButton):
         self.spin.stop()
         動きを開始(self.spin)
 
-    def rotate(self, 秒):
-        # 加速0.25秒、等速0.25秒、減速0.5秒で3回転。
-        if 秒 < 0.25:
-            self.angle = 3456 * 秒**2
-        elif 秒 < 0.5:
-            self.angle = 1728 * (秒 - 0.125)
-        else:
-            self.angle = 1080 - 1728 * (1 - 秒)**2
+    def rotate(self, progress):
+        self.angle = 360 * progress ** 2 * (3 - 2 * progress)
         self.update()
 
     def enterEvent(self, event):
@@ -86,7 +81,10 @@ class ナビ項目(QPushButton):
         super().mousePressEvent(event)
 
     def paint_symbol(self, painter, color, rect):
-        draw_icon(painter, self.symbol, color, rect, self.angle)
+        if self.bar.classic:
+            描く(painter, self.bar.classic, self.symbol, rect, self.angle)
+        else:
+            draw_icon(painter, self.symbol, color, rect, self.angle)
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -107,7 +105,7 @@ class ナビ項目(QPushButton):
                 painter.drawRoundedRect(QRectF(4, 15, 3, 14), 1.5, 1.5)
         rect = QRectF(13, 12, 20, 20)
         self.paint_symbol(painter, muted, rect)
-        if self.isCheckable():
+        if self.isCheckable() and not self.bar.classic:
             frame = self.bar.選択背景.geometry().translated(-self.pos())
             painter.save()
             painter.setClipRect(frame.adjusted(3, 3, -3, -4))
@@ -245,6 +243,7 @@ class サイドバー(QWidget):
 
     def __init__(self, ページ, 外観切替):
         super().__init__()
+        self.classic = None
         self.固定 = False
         self.expanded = False
         self.auto_close = QTimer(self, singleShot=True, interval=1000, timerType=Qt.TimerType.PreciseTimer)
@@ -320,7 +319,10 @@ class サイドバー(QWidget):
         self.閉じる.setAccessibleName(name)
         self.閉じる.setIcon(image)
 
-    def 外観を表示(self, ダーク, animate=False):
+    def 外観を表示(self, ダーク, animate=False, theme=None):
+        self.classic = theme if theme in ("xp", "win7") else None
+        self.logo.classic = self.classic
+        self.logo.update()
         self.外観.set_theme(ダーク, animate)
         self.開閉表示()
         self.色を更新()

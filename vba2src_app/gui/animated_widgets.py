@@ -176,8 +176,9 @@ def glass_selection(painter, rect, radius):
 
 
 class タブバー(QTabBar):
-    def __init__(self, 親):
+    def __init__(self, 親, 演出=True):
         super().__init__(親)
+        self.演出 = 演出
         self.setDrawBase(False)
         self.setExpanding(False)
         self.前の位置 = -1
@@ -192,7 +193,7 @@ class タブバー(QTabBar):
         開始 = self.選択背景の位置(self.前の位置)
         self.前の位置 = 位置
         self.動き.stop()
-        if 開始.isValid() and 位置 >= 0 and self.isVisible() and 画面の動き().有効:
+        if self.演出 and 開始.isValid() and 位置 >= 0 and self.isVisible() and 画面の動き().有効:
             self.開始 = 開始
             動きを開始(self.動き)
         self.update()
@@ -259,13 +260,14 @@ class タブの切り替え(QGraphicsOpacityEffect):
 
 
 class タブウィジェット(QTabWidget):
-    def __init__(self, *引数, 先頭を即時表示=False):
+    def __init__(self, *引数, 先頭を即時表示=False, ページ演出=True):
         super().__init__(*引数)
         self.先頭を即時表示 = 先頭を即時表示
-        self.setTabBar(タブバー(self))
+        self.setTabBar(タブバー(self, ページ演出))
         self.前の位置 = -1
         self.効果 = None
-        self.currentChanged.connect(self.ページを切り替える)
+        if ページ演出:
+            self.currentChanged.connect(self.ページを切り替える)
 
     def ページを切り替える(self, 位置):
         以前, self.前の位置 = self.前の位置, 位置

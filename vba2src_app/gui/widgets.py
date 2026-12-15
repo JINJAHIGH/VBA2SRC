@@ -62,6 +62,11 @@ class ツールロゴ(QWidget):
     """テーマのアクセント色に合わせて、書類とコード記号を描く。"""
 
     def paintEvent(self, イベント):
+        if getattr(self, "classic", None):
+            from .classic_icons import 描く
+            with QPainter(self) as painter:
+                描く(painter, self.classic, "logo", QRectF(self.rect()))
+            return
         背景 = self.palette().color(QPalette.ColorRole.Accent)
         前景 = Qt.GlobalColor.white if 背景.lightness() < 160 else Qt.GlobalColor.black
         with QPainter(self) as 筆:

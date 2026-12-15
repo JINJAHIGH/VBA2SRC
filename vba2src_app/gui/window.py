@@ -73,7 +73,7 @@ class メイン画面(QMainWindow):
         self.サイドバー = 本体
         本体.apply_pin(self.設定.サイドバー固定)
         本体.pinChanged.connect(self.save_pin)
-        本体.外観を表示(ダーク判定(self.設定))
+        本体.外観を表示(ダーク判定(self.設定), theme=self.設定.外観)
         self.setCentralWidget(本体)
         self.theme_reveal = ThemeReveal(self)
         ナビ = 本体.ナビ
@@ -678,17 +678,7 @@ class メイン画面(QMainWindow):
             self.各画面の配色を更新(self.設定)
 
     def 外観を切り替える(self):
-        menu = QMenu(self)
-        for key, label in preferences.テーマ一覧.items():
-            action = menu.addAction(label)
-            action.setCheckable(True)
-            action.setChecked(key == self.設定.外観)
-            action.setData(key)
-        button = self.サイドバー.外観
-        choice = menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
-        if not choice or choice.data() == self.設定.外観:
-            return
-        設定 = replace(self.設定, 外観=choice.data())
+        設定 = replace(self.設定, 外観="light" if ダーク判定(self.設定) else "dark")
         try:
             設定を保存(設定)
         except OSError as 例外:
@@ -783,7 +773,7 @@ class メイン画面(QMainWindow):
             self.theme_reveal.start(snapshot, self.サイドバー.外観)
 
     def 各画面の配色を更新(self, 設定, reveal=False):
-        self.サイドバー.外観を表示(ダーク判定(設定), animate=reveal)
+        self.サイドバー.外観を表示(ダーク判定(設定), animate=reveal, theme=設定.外観)
         self.サイドバー.外観.setAccessibleDescription("現在は" + preferences.テーマ一覧[設定.外観])
         self.進捗.setVisible(self.処理中 and 設定.アニメーション)
         if self.一括[0] is not None and hasattr(self.一括[0], "テキスト比較"):
