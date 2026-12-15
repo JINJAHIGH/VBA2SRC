@@ -28,8 +28,10 @@ GitHTML名 = "比較データ_{YYYYMMDD}_{HHmmss}.html"
 # ── 4. SQL Server（サンプル。変更後は再ビルド） ───────────────
 # 認証は Windows または SQL。SQL の場合は実行端末の環境変数
 # VBA2SRC_SQL_<接続名>_USER / _PASSWORD を使う。秘密情報はここに書かない。
+# 表示名を省略すると接続名と環境名を表示。本番は True のときのみ本番扱い。
+# 実アドレスはGit管理外のAGENTS.mdに置く。ビルド時に接続名で対応付ける。
 SQLサーバー = {
-    "DEV": {"アドレス": "sql-dev.example.invalid", "本番": False, "認証": "Windows", "証明書を信頼": False},
-    "PRD": {"アドレス": "sql-prd.example.invalid", "本番": True, "認証": "Windows", "証明書を信頼": False},
+    "DEV": {"表示名": "DEV 開発", "アドレス": "sql-dev.example.invalid", "認証": "Windows", "証明書を信頼": False},
+    "PRD": {"表示名": "PRD 本番", "アドレス": "sql-prd.example.invalid", "本番": True, "認証": "Windows", "証明書を信頼": False},
 }
 SQL大容量行数 = 1000000

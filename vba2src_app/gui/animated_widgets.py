@@ -274,7 +274,6 @@ class タブウィジェット(QTabWidget):
         if self.効果 is not None and isValid(self.効果):
             self.効果.取り除く()
         self.効果 = None
-        # 設定フォームはスクロール領域全体を半透明で移動させず、一度に描画する。
         if 位置 == 0 and self.先頭を即時表示:
             return
         ページ = self.currentWidget()

@@ -1,5 +1,7 @@
 # ── 1. Windows配布用の依存収集 ───────────────────────────
 import ast
+import json
+import re
 import sys
 from pathlib import Path
 
@@ -18,6 +20,32 @@ except FileNotFoundError:
     設定本文 = None
 except (OSError, UnicodeError, SyntaxError):
     raise SystemExit("vba2src_config.py を読み取れません。UTF-8と構文を確認してください。") from None
+# ローカルのSQLアドレスだけを組み込み用の設定に反映する。Markdown本文は同梱しない。
+手順書 = Path(SPECPATH) / "AGENTS.md"
+if 手順書.is_file() and 設定本文 is not None:
+    手順 = 手順書.read_text(encoding="utf-8-sig")
+    開始 = "```vba2src-sql"
+    if 開始 in 手順:
+        try:
+            if 手順.count(開始) != 1:
+                raise ValueError
+            ブロック, = re.findall(r"(?ms)^```vba2src-sql[ \t]*\n(.*?)^```[ \t]*$", 手順)
+            アドレス一覧 = json.loads(ブロック)
+            設定木 = ast.parse(設定本文)
+            定義, = [文 for 文 in 設定木.body if isinstance(文, ast.Assign)
+                     and any(isinstance(名, ast.Name) and 名.id == "SQLサーバー" for 名 in 文.targets)]
+            一覧 = ast.literal_eval(定義.value)
+            if not isinstance(アドレス一覧, dict) or not アドレス一覧:
+                raise ValueError
+            for 接続名, 値 in アドレス一覧.items():
+                if not isinstance(値, str) or not 値.strip():
+                    raise ValueError
+                一覧[接続名]["アドレス"] = 値.strip()
+            定義.value = ast.parse(repr(一覧), mode="eval").body
+            設定本文 = ast.unparse(設定木)
+        except (KeyError, TypeError, ValueError):
+            raise SystemExit("AGENTS.md の vba2src-sql ブロックと接続名を確認してください。") from None
+
 生成先 = Path(CONF["workpath"]) / "embedded-config"
 生成先.mkdir(parents=True, exist_ok=True)
 生成モジュール = 生成先 / "_vba2src_embedded_config.py"

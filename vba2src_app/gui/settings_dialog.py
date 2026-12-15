@@ -48,7 +48,7 @@ class 設定画面(QDialog):
         self.確定 = 確定
         self.保存済み = 設定
         配置 = QVBoxLayout(self)
-        タブ = self.タブ = タブウィジェット(ページ演出=False)
+        タブ = self.タブ = タブウィジェット()
         配置.addWidget(タブ, 1)
         from .widgets import スクロール欄
 

@@ -98,7 +98,7 @@ class SQL画面:
             return
         self.操作, 上 = パネル(余白=0)
         配置.addWidget(self.操作)
-        候補 = [f"{s.接続名}  {'本番' if s.production else '開発'}" for s in self.接続先]
+        候補 = [s.表示名 for s in self.接続先]
         self.元 = 選択欄(候補, next((i for i, s in enumerate(self.接続先) if not s.production), 0))
         self.先 = 選択欄(候補, next((i for i, s in enumerate(self.接続先) if s.production), 0))
         for 欄 in (self.元, self.先):
@@ -112,7 +112,7 @@ class SQL画面:
         for 欄 in (self.左, self.右):
             欄.setToolTip("環境プレフィックス  開発_ / UAT_ / 本番は接頭辞なし")
         横並び(上, self.元表示, self.元, self.左, self.先表示, self.先, self.右, None, self.注意)
-        self.タブ = タブウィジェット(ページ演出=False)
+        self.タブ = タブウィジェット()
         上.addWidget(self.タブ)
         self.入力 = QPlainTextEdit()
         self.入力.setPlaceholderText(
@@ -380,7 +380,7 @@ class SQL画面:
         self.開始(lambda log, c, p: inspection.調べる(元, 先, 行, 左, 右, c, p))
 
     def 確認(self, 先, 内容, 試行):
-        案内 = f"{先.接続名}  /  {先.server}\n{内容}"
+        案内 = f"{先.表示名}  /  {先.server}\n{内容}"
         if 試行:
             if not 先.production:
                 return True

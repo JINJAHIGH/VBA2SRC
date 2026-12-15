@@ -3,14 +3,14 @@
 Officeを起動せず、Excel・Word・AccessファイルからVBAソースと保存情報を読み取り専用で抽出します。
 VBAの実行、元ファイルの保護変更、Officeへの書き戻しは行いません。
 
-バージョン1.42.1、JSONスキーマ2。ビルド済みのEXEはPythonやOfficeがないPCでも実行できます。
+バージョン1.42.2、JSONスキーマ2。ビルド済みのEXEはPythonやOfficeがないPCでも実行できます。
 
 [VBA2SRC 全機能ガイド（1.13.3版PDF）](docs/VBA2SRC-Complete-Guide-ja.pdf) では、抽出・比較・検索、Gitでの共同作業、設定、CLIとExcel連携までを、画面例と図で説明します。最新のGit操作は下の「Git（BETA）」を参照してください。
 
 ## 起動方法
 
 ソースの実行とビルドには **Python 3.13 以上** が必要です。
-Windows x64 向けのビルド済み [VBA2SRC.exe](https://github.com/JINJAHIGH/VBA2SRC/releases/latest/download/VBA2SRC.exe) をダウンロードできます。
+Windows x64 向けのEXEはローカルでビルドします。ビルド済みEXEはGit管理に含めません。
 
 出力仕様、AI に渡すファイルの選び方、VBA からの起動と JSON 解析は [AI・連携ツール向け仕様](docs/AI_GUIDE.md) を参照してください。
 
@@ -234,7 +234,15 @@ SQL Server の定義・権限を確認し、選んだオブジェクトを移行
 
 ### 接続と実行時の注意
 
-配布版は接続できないサンプルアドレスです。`vba2src_config.py` の `SQLサーバー` に接続名ごとのアドレス、本番フラグ、認証、証明書の信頼設定を指定し、再ビルドします。実アドレスを含む設定とEXEは公開しないでください。ODBC Driver 18 または 17 を推奨します。SQL認証は端末の環境変数（接続名DEVなら `VBA2SRC_SQL_DEV_USER` と `VBA2SRC_SQL_DEV_PASSWORD`）を使用します。データ入替には両側のWindows認証とbcpが必要です。
+`vba2src_config.py` の `SQLサーバー` で接続名ごとに表示名、認証、証明書の信頼設定を指定します。`"本番": True` の接続だけを本番として扱い、False または省略時は開発として扱います。表示名の省略時は接続名と環境名を表示します。
+
+Gitにはサンプルアドレスだけを保存します。実アドレスはルートのローカル専用 `AGENTS.md` に次の形式で記入します。ビルド時に接続名が一致したアドレスだけを置換します。設定元のファイルは変更しません。ブロックがない場合はサンプル設定のままです。生成物にはアドレスが含まれるため、EXEとbuildフォルダーは公開しないでください。
+
+```vba2src-sql
+{"DEV": "dev.example.invalid", "PRD": "prd.example.invalid"}
+```
+
+ODBC Driver 18 または 17 を推奨します。SQL認証は端末の環境変数（接続名DEVなら `VBA2SRC_SQL_DEV_USER` と `VBA2SRC_SQL_DEV_PASSWORD`）を使用します。データ入替には両側のWindows認証とbcpが必要です。
 
 初期状態のdry-runでもSQLを実行してからロールバックします。IDENTITYの採番やトリガーによる外部処理は戻らない場合があります。本番の試行ではIDENTITY列やトリガーがある表の入替を列・件数確認に切り替えます。大容量の確認基準は `SQL大容量行数` で設定します。
 
