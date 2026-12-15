@@ -8,7 +8,6 @@ build/
 /dist/*
 /output/
 *.exe
-!/dist/VBA2SRC.exe
 *.zip
 *.log
 *.egg-info/
