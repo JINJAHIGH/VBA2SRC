@@ -76,6 +76,7 @@ class GUI設定:
     コードの差分のみ: bool = False
     アニメーション: bool = True
     アクセントカラー: str = "#0065ce"
+    SQL接続: list | None = None
 
 
 def 設定を読む():
@@ -114,6 +115,13 @@ def 設定を変換(値, base):
         既定値["外観"] = base.外観
     if not re.fullmatch(r"#[0-9a-fA-F]{6}", 既定値["アクセントカラー"]):
         既定値["アクセントカラー"] = base.アクセントカラー
+    if isinstance(値.get("SQL接続"), list):
+        from .sql.config import 接続一覧
+        try:
+            接続一覧(値["SQL接続"])
+            既定値["SQL接続"] = 値["SQL接続"]
+        except (ValueError, TypeError, KeyError, AttributeError):
+            pass
     候補 = 値.get("VBA候補")
     if isinstance(候補, list) and all(isinstance(項目, str) for 項目 in 候補):
         既定値["VBA候補"] = 候補
@@ -170,6 +178,10 @@ def 個人設定名():
 
 def 個人設定を書き出す(path, settings, startup=None, include_passwords=False, *, history=None):
     values = asdict(settings)
+    if values["SQL接続"] is None:
+
+        from .sql.config import SQL設定
+        values["SQL接続"] = [asdict(s) for s in SQL設定()[0]]
     if not include_passwords:
         values.pop("VBA候補")
     if startup is not None:
@@ -187,6 +199,12 @@ def 個人設定を読み込む(path, current, *, with_history=False):
     if not isinstance(data, dict) or data.get("schema", "vba2src.preferences") != "vba2src.preferences":
         raise ValueError("VBA2SRCの個人設定ファイルを指定してください。")
     values = data.get("settings", data)
+    if isinstance(values,dict) and values.get("SQL接続") is not None:
+        from .sql.config import 接続一覧
+        try:
+            接続一覧(values["SQL接続"])
+        except (TypeError, ValueError, KeyError, AttributeError):
+            raise ValueError("SQL接続の設定が不正です。") from None
     if not isinstance(values, dict) or not values.keys() & asdict(current).keys():
         raise ValueError("読み込める設定項目がありません。")
     result = 設定を変換(values, current), values.get("自動起動")

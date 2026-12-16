@@ -29,10 +29,9 @@ def conn_str(server: Server, database: str, driver: str) -> str:
         "Trusted_Connection=yes",
     ]
     if server.認証 == "SQL":
-        key = f"VBA2SRC_SQL_{server.接続名}_"
-        user, password = os.getenv(key + "USER"), os.getenv(key + "PASSWORD")
+        user, password = 資格情報(server)
         if not user or not password:
-            raise ValueError(f"{key}USER と {key}PASSWORD を設定してください。")
+            raise ValueError("設定のSQLタブでユーザー名とパスワードを入力してください。")
         if driver == DRIVERS[-1]:
             raise ValueError("SQL認証にはODBC Driver 17以降が必要です。")
         parts[-1:] = [f"UID={_brace(user)}", f"PWD={_brace(password)}"]
@@ -46,8 +45,15 @@ def conn_str(server: Server, database: str, driver: str) -> str:
 def connect(server: Server, database: str, autocommit: bool = False) -> pyodbc.Connection:
     """読むだけの接続は autocommit=True（トランザクションを開いたままにしない）。反映・入替の移行先は False。"""
     if server.server.endswith(".invalid"):
-        raise ValueError(
-            "サンプル接続先です。vba2src_config.py のSQLサーバーを変更して再ビルドしてください。"
-        )
+        raise ValueError("サンプル接続先です。設定のSQLタブでアドレスを変更してください。")
     driver = pick_driver(pyodbc.drivers())
     return pyodbc.connect(conn_str(server, database, driver), autocommit=autocommit)
+
+
+def 資格情報(server):
+    from .config import 保護
+
+    if server.ユーザー or server.保護値:
+        return server.ユーザー, 保護(server.保護値, True)
+    key = f"VBA2SRC_SQL_{server.接続名}_"
+    return os.getenv(key + "USER"), os.getenv(key + "PASSWORD")

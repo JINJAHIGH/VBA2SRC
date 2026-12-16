@@ -61,6 +61,9 @@ class 設定画面(QDialog):
         タブ.addTab(スクロール欄(基本), "基本")
         外観, 外観欄 = パネル(余白=18)
         タブ.addTab(スクロール欄(外観), "外観")
+        from .sql_settings import SQL設定欄
+        self.SQL = SQL設定欄()
+        タブ.addTab(self.SQL, "SQL")
         解析, 解析内容 = パネル(余白=18)
         タブ.addTab(スクロール欄(解析), "出力")
         history, panel = パネル(余白=20)
@@ -188,7 +191,8 @@ class 設定画面(QDialog):
             self.original_startup = self.自動起動.isChecked()
         区切り(内容, "個人設定の引き継ぎ")
         横並び(内容, ボタン("インポート", self.import_settings), ボタン("エクスポート", self.export_settings), None)
-        self.include_passwords = チェックボックス("個人設定の定型パスワードを含める")
+        self.include_passwords = チェックボックス("個人設定の定型パスワード（平文）を含める")
+        self.include_passwords.setChecked(True)
         self.include_passwords.setToolTip("含める場合、パスワードは平文で保存されます。")
         内容.addWidget(self.include_passwords)
         self.pending_history = None
@@ -204,7 +208,7 @@ class 設定画面(QDialog):
         初期化ボタン.setObjectName("resetDefaults")
         横並び(配置, 初期化ボタン, None,
              ボタン("キャンセル", self.reject), ボタン("保存", self.保存, 強調=True))
-        タブ.currentChanged.connect(lambda i: 初期化ボタン.setVisible(0 <= i < 5))
+        タブ.currentChanged.connect(lambda i: 初期化ボタン.setVisible(0 <= i < 6))
         self.設定を表示(設定)
         self.外観.currentIndexChanged.connect(lambda: self.即時反映(外観=self.外観.currentData()))
         self.pin.toggled.connect(lambda 固定: self.即時反映(サイドバー固定=固定))
@@ -257,6 +261,7 @@ class 設定画面(QDialog):
         self.自動更新確認.setChecked(設定.自動更新確認)
 
     def 設定を表示(self, 設定):
+        self.SQL.表示(設定.SQL接続)
         self.更新設定を表示(設定)
         with QSignalBlocker(self.pin):
             self.pin.setChecked(設定.サイドバー固定)
@@ -341,7 +346,7 @@ class 設定画面(QDialog):
         if tab == "基本":
             self.更新設定を表示(defaults)
             self.include_history.setChecked(False)
-            self.include_passwords.setChecked(False)
+            self.include_passwords.setChecked(True)
             if self.自動起動 is not None and self.自動起動.isEnabled():
                 self.自動起動.setChecked(False)
         elif tab == "外観":
@@ -354,6 +359,8 @@ class 設定画面(QDialog):
             self.外観.setCurrentIndex(self.外観.findData(defaults.外観))
         elif tab == "履歴":
             self.show_history(defaults)
+        elif tab == "SQL":
+            self.SQL.表示(None)
         elif tab == "出力":
             self.show_output(defaults)
             self.保存先.setText(defaults.保存先)
@@ -373,6 +380,7 @@ class 設定画面(QDialog):
             for 名前 in (書体.currentFont().family(),)
         )
         return GUI設定(
+            SQL接続=self.SQL.値(),
             自動更新確認=self.自動更新確認.isChecked(), 表の差分のみ=self.表のみ.isChecked(), コードの差分のみ=self.コードのみ.isChecked(),
             サイドバー固定=self.pin.isChecked(),
             履歴を保存=self.履歴を保存.isChecked(), 履歴日数=self.履歴日数.value(), 履歴件数=self.履歴件数.value(),
@@ -399,7 +407,7 @@ class 設定画面(QDialog):
             try:
                 結果フォルダ名("example.xlsm", field.text().strip() or 既定名[key])
             except ValueError:
-                self.タブ.setCurrentIndex(2)
+                self.タブ.setCurrentIndex(3)
                 field.setFocus()
                 self.エラーを表示(f"{field.accessibleName()}のタグと波括弧を確認してください。")
                 return False
@@ -440,7 +448,12 @@ class 設定画面(QDialog):
     def 保存(self):
         if not self.validate_names():
             return
-        設定 = self.入力値()
+        try:
+            設定 = self.入力値()
+        except ValueError as 例外:
+            self.タブ.setCurrentWidget(self.SQL)
+            self.エラーを表示(str(例外))
+            return
         try:
             設定を保存(設定)
         except OSError as 例外:
