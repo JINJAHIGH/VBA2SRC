@@ -120,9 +120,9 @@ class 更新確認(QObject):
             if not self.画面.isVisible() and self.画面.トレイ:
                 self.画面.トレイ.showMessage("VBA2SRC", message)
             通知.表示(message, "UPDATE", 操作=[
-                ("再起動", lambda: self.再起動する(最新版)),
                 ("無視", self.無視),
                 ("今後表示しない", self.停止),
+                ("再起動", lambda: self.再起動する(最新版)),
             ])
         elif 手動:
             通知.表示(案内 or "現在のバージョンは最新です。", "INFO")

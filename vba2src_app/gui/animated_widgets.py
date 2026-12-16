@@ -274,7 +274,8 @@ class タブウィジェット(QTabWidget):
         if self.効果 is not None and isValid(self.効果):
             self.効果.取り除く()
         self.効果 = None
-        if 位置 == 0 and self.先頭を即時表示:
+        # 大きいページは選択背景だけ動かし、画面全体の半透明描画を避ける。
+        if self.height() > 260 or (位置 == 0 and self.先頭を即時表示):
             return
         ページ = self.currentWidget()
         if (以前 < 0 or ページ is None or not ページ.isVisible()

@@ -47,8 +47,14 @@ class 通知カード(QFrame):
             row = QHBoxLayout()
             row.setSpacing(5)
             for name, callback in actions:
-                row.addWidget(ボタン(name, lambda checked=False, fn=callback: self.実行(fn), 強調=name == "再起動"))
-            row.addStretch()
+                if name == "再起動":
+                    row.addStretch()
+                b = ボタン(name, lambda checked=False, fn=callback: self.実行(fn))
+                if 水準 == "UPDATE":
+                    b.setObjectName("updateRestart" if name == "再起動" else "updateDismiss")
+                row.addWidget(b)
+            if 水準 != "UPDATE":
+                row.addStretch()
             内容.addLayout(row)
         elif 水準 in ("ERROR", "WARNING"):
             配置.addWidget(ボタン("ログ", self.ログを開く), alignment=Qt.AlignmentFlag.AlignTop)
@@ -132,7 +138,7 @@ class 画面通知(QObject):
         self.カード = []
         画面.installEventFilter(self)
 
-    def 表示(self, 本文, 水準, *, 操作=None):
+    def 表示(self, 本文, 水準, *, 操作=None, 秒=None):
         if 水準 not in ("ERROR", "WARNING", "UPDATE"):
             水準 = "INFO"
         if 水準 == "UPDATE":
@@ -141,6 +147,8 @@ class 画面通知(QObject):
             最古 = next((カード for カード in self.カード if カード.水準 != "ERROR"), self.カード[0])
             self.取り除く(最古)
         カード = 通知カード(self, 本文, 水準, 操作)
+        if 秒:
+            カード.寿命.setInterval(秒 * 1000)
         self.カード.append(カード)
         self.配置する()
         カード.表示する()

@@ -257,8 +257,11 @@ def 外観を適用(設定):
         QFrame#toast QLabel#toastMark {{ background: {背景}; color: {成功}; border-radius: 10px; }}
         QFrame#toast QLabel#toastMark[level="WARNING"] {{ color: {注意}; }}
         QFrame#toast QLabel#toastMark[level="ERROR"] {{ color: {エラー}; }}
-        QFrame#toast[level="UPDATE"] {{ background: {選択}; border-color: {強調}; }}
-        QFrame#toast QLabel#toastMark[level="UPDATE"] {{ color: {強調}; }}
+        QFrame#toast[level="UPDATE"] {{ background: {"#292f38" if ダーク else "#f6f9fc"}; border-color: {"#434e60" if ダーク else "#d6dfea"}; }}
+        QFrame#toast QPushButton#updateDismiss {{ background: transparent; border: 1px solid transparent; color: {補助}; }}
+        QFrame#toast QPushButton#updateRestart {{ background: {"#3b506b" if ダーク else "#e0ebf8"}; color: {"#e3efff" if ダーク else "#254e7d"}; border: 1px solid transparent; }}
+        QFrame#toast QPushButton#updateDismiss:hover, QFrame#toast QPushButton#updateRestart:hover {{ background: {"#495873" if ダーク else "#d2e2f5"}; color: {文字}; }}
+        QFrame#toast QLabel#toastMark[level="UPDATE"] {{ color: {補助}; }}
         QFrame#toast QPushButton {{ padding: 3px 7px; min-height: 16px; }}
         QFrame#toast QPushButton#toastClose {{ padding: 2px 5px; }}
         QPlainTextEdit#runtimeLog {{ background: #111921; color: #d6e3ec; padding: 8px;

@@ -781,8 +781,9 @@ class 差分ビュー(QWidget):
         self.操作を集約 = 操作を集約
         self.編集時更新 = None
         self.差分のみ = チェックボックス("差分のみ表示")
-        self.差分のみ.setVisible(絞り込み)
         操作.addWidget(self.差分のみ)
+        if not 絞り込み:
+            self.差分のみ.hide()
         操作.addStretch()
         self.巡回案内 = ラベル("差分は以上です", "muted")
         self.巡回案内.hide()
