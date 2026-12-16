@@ -3,9 +3,9 @@
 from dataclasses import asdict
 from getpass import getuser
 
-from PySide6.QtWidgets import QComboBox, QFormLayout, QLineEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QFormLayout, QLineEdit, QPlainTextEdit, QVBoxLayout, QWidget
 
-from ..sql.config import SQL設定, Server, 保護, 接続一覧
+from ..sql.config import SQL候補, SQL設定, Server, 保護, 接続一覧
 from .animated_widgets import チェックボックス
 from .widgets import ボタン, ラベル, 横並び
 
@@ -43,6 +43,13 @@ class SQL設定欄(QWidget):
         )
         説明.setWordWrap(True)
         枠.addWidget(説明)
+        切替 = ボタン("db.スキーマ候補", lambda: self.候補.setVisible(self.候補.isHidden()))
+        横並び(枠, 切替, None)
+        self.候補 = QPlainTextEdit()
+        self.候補.setPlaceholderText("DB.スキーマを1行に1件入力（空欄で既定値）")
+        self.候補.setFixedHeight(90)
+        枠.addWidget(self.候補)
+        self.候補.hide()
         枠.addStretch()
         self.認証.currentIndexChanged.connect(self.認証を変更)
         self.一覧.currentIndexChanged.connect(self.選ぶ)
@@ -54,7 +61,13 @@ class SQL設定欄(QWidget):
         for 欄 in (self.利用者, self.秘密):
             欄.setEnabled(self.認証.currentIndex() == 1)
 
-    def 表示(self, 値):
+    def スキーマ一覧(self):
+        return (
+            list(dict.fromkeys(x.strip() for x in self.候補.toPlainText().splitlines() if x.strip())) or None
+        )
+
+    def 表示(self, 値, 候補=None):
+        self.候補.setPlainText("\n".join(候補 or SQL候補("SQLスキーマ候補")))
         self.番号 = -1
         self.行 = [dict(x) for x in 値] if 値 else [asdict(s) for s in SQL設定()[0]]
         self.元 = [dict(x) for x in self.行]

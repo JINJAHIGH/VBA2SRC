@@ -35,3 +35,5 @@ SQLサーバー = {
     "PRD": {"表示名": "PRD 本番", "アドレス": "sql-prd.example.invalid", "本番": True, "認証": "Windows", "証明書を信頼": False},
 }
 SQL大容量行数 = 1000000
+SQLスキーマ候補 = ["SampleDB.dbo", "SalesDB.sales", "ReportDB.dbo"]
+SQL優先ロール = ["SampleReader", "SampleEditor"]

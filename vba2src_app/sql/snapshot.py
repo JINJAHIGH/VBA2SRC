@@ -5,7 +5,8 @@ import re
 from contextlib import closing
 from difflib import SequenceMatcher
 
-from . import catalog, db, jobs, scripter, smo
+from . import catalog, db, jobs, scripter
+from .config import SQL候補
 from .names import _split, quote
 from .rows import TargetRow
 
@@ -114,7 +115,9 @@ def 権限表(接続, 対象, 種別):
     ]
     権限 = scripter.permissions(接続, 対象)
     結果 = []
-    for 名前 in sorted(set(ロール) | {p.grantee for p in 権限}):
+    優先 = SQL候補("SQL優先ロール")
+    一覧 = set(ロール) | {p.grantee for p in 権限}
+    for 名前 in [x for x in 優先 if x in 一覧] + sorted(一覧.difference(優先)):
         値 = {"ロール名": 名前, "タイプ": 種類名[種別]}
         for 操作 in 権限項目[2:]:
             状態 = []
@@ -134,35 +137,32 @@ def 権限表(接続, 対象, 種別):
     return 結果
 
 
-def 読む(接続, 名前, 番号):
+def 読む(接続, 名前):
     一覧, 失敗 = catalog.resolve(lambda _: 接続, [TargetRow(名前.three_part())])
     if not 一覧:
         raise ValueError(" / ".join(失敗))
     対象 = 一覧[0]
-    r = (
+    種別, 日時 = (
         接続.cursor()
-        .execute(
-            "SELECT o.type,p.name,SCHEMA_NAME(p.schema_id),p.type FROM sys.objects o "
-            "LEFT JOIN sys.objects p ON o.parent_object_id=p.object_id WHERE o.object_id=?",
-            対象.object_id,
-        )
+        .execute("SELECT type, modify_date FROM sys.objects WHERE object_id=?", 対象.object_id)
         .fetchone()
     )
-    種別 = r[0].strip()
-    要求 = dict(
-        id=番号,
-        db=名前.db,
-        schema=対象.src.schema,
-        name=対象.src.name,
-        kind=種別,
-        parent=r[1],
-        owner=r[2],
-        view=(r[3] or "").strip() == "V",
-    )
+    種別 = 種別.strip()
     内容 = {"スクリプト.sql": "", "権限.json": 権限表(接続, 対象, 種別)}
     if 種別 == "U":
         内容["テーブル定義.json"] = 列定義(接続, 対象)
-    return {"名前": 対象.src.three_part(), "種類": 種別, "ファイル": 内容}, 要求, 対象
+    try:
+        文 = scripter.definition_script(接続, 対象).replace("CREATE OR ALTER ", "CREATE ", 1)
+        内容["スクリプト.sql"] = "USE " + quote(対象.src.db) + "\nGO\n" + 文
+    except Exception as e:
+        内容["取得エラー.txt"] = str(e)
+    return {
+        "名前": 対象.src.three_part(),
+        "種類": 種別,
+        "ファイル": 内容,
+        "変更日時": str(日時),
+        "サイズ": len(内容["スクリプト.sql"].encode("utf8")),
+    }
 
 
 def 収集(基準, 相手, 入力, 左, 右, 中止, 進捗, ログ):
@@ -172,12 +172,8 @@ def 収集(基準, 相手, 入力, 左, 右, 中止, 進捗, ログ):
     if 相手:
         条件.append(("比較対象", "dst", 相手, 右))
     一覧 = [{"入力": 行} for 行 in 入力]
-    要求 = []
-    対応 = []
     with closing(jobs.Conns(db.connect, 基準, 相手)) as 接続群:
         for 側, 記号, サーバー, 環境 in 条件:
-            リスト = []
-            要求.append((サーバー, リスト))
             for i, 組 in enumerate(一覧):
                 if 中止.is_set():
                     return []
@@ -186,10 +182,10 @@ def 収集(基準, 相手, 入力, 左, 右, 中止, 進捗, ログ):
                 try:
                     名前 = 環境名(行, 環境)
                     接続 = 接続群.get(記号, 名前.db)
-                    資料, 指示, 対象 = 読む(接続, 名前, len(対応))
+                    資料 = 読む(接続, 名前)
                     組[側] = 資料
-                    リスト.append(指示)
-                    対応.append((資料, 接続, 対象))
+                    if "取得エラー.txt" in 資料["ファイル"]:
+                        ログ("ERROR", 行 + "  " + 資料["ファイル"]["取得エラー.txt"])
                     ログ(
                         "INFO",
                         f"{側} {サーバー.表示名} {資料['名前']} {資料['種類']}  権限 {len(資料['ファイル']['権限.json'])}件",
@@ -197,27 +193,6 @@ def 収集(基準, 相手, 入力, 左, 右, 中止, 進捗, ログ):
                 except Exception as e:
                     組[側] = {"名前": 行, "種類": "?", "ファイル": {"取得エラー.txt": str(e)}}
                     ログ("ERROR", f"{側} {行}  {e}")
-        if 対応:
-            進捗(0, 0, "CREATE スクリプトを生成中")
-            SQL = smo.生成(要求, 中止, ログ)
-            for i, (資料, 接続, 対象) in enumerate(対応):
-                if 中止.is_set():
-                    return []
-                if i in SQL:
-                    文 = SQL[i]
-                else:
-                    ログ("WARN", 資料["名前"] + " は簡易スクリプトで取得します。")
-                    try:
-                        文 = (
-                            "-- 簡易出力（SMO未使用）\nUSE "
-                            + quote(対象.src.db)
-                            + "\nGO\n"
-                            + scripter.definition_script(接続, 対象).replace("CREATE OR ALTER ", "CREATE ", 1)
-                        )
-                    except Exception as e:
-                        文 = "-- 取得失敗 " + str(e)
-                        資料["ファイル"]["取得エラー.txt"] = str(e)
-                資料["ファイル"]["スクリプト.sql"] = 文
     return 一覧
 
 
@@ -229,7 +204,7 @@ def ファイル一覧(組):
     return list(dict.fromkeys(k for 側 in ("基準", "比較対象") for k in 組.get(側, {}).get("ファイル", {})))
 
 
-def 差分行(組, ファイル):
+def 比較行(組, ファイル):
     行 = []
     for 側 in ("基準", "比較対象"):
         資料 = 組.get(側, {})
@@ -251,7 +226,25 @@ def 差分行(組, ファイル):
 
     for 種別, i, j, k, end in SequenceMatcher(None, 正規化(a), 正規化(b), autojunk=False).get_opcodes():
         for n in range(max(j - i, end - k)):
-            yield 種別, a[i + n] if i + n < j else "", b[k + n] if k + n < end else ""
+            旧 = i + n + 1 if i + n < j else None
+            新 = k + n + 1 if k + n < end else None
+            yield 種別, 旧, 新, a[旧 - 1] if 旧 else "", b[新 - 1] if 新 else ""
+
+
+def 差分行(組, ファイル):
+    for 種別, _, _, 左, 右 in 比較行(組, ファイル):
+        yield 種別, 左, 右
+
+
+def 表示行(組, 名):
+    for 種別, 旧, 新, 左, 右 in 比較行(組, 名):
+        if 種別 == "equal":
+            yield "同一", 旧, 新, 左
+        else:
+            if 旧:
+                yield "削除", 旧, "", 左
+            if 新:
+                yield "追加", "", 新, 右
 
 
 def 状態(組, 名):

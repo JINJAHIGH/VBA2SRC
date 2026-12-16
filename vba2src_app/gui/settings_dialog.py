@@ -261,7 +261,7 @@ class 設定画面(QDialog):
         self.自動更新確認.setChecked(設定.自動更新確認)
 
     def 設定を表示(self, 設定):
-        self.SQL.表示(設定.SQL接続)
+        self.SQL.表示(設定.SQL接続, 設定.SQLスキーマ候補)
         self.更新設定を表示(設定)
         with QSignalBlocker(self.pin):
             self.pin.setChecked(設定.サイドバー固定)
@@ -381,6 +381,7 @@ class 設定画面(QDialog):
         )
         return GUI設定(
             SQL接続=self.SQL.値(),
+            SQLスキーマ候補=self.SQL.スキーマ一覧(),
             自動更新確認=self.自動更新確認.isChecked(), 表の差分のみ=self.表のみ.isChecked(), コードの差分のみ=self.コードのみ.isChecked(),
             サイドバー固定=self.pin.isChecked(),
             履歴を保存=self.履歴を保存.isChecked(), 履歴日数=self.履歴日数.value(), 履歴件数=self.履歴件数.value(),

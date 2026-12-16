@@ -77,6 +77,7 @@ class GUI設定:
     アニメーション: bool = True
     アクセントカラー: str = "#0065ce"
     SQL接続: list | None = None
+    SQLスキーマ候補: list | None = None
 
 
 def 設定を読む():
@@ -115,6 +116,9 @@ def 設定を変換(値, base):
         既定値["外観"] = base.外観
     if not re.fullmatch(r"#[0-9a-fA-F]{6}", 既定値["アクセントカラー"]):
         既定値["アクセントカラー"] = base.アクセントカラー
+    候補 = 値.get("SQLスキーマ候補")
+    if isinstance(候補, list) and all(isinstance(x,str) for x in 候補):
+        既定値["SQLスキーマ候補"] = [x.strip() for x in 候補 if x.strip()] or None
     if isinstance(値.get("SQL接続"), list):
         from .sql.config import 接続一覧
         try:
@@ -178,6 +182,9 @@ def 個人設定名():
 
 def 個人設定を書き出す(path, settings, startup=None, include_passwords=False, *, history=None):
     values = asdict(settings)
+    if not values["SQLスキーマ候補"]:
+        from .sql.config import SQL候補
+        values["SQLスキーマ候補"] = SQL候補("SQLスキーマ候補")
     if values["SQL接続"] is None:
 
         from .sql.config import SQL設定

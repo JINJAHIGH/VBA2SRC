@@ -18,6 +18,13 @@ class Server:
     保護値: str = field(default="", repr=False)
 
 
+def SQL候補(名前):
+    木 = 設定を読む()
+    候補 = リテラル定義(木, 名前) if 木 else []
+    値 = ast.literal_eval(候補[0]) if 候補 else []
+    return list(dict.fromkeys(x.strip() for x in 値 if isinstance(x, str) and x.strip()))
+
+
 def SQL設定():
     設定 = 設定を読む()
     if 設定 is None:
