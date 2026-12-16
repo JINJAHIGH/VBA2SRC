@@ -2,10 +2,10 @@
 
 import json
 import re
-from html import escape
 from pathlib import Path
 
-from .snapshot import ファイル一覧, 差分行, 本文, 権限項目, 状態, 項目
+from ..report_assets import asset, style
+from .snapshot import ファイル一覧, 差分行, 本文, 権限項目, 項目
 
 識別子 = "vba2src.sql.1"
 開始 = '<script id="sql-data" type="application/json">'
@@ -47,7 +47,11 @@ def 読込(パス, 比較):
                 if (
                     名 in ("テーブル定義.json", "権限.json")
                     and isinstance(中身, list)
-                    and all(isinstance(x, dict) for x in 中身)
+                    and all(
+                        isinstance(x, dict)
+                        and isinstance(x.get("項目名" if 名 == "テーブル定義.json" else "ロール名"), str)
+                        for x in 中身
+                    )
                 ):
                     continue
                 raise ValueError("SQLのファイル形式を確認してください。")
@@ -71,61 +75,23 @@ def 全出力(先, 結果):
     (先 / "結果.json").write_text(データ化(結果), encoding="utf8")
 
 
-def 表HTML(名, 行):
-    列 = 見出し(名, 行)
-    return (
-        "<table><tr>"
-        + "".join(f"<th>{escape(k)}</th>" for k in 列)
-        + "</tr>"
-        + "".join("<tr>" + "".join(f"<td>{escape(str(r.get(k, '')))}</td>" for k in 列) + "</tr>" for r in 行)
-        + "</table>"
-    )
-
-
-def HTML出力(先, 結果):
+def HTML出力(先, 結果, 色="#0065ce"):
     比較 = "比較対象" in 結果[0]
-    題 = "SQL 比較" if 比較 else "SQL 定義取得"
-    html = [
-        """<!doctype html><html lang="ja"><meta charset="utf-8"><title>"""
-        + 題
-        + """</title>
-<style>body{font:14px/1.65 "Yu Gothic UI",sans-serif;margin:3vw;background:#f3f6fa;color:#26334b}
-a,summary{color:#2058a4;cursor:pointer}article{border:1px solid #dae2ef;border-radius:12px;padding:1em 2em;margin:1em 0;background:white}
-h1,h2{letter-spacing:.04em}summary{font-weight:600;padding:9px}table{border-collapse:collapse;width:100%}
-td,th{border:1px solid #dce3ed;padding:5px 9px;white-space:pre-wrap;vertical-align:top}th{background:#edf3fb}
-div,pre{overflow:auto}pre{padding:1em;background:#f6f8fb}.diff{table-layout:fixed;font-family:Consolas,monospace;overflow-wrap:anywhere}
-.diff td{padding:1px 8px}.replace td:first-child,.delete td:first-child{background:#ffe4df}
-.replace td:last-child,.insert td:last-child{background:#d9f7e9}</style>""",
-        f'<h1 id="top">{題} · {len(結果)}件</h1>',
-    ]
-    for i, 組 in enumerate(結果):
-        html.append(f'<a href="#o{i}">{escape(組["入力"])}</a>　')
-    for i, 組 in enumerate(結果):
-        html.append(f'<article id="o{i}"><a href="#top">一覧へ</a><h2>{escape(組["入力"])}</h2>')
-        for 名 in ファイル一覧(組):
-            html.append(f"<details open><summary>{名}　{状態(組, 名)}</summary>")
-            if 比較:
-                html.append(
-                    '<table class="diff"><tr>'
-                    + "".join(f"<th>{k}　{escape(組[k]['名前'])}</th>" for k in ("基準", "比較対象"))
-                    + "</tr>"
-                )
-                html.extend(
-                    f'<tr class="{t}"><td>{escape(a)}</td><td>{escape(b)}</td></tr>'
-                    for t, a, b in 差分行(組, 名)
-                )
-                html.append("</table>")
-            for 側 in ("基準", "比較対象"):
-                if 側 not in 組:
-                    continue
-                値 = 組[側]["ファイル"].get(名)
-                if isinstance(値, list):
-                    if 比較:
-                        html.append(f"<b>{側}</b>")
-                    html.append("<div>" + 表HTML(名, 値) + "</div>")
-                elif not 比較:
-                    html.append("<pre>" + escape(値) + "</pre>")
-            html.append("</details>")
-        html.append("</article>")
-    html.append(開始 + データ化(結果).replace("<", r"\u003c") + 終了 + "</html>")
-    Path(先).write_text("\n".join(html), encoding="utf8")
+    題 = "SQL オブジェクト比較" if 比較 else "SQL 定義取得"
+    差分 = (
+        [{名: [r for r in 差分行(組, 名) if r[0] != "equal"] for 名 in ファイル一覧(組)} for 組 in 結果]
+        if 比較
+        else []
+    )
+    本文 = f"""<!doctype html><html lang="ja"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VBA2SRC｜{題}</title><style>:root{{color-scheme:light dark}}{style(色)}</style>
+<body class="rv rv-extract"><h1>{題}</h1><div id="extract"></div>"""
+    本文 += 開始 + データ化(結果).replace("<", r"\u003c") + 終了
+    本文 += (
+        '<script id="sql-diff" type="application/json">'
+        + json.dumps(差分, ensure_ascii=False).replace("<", r"\u003c")
+        + 終了
+    )
+    本文 += "<script>" + asset("grid.js") + "\n" + asset("sql.js") + "</script></body></html>"
+    Path(先).write_text(本文, encoding="utf8")
