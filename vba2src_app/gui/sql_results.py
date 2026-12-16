@@ -5,27 +5,39 @@ import io
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt, QUrl
-from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPixmap, QTextCursor, QTextFormat
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import (
+    QColor,
+    QDesktopServices,
+    QIcon,
+    QKeySequence,
+    QPainter,
+    QPixmap,
+    QShortcut,
+)
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QComboBox,
     QFileDialog,
     QHeaderView,
-    QPlainTextEdit,
+    QMenu,
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
-    QTextEdit,
-    QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
+from ..diff_rows import 差分項目
+from ..preferences import GUI設定
 from ..sql import report, snapshot
-from .animated_widgets import チェックボックス
+from .comparison_filter import 並び順一覧
+from .comparison_list import 差分状態役割, 描画アイコン, 比較ツリー
+from .diff_view import 差分ビュー
+from .find_dialog import 一致範囲, 比較検索
+from .git_controls import 絞り込みアイコン
 from .widgets import パネル, ボタン, ラベル, 横並び
 
 
@@ -111,30 +123,51 @@ class 結果画面(QWidget):
         self.形式 = QComboBox()
         self.形式.addItems(["表", "JSON"])
         self.形式.currentIndexChanged.connect(self.描画)
-        self.差分のみ = チェックボックス("差分のみ")
-        self.差分のみ.toggled.connect(self.描画)
+        self.並び順 = QComboBox()
+        self.並び順.addItems(並び順一覧)
+        self.並び順.currentIndexChanged.connect(self.一覧更新)
+        self.絞る = ボタン("絞り込み", self.絞り込み)
+        self.絞る.setObjectName("gitCompact")
+        self.絞る.setIcon(絞り込みアイコン(False))
+        self.対象種別 = set()
         横並び(
             配置,
             self.件数,
             None,
-            self.差分のみ,
+            self.並び順,
+            self.絞る,
             self.形式,
             ボタン("全ファイル出力", lambda: self.保存(False)),
             ボタン("HTML出力", lambda: self.保存(True)),
         )
         分割 = QSplitter()
         配置.addWidget(分割, 1)
-        self.ツリー = QTreeWidget()
-        self.ツリー.setHeaderLabels(["オブジェクト / ファイル", "状態"])
-        self.ツリー.setIconSize(QSize(26, 21))
-        self.ツリー.setIndentation(14)
-        self.ツリー.header().setStretchLastSection(False)
-        self.ツリー.header().setSectionResizeMode(0, QHeaderView.Stretch)
-        self.ツリー.header().setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        self.ツリー = 比較ツリー()
+        self.ツリー.setHeaderLabel("オブジェクト / ファイル")
+        self.ツリー.setIndentation(18)
         self.ツリー.currentItemChanged.connect(self.選ぶ)
         分割.addWidget(self.ツリー)
-        左右 = QSplitter()
-        分割.addWidget(左右)
+        self.右枠, 右 = パネル(余白=0)
+        分割.addWidget(self.右枠)
+        self.表枠 = 左右 = QSplitter()
+        右.addWidget(左右)
+        self.差分 = 差分ビュー(
+            親.親.設定 if 親.親 else GUI設定(),
+            lambda *_: None,
+            絞り込み=True,
+            操作を集約=True,
+            単体=親.比較先 is None,
+        )
+        右.addWidget(self.差分)
+        self.検索窓 = 比較検索(self, self.検索, 比較=親.比較先 is not None)
+        self.検索窓.範囲.setCurrentIndex(0)
+        self.検索移動中 = False
+        self.一致 = []
+        self.差分.操作バー.layout().insertWidget(0, ボタン("検索", self.検索を開く))
+        for w in (self.差分, self.差分.別窓):
+            QShortcut(
+                QKeySequence.StandardKey.Find, w, self.検索を開く, context=Qt.WidgetWithChildrenShortcut
+            )
         self.欄 = []
         for i in range(2):
             枠, 中 = パネル(余白=0)
@@ -143,62 +176,157 @@ class 結果画面(QWidget):
             名前.setWordWrap(True)
             横並び(中, 名前, ボタン("コピー", lambda _, n=i: self.コピー(n))).setStretch(0, 1)
             表 = SQL表()
-            本文 = QPlainTextEdit(readOnly=True)
-            本文.setLineWrapMode(QPlainTextEdit.NoWrap)
-            本文.setStyleSheet(
-                "QPlainTextEdit {font-family: Consolas, 'BIZ UDゴシック', monospace; font-size:14px;}"
-            )
             中.addWidget(表)
-            中.addWidget(本文)
             左右.addWidget(枠)
-            self.欄.append((枠, 名前, 表, 本文))
-        分割.setSizes([270, 800])
-        for j in (2, 3):
-            a, b = [x[j].verticalScrollBar() for x in self.欄]
-            a.valueChanged.connect(b.setValue)
-            b.valueChanged.connect(a.setValue)
+            self.欄.append((枠, 名前, 表))
+        分割.setSizes([285, 800])
+        a, b = [x[2].verticalScrollBar() for x in self.欄]
+        a.valueChanged.connect(b.setValue)
+        b.valueChanged.connect(a.setValue)
         self.凡例 = ラベル("〇 付与　× 未付与　- 対象外　｜　オブジェクトに明示された権限を表示", "muted")
         配置.addWidget(self.凡例)
 
     def コピー(self, i):
-        _, _, 表, 文 = self.欄[i]
-        if 表.isVisible():
-            表.コピー(全件=True)
+        self.欄[i][2].コピー(全件=True)
+
+    def 検索を開く(self):
+        self.検索窓.show()
+        self.検索窓.raise_()
+        self.検索窓.語句.setFocus()
+        self.検索窓.語句.selectAll()
+
+    def 検索(self, 条件, 位置):
+        if 位置 < 0:
+            self.差分.検索結果を表示({})
+            self.一致 = []
+            return 0
+        if 条件:
+            正規, 全て, 対象 = 条件
+            self.一致 = []
+            for key in self.対象ファイル if 全て else [self.現在]:
+                i, 名 = key
+                組 = self.結果[i]
+                if self.比較:
+                    行一覧 = snapshot.表示行(組, 名)
+                else:
+                    本文 = snapshot.本文(組["基準"]["ファイル"][名])
+                    行一覧 = (("同一", n, n, 文) for n, 文 in enumerate(本文.splitlines(), 1))
+                self.一致.extend((key, 行, 左, 右) for 行, 左, 右 in 一致範囲(行一覧, 正規, 対象))
+        if self.一致:
+            key, 番号, 列, _ = self.一致[位置]
+            self.検索移動中 = True
+            try:
+                if key[1].endswith(".json"):
+                    self.形式.setCurrentIndex(1)
+                self.ツリー.setCurrentItem(self.対象ファイル[key])
+                self.差分.差分のみ.setChecked(False)
+            finally:
+                self.検索移動中 = False
+            範囲 = {}
+            for k, 行, 左, 右 in self.一致:
+                if k == key:
+                    範囲.setdefault(行, []).append((左, 右))
+            self.差分.検索結果を表示(範囲)
+            self.差分.検索位置へ移動(番号, 列)
+        return len(self.一致)
+
+    def 絞り込み(self):
+        menu = QMenu(self)
+        menu.addAction("すべて", lambda: self.種別変更(None))
+        for k in sorted({self.情報(x)["種類"] for x in self.結果}):
+            a = menu.addAction(snapshot.種類名.get(k, "取得不可"))
+            a.setCheckable(True)
+            a.setChecked(k in self.対象種別)
+            a.triggered.connect(lambda _, 種=k: self.種別変更(種))
+        menu.exec(self.絞る.mapToGlobal(self.絞る.rect().bottomLeft()))
+
+    def 種別変更(self, 種):
+        if 種:
+            self.対象種別.symmetric_difference_update({種})
         else:
-            QApplication.clipboard().setText(文.toPlainText())
+            self.対象種別.clear()
+        self.絞る.setText(f"絞り込み ({len(self.対象種別)})" if self.対象種別 else "絞り込み")
+        self.一覧更新()
+
+    @staticmethod
+    def 情報(組):
+        return 組["比較対象"] if 組["基準"]["種類"] == "?" and "比較対象" in 組 else 組["基準"]
 
     def 表示(self, 結果):
-        self.ツリー.clear()
         self.結果 = 結果
         self.比較 = "比較対象" in 結果[0]
-        self.ツリー.setColumnHidden(1, not self.比較)
         self.欄[1][0].setVisible(self.比較)
+        for w in (self.差分.表示モードボタン, self.差分.次ボタン, self.差分.差分のみ):
+            w.setVisible(self.比較)
+        self.種別変更(None)
+
+    def 一覧更新(self, *_):
+        if not self.結果:
+            return
+        self.ツリー.clear()
+        self.対象ファイル = {}
+        順 = self.並び順.currentIndex()
+
+        def キー(組):
+            x = self.情報(組)
+            return (
+                x["名前"].casefold(),
+                str(x.get("変更日時", "")),
+                len(x["ファイル"].get("スクリプト.sql", "").encode("utf8")),
+            )[順 // 2]
+
         変更 = 0
-        for i, 組 in enumerate(結果):
+        for i, 組 in sorted(enumerate(self.結果), key=lambda p: キー(p[1]), reverse=順 in (1, 2, 4)):
+            x = self.情報(組)
+            種類 = x["種類"]
+            if self.対象種別 and 種類 not in self.対象種別:
+                continue
             名 = 組["入力"] if self.比較 else 組["基準"]["名前"]
-            種類 = 組["基準"]["種類"]
-            if 種類 == "?":
-                種類 = 組.get("比較対象", {}).get("種類", "?")
             根 = QTreeWidgetItem(self.ツリー, [名])
             根.setIcon(0, 種別アイコン(種類))
-            根.setToolTip(0, snapshot.種類名.get(種類, "取得不可") + "  " + 名)
+            根.setToolTip(
+                0,
+                snapshot.種類名.get(種類, "取得不可")
+                + "  "
+                + 名
+                + f"\n変更日時  {x.get('変更日時', '―')}\n定義サイズ  {len(x['ファイル'].get('スクリプト.sql', '').encode('utf8')):,} B",
+            )
             for ファイル in snapshot.ファイル一覧(組):
                 判定 = snapshot.状態(組, ファイル)
-                子 = QTreeWidgetItem(根, [ファイル, 判定])
-                子.setData(0, Qt.UserRole, (i, ファイル))
+                子 = QTreeWidgetItem(根, [ファイル])
+                子.setToolTip(0, ファイル + "  " + 判定)
+                子.setData(0, 差分状態役割, 判定)
+                拡張子 = ファイル.split(".")[-1]
+                子.setIcon(
+                    0,
+                    描画アイコン(
+                        {"sql": "SQL", "json": "{}"}.get(拡張子, "!"),
+                        {"sql": "#3474be", "json": "#198575"}.get(拡張子, "#c75241"),
+                        22,
+                        self.devicePixelRatioF(),
+                    ),
+                )
+                子.setData(0, Qt.UserRole + 8, (i, ファイル))
+                self.対象ファイル[i, ファイル] = 子
                 if 判定 and 判定 != "同じ":
                     変更 += 1
-                    子.setForeground(1, QColor("#d07824"))
+
             根.setExpanded(True)
-        self.件数.setText(f"{len(結果)} 件" + (f"  /  差分・エラー {変更} ファイル" if self.比較 else ""))
-        self.ツリー.setCurrentItem(self.ツリー.topLevelItem(0).child(0))
+        self.件数.setText(
+            f"{self.ツリー.topLevelItemCount()} 件"
+            + (f"  /  差分・エラー {変更} ファイル" if self.比較 else "")
+        )
+        self.右枠.setVisible(bool(self.ツリー.topLevelItemCount()))
+        if self.ツリー.topLevelItemCount():
+            self.ツリー.setCurrentItem(self.ツリー.topLevelItem(0).child(0))
 
     def 選ぶ(self, 項目, *_):
         if not 項目:
             return
         if 項目.childCount():
             項目 = 項目.child(0)
-        i, self.ファイル = 項目.data(0, Qt.UserRole)
+        i, self.ファイル = 項目.data(0, Qt.UserRole + 8)
+        self.現在 = i, self.ファイル
         self.組 = self.結果[i]
         self.形式.setVisible(self.ファイル.endswith(".json"))
         self.凡例.setVisible(self.ファイル == "権限.json")
@@ -209,7 +337,12 @@ class 結果画面(QWidget):
             return
         名 = self.ファイル
         表示表 = 名.endswith(".json") and self.形式.currentIndex() == 0
-        self.差分のみ.setVisible(self.比較 and not 表示表)
+        if not self.検索移動中:
+            self.検索窓.条件変更()
+        if 表示表:
+            self.差分.別窓.close()
+        self.表枠.setVisible(表示表)
+        self.差分.setVisible(not 表示表)
         資料 = [self.組[k] for k in ("基準", "比較対象") if k in self.組]
         値 = [x["ファイル"].get(名, [] if 表示表 else "") for x in 資料]
         if 表示表:
@@ -220,33 +353,27 @@ class 結果画面(QWidget):
                 for i, 行 in enumerate(値):
                     辞書 = {r[キー]: r for r in 行}
                     値[i] = [辞書.get(k, {}) for k in 順]
-        elif self.比較:
-            差分 = [
-                r for r in snapshot.差分行(self.組, 名) if r[0] != "equal" or not self.差分のみ.isChecked()
-            ]
-        for i, x in enumerate(資料):
-            _, 名前, 表, 文 = self.欄[i]
-            名前.setText((("基準  ", "比較対象  ")[i] if self.比較 else "") + x["名前"])
-            表.setVisible(表示表)
-            文.setVisible(not 表示表)
-            色 = QColor(20, 176, 110, 55) if i else QColor(230, 80, 77, 55)
-            if 表示表:
+            for i, x in enumerate(資料):
+                _, 名前, 表 = self.欄[i]
+                名前.setText((("基準  ", "比較対象  ")[i] if self.比較 else "") + x["名前"])
+                色 = QColor(20, 176, 110, 55) if i else QColor(230, 80, 77, 55)
                 表.設定(列, 値[i], 値[1 - i] if self.比較 else None, 色)
-                continue
-            if not self.比較:
-                文.setPlainText(snapshot.本文(値[i]))
-                continue
-            文.setPlainText("\n".join(r[i + 1] for r in 差分) if 差分 else "差分なし")
-            印 = []
-            for n, r in enumerate(差分):
-                if r[0] == "equal":
-                    continue
-                s = QTextEdit.ExtraSelection()
-                s.cursor = QTextCursor(文.document().findBlockByNumber(n))
-                s.format.setProperty(QTextFormat.FullWidthSelection, True)
-                s.format.setBackground(色)
-                印.append(s)
-            文.setExtraSelections(印)
+            return
+        左, 右 = snapshot.本文(値[0]), snapshot.本文(値[-1])
+        行 = tuple(snapshot.表示行(self.組, 名)) if self.比較 else None
+        状態 = "変更" if 行 and any(r[0] != "同一" for r in 行) else "同一"
+        パス = Path(self.組["入力"]) / 名
+        self.差分.表示(
+            差分項目(パス, 状態, "テキスト", 左, 右, 既存行=行),
+            {},
+            言語パス=Path(名),
+            右原文=右.splitlines() if self.比較 else None,
+        )
+        self.差分.名前.setText("  ↔  ".join(x["名前"] for x in 資料) + "  /  " + 名)
+        self.差分.集計.setVisible(self.比較)
+        if self.比較 and self.差分.コード領域.currentIndex() == 0 and not hasattr(self, "初期分割"):
+            self.初期分割 = True
+            self.差分.表示を切り替える()
 
     def 保存(self, html):
         設定 = self.親.親.設定 if self.親.親 else None
@@ -263,7 +390,7 @@ class 結果画面(QWidget):
         パス = Path(先) if html else Path(先) / 名前
         try:
             if html:
-                report.HTML出力(パス, self.結果)
+                report.HTML出力(パス, self.結果, 設定.アクセントカラー if 設定 else "#0065ce")
             else:
                 report.全出力(パス, self.結果)
             self.親.記録("INFO", f"出力しました  {パス}")

@@ -77,7 +77,19 @@ class 一括画面(QWidget):
             配置.addWidget(ページ見出し("比較", "clone"))
         self.タブ = タブウィジェット(先頭を即時表示=not self.検索)
         配置.addWidget(self.タブ, 1)
-        self.タブ.addTab(スクロール欄(self.条件画面()), "条件" if self.検索 else "比較設定")
+        条件 = スクロール欄(self.条件画面())
+        if not 検索:
+            from .sql_window import SQL画面
+            self.方式 = タブウィジェット()
+            self.方式.setDocumentMode(True)
+            self.方式.tabBar().setExpanding(True)
+            self.方式.addTab(条件, "ファイル・フォルダ比較")
+            self.SQL結果枠, self.SQL結果配置 = パネル(余白=0)
+            self.SQL比較 = アプリ.SQL比較 = SQL画面(アプリ, self)
+            self.方式.addTab(スクロール欄(self.SQL比較.画面), "SQLオブジェクト比較")
+            self.方式.currentChanged.connect(self.結果方式を更新)
+            条件 = self.方式
+        self.タブ.addTab(条件, "条件" if self.検索 else "比較設定")
         self.結果プレースホルダー = QWidget()
         self.タブ.addTab(self.結果プレースホルダー, "結果")
         if not 検索:
@@ -227,6 +239,8 @@ class 一括画面(QWidget):
             self.比較モード.setCurrentIndex(0)
 
     def replay(self, opts, execute=True):
+        if not self.検索:
+            self.方式.setCurrentIndex(0)
         self.タブ.setCurrentIndex(0)
         if self.検索:
             self.入力方式.setCurrentIndex(0 if opts["folder"] else 1)
@@ -559,6 +573,21 @@ class 一括画面(QWidget):
             案内.setText("入力内容・差分・コメントは履歴に保存されません。差分を右クリックしてコメントを追加できます。")
         配置.addWidget(案内)
 
+    def SQL結果を開く(self):
+        self.prepare_results(1)
+        self.方式.setCurrentIndex(1)
+        self.結果方式を更新()
+        self.タブ.setCurrentIndex(1)
+
+    def 結果方式を更新(self):
+        if self.結果プレースホルダー is None:
+            sql = self.方式.currentIndex() == 1
+            self.result_panel.setVisible(not sql)
+            self.SQL結果枠.setVisible(sql)
+            if hasattr(self.SQL比較,"専用"):
+                self.SQL比較.専用.setVisible(sql and bool(self.SQL比較.専用.結果))
+                self.SQL案内.setVisible(sql and not self.SQL比較.専用.結果)
+
     def prepare_results(self, index):
         if index == 2 and not self.検索 and self.テキスト欄.layout() is None:
             from .text_compare import テキスト比較
@@ -578,8 +607,14 @@ class 一括画面(QWidget):
             self.クリアボタン.setEnabled(False)
             self.比較を表示()
             self.result_panel.setEnabled(False)
+            layout.addWidget(self.SQL結果枠)
+            self.SQL案内 = ラベル("比較設定でSQLオブジェクトを指定して比較してください。","muted")
+            self.SQL結果配置.addWidget(self.SQL案内)
+            self.結果方式を更新()
 
     def 完了(self, 応答):
+        if not self.検索:
+            self.方式.setCurrentIndex(0)
         self.prepare_results(1)
         self.result_panel.setEnabled(True)
         if self.検索:

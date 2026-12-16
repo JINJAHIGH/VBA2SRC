@@ -79,14 +79,15 @@ class メイン画面(QMainWindow):
         ナビ = 本体.ナビ
         self.一括 = [None, None]
         self.Git = None
-        self.SQL = None
+        self.SQL = self.SQL比較 = None
         self.ページ.addWidget(self.抽出画面())
         for _ in range(4):
             self.ページ.addWidget(QWidget())
         self.ナビボタン = QButtonGroup(self)
         pages = (("ファイル抽出", "file-lines"), ("比較", "clone"),
                  ("検索", "magnifying-glass"), ("Git", "code-branch"), ("SQL", "database"))
-        for 番号, (名前, symbol) in enumerate(pages):
+        for 番号 in (0, 4, 1, 2, 3):
+            名前, symbol = pages[番号]
             選択 = 本体.追加(名前, symbol, lambda _, i=番号: self.画面を切り替える(i), beta=番号 >= 2)
             選択.setCheckable(True)
             選択.setChecked(番号 == 0)
@@ -610,6 +611,8 @@ class メイン画面(QMainWindow):
         self.画面を切り替える(index)
         tabs = self.抽出タブ if index == 0 else self.一括[0].タブ
         tabs.setCurrentIndex(0)
+        if index == 1:
+            self.一括[0].方式.setCurrentIndex(0)
 
     def トレイを押す(self, 種類):
         if 種類 in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick):
@@ -622,6 +625,10 @@ class メイン画面(QMainWindow):
         self.activateWindow()
 
     def 終了する(self):
+        if self.SQL比較 and self.SQL比較.処理中:
+            self.SQL比較.終了時 = self.終了する
+            self.SQL比較.中止する()
+            return
         if self.SQL and self.SQL.処理中:
             self.SQL.終了時 = self.終了する
             self.SQL.中止する()
@@ -644,6 +651,11 @@ class メイン画面(QMainWindow):
         QApplication.instance().quit()
 
     def closeEvent(self, イベント):
+        if self.SQL比較 and self.SQL比較.処理中:
+            self.SQL比較.終了時 = self.close
+            self.SQL比較.中止する()
+            イベント.ignore()
+            return
         if self.SQL and self.SQL.処理中:
             self.SQL.中止する()
             イベント.ignore()
@@ -773,6 +785,8 @@ class メイン画面(QMainWindow):
         self.更新.設定を反映(設定)
         if self.SQL and 前の設定.SQL接続 != 設定.SQL接続:
             self.SQL.接続を更新()
+        if self.SQL比較 and 前の設定.SQL接続 != 設定.SQL接続:
+            self.SQL比較.接続を更新()
         if self.サイドバー.固定 != 設定.サイドバー固定:
             self.サイドバー.apply_pin(設定.サイドバー固定)
         for history in self.histories():
@@ -795,6 +809,12 @@ class メイン画面(QMainWindow):
         self.サイドバー.外観を表示(ダーク判定(設定), animate=reveal, theme=設定.外観)
         self.サイドバー.外観.setAccessibleDescription("現在は" + preferences.テーマ一覧[設定.外観])
         self.進捗.setVisible(self.処理中 and 設定.アニメーション)
+        for sql in (self.SQL,self.SQL比較):
+            if sql and hasattr(sql, "専用"):
+                from .git_controls import 絞り込みアイコン
+
+                sql.専用.差分.配色を反映(ダーク判定(設定))
+                sql.専用.絞る.setIcon(絞り込みアイコン(ダーク判定(設定)))
         if self.一括[0] is not None and hasattr(self.一括[0], "テキスト比較"):
             self.一括[0].テキスト比較.差分.配色を反映(ダーク判定(設定))
         if self.一括[0] is not None and self.一括[0].差分 is not None:

@@ -732,7 +732,7 @@ class ファイル名ラベル(QLabel):
 
 
 class 差分ビュー(QWidget):
-    def __init__(self, 設定, コメントを開く, *, ミニマップ分割=None, 絞り込み=False, 操作を集約=False):
+    def __init__(self, 設定, コメントを開く, *, ミニマップ分割=None, 絞り込み=False, 操作を集約=False, 単体=False):
         super().__init__()
         配置 = QVBoxLayout(self)
         配置.setContentsMargins(0, 0, 0, 0)
@@ -803,7 +803,7 @@ class 差分ビュー(QWidget):
         操作領域配置.addWidget(self.コード領域, 1)
         配置.addWidget(self.操作領域, 1)
 
-        self.コード = 差分コード(設定, コメントを開く)
+        self.コード = 差分コード(設定, コメントを開く, 'new' if 単体 else 'diff')
         self.先頭ボタン = self.コード.先頭ボタン
         if ミニマップ分割 is None:
             統合 = self.コードとマップ(self.コード)
@@ -877,6 +877,8 @@ class 差分ビュー(QWidget):
             行.addStretch()
             操作領域配置.insertWidget(1, self.統合コピー)
             self.コード操作を表示(True)
+            if 単体:
+                self.統合コピー.hide()
         else:
             操作領域配置.addWidget(self.言語, 0, Qt.AlignmentFlag.AlignRight)
         self.行対応 = ({}, {})
@@ -1132,7 +1134,7 @@ class 差分ビュー(QWidget):
         self.言語.対象を設定(None)
         self.行を表示((), {}, 読み込み中=読み込み中)
 
-    def 表示(self, 項目, コメント, *, 識別子=None, 言語パス=None):
+    def 表示(self, 項目, コメント, *, 識別子=None, 言語パス=None, 右原文=None):
         行一覧 = list(項目.行を列挙())
         self.名前.setText(項目.パス.as_posix())
         self.別窓.setWindowTitle(f"{self.名前.text()} — VBA2SRC 差分")
@@ -1140,9 +1142,10 @@ class 差分ビュー(QWidget):
         本文 = "\n".join(行[3][:512] for 行 in 行一覧[:100])
         self.言語.対象を設定(言語パス or 項目.パス, 本文, 識別子=識別子,
                        既定=プレーン if 項目.種類 == "バイナリファイル" else None)
-        self.行を表示(行一覧, コメント, 項目)
+        self.行を表示(行一覧, コメント, 項目, 右原文=右原文)
 
-    def 行を表示(self, 行一覧, コメント, 項目=None, *, 読み込み中=False):
+    def 行を表示(self, 行一覧, コメント, 項目=None, *, 読み込み中=False, 右原文=None):
+        self.右原文 = 右原文
         self.元の行 = 行一覧
         self.表示中の項目 = 項目
         self.表示コメント = コメント
@@ -1200,6 +1203,9 @@ class 差分ビュー(QWidget):
             対応.append({元: 行 for 行, 元 in enumerate(統合行) if 元 is not None})
             文字差分 = {行: 整列.文字差分[元] for 行, 元 in enumerate(統合行) if 元 in 整列.文字差分}
             全行 = list(整列.側の行(列))
+            if 列 == 1 and getattr(self, "右原文", None):
+                # SQLの環境プレフィックスが異なる同一行も、右側では実際の名前で表示する。
+                全行 = [(種, 旧, 新, self.右原文[新-1] if 新 else 文) for 種, 旧, 新, 文 in 全行]
             コード.全文文字差分 = {i: 整列.文字差分[n] for i, n in enumerate(元の統合) if n in 整列.文字差分}
             コード.内容を設定([全行[番号] for 番号 in 左右番号], 文字差分, 統合行, (全行, 左右番号))
         self.行対応 = tuple(対応)
