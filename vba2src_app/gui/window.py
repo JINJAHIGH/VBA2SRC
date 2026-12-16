@@ -132,8 +132,10 @@ class メイン画面(QMainWindow):
         self.画面履歴 = 画面履歴(self)
 
     def 画面を切り替える(self, 番号):
+        self.ページ準備タイマー.stop()
         self.ページを準備(番号)
         self.ページ.setCurrentIndex(番号)
+        self.ページ準備を予約()
         self.画面履歴.記録()
         選択 = self.ナビボタン.button(番号)
         if 選択 is not None and 選択 is not self.サイドバー.選択中:
@@ -146,7 +148,7 @@ class メイン画面(QMainWindow):
 
     def ページ準備を予約(self):
         if any(画面 is None for 画面 in self.一括):
-            self.ページ準備タイマー.start(120)
+            self.ページ準備タイマー.start(450)
         elif self.Git is None:
             self.ページ準備タイマー.start(900)
 
@@ -162,7 +164,7 @@ class メイン画面(QMainWindow):
         if 番号 == 4 and self.SQL is None:
             from .sql_window import SQL画面
 
-            self.SQL = SQL画面()
+            self.SQL = SQL画面(self)
             self.空欄を置き換える(番号, self.SQL.画面)
         elif 番号 == 3 and self.Git is None:
             from .git_window import Git画面
@@ -769,6 +771,8 @@ class メイン画面(QMainWindow):
         前の設定 = self.設定
         self.設定 = 設定
         self.更新.設定を反映(設定)
+        if self.SQL and 前の設定.SQL接続 != 設定.SQL接続:
+            self.SQL.接続を更新()
         if self.サイドバー.固定 != 設定.サイドバー固定:
             self.サイドバー.apply_pin(設定.サイドバー固定)
         for history in self.histories():

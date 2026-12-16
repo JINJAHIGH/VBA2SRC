@@ -18,7 +18,7 @@ from .animated_widgets import チェックボックス
 from .path_click import PathClick
 from .widgets import ボタン, ラベル, 横並び
 
-ログ分類 = ("アプリ", "抽出", "比較", "検索", "Git", "設定")
+ログ分類 = ("アプリ", "抽出", "比較", "検索", "Git", "SQL", "設定")
 保持件数 = 1000
 
 

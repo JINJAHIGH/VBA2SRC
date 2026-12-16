@@ -3,8 +3,6 @@
 from dataclasses import dataclass
 from pathlib import Path
 
-from openpyxl import Workbook, load_workbook
-
 from .names import parse_name
 
 _HEADERS = ["移行元（DB.スキーマ.オブジェクト）", "移行先（省略時は移行元と同じ名前）", "前方一致（○）"]
@@ -23,6 +21,8 @@ def _text(v) -> str:
 
 
 def read_excel(path: Path) -> list[TargetRow]:
+    from openpyxl import load_workbook
+
     wb = load_workbook(path, read_only=True, data_only=True)
     try:
         ws = wb.worksheets[0]
@@ -40,6 +40,8 @@ def read_excel(path: Path) -> list[TargetRow]:
 
 def write_excel(path: Path, rows: list[TargetRow]) -> None:
     """見出しと rows を書く。rows が空なら見出しだけ。"""
+    from openpyxl import Workbook
+
     wb = Workbook()
     ws = wb.active
     ws.append(_HEADERS)

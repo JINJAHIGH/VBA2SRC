@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QComboBox,
+    QDialog,
     QFileDialog,
     QHeaderView,
     QInputDialog,
@@ -16,16 +17,20 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QProgressBar,
+    QRadioButton,
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
+    QVBoxLayout,
 )
 
-from ..sql import db, inspection, jobs, rows, runner
-from ..sql.config import SQL設定
+from ..sql import db, inspection, jobs, report, rows, runner, snapshot
+from ..sql.config import SQL設定, 接続一覧
 from ..sql.inspection import 表示結果
 from ..sql.logfile import LogFile
 from .animated_widgets import タブウィジェット, チェックボックス
+from .sql_results import 結果画面
+from .toast import 画面通知
 from .widgets import パネル, ページ見出し, ボタン, ラベル, 横並び
 
 
@@ -81,7 +86,9 @@ def 行追加(表, 値):
 
 
 class SQL画面:
-    def __init__(self):
+    def __init__(self, 親=None):
+        self.親 = 親
+        self.接続変更 = False
         self.画面, 配置 = パネル(余白=22)
         self.処理中 = None
         self.終了時 = None
@@ -92,10 +99,13 @@ class SQL画面:
         横並び(配置, ページ見出し("SQL", "database"), ラベル("BETA", "beta"), None)
         try:
             self.接続先, self.上限 = SQL設定()
+            if 親 and 親.設定.SQL接続:
+                self.接続先 = 接続一覧(親.設定.SQL接続)
         except Exception as 例外:
             配置.addWidget(ラベル(f"vba2src_config.py のSQL設定を確認してください。\n{例外}"))
             配置.addStretch()
             return
+        self.通知 = 画面通知(self.画面, lambda: 親.設定を開く(ログ=True) if 親 else self.ログを開く())
         self.操作, 上 = パネル(余白=0)
         配置.addWidget(self.操作)
         候補 = [s.表示名 for s in self.接続先]
@@ -111,7 +121,9 @@ class SQL画面:
         self.注意 = ラベル("")
         for 欄 in (self.左, self.右):
             欄.setToolTip("環境プレフィックス  開発_ / UAT_ / 本番は接頭辞なし")
-        横並び(上, self.元表示, self.元, self.左, self.先表示, self.先, self.右, None, self.注意)
+        self.接続行, 接続枠 = パネル(余白=0)
+        上.addWidget(self.接続行)
+        横並び(接続枠, self.元表示, self.元, self.左, self.先表示, self.先, self.右, None, self.注意)
         self.タブ = タブウィジェット()
         上.addWidget(self.タブ)
         self.入力 = QPlainTextEdit()
@@ -127,23 +139,36 @@ class SQL画面:
             ページ, 枠 = パネル(余白=6)
             self.タブ.addTab(ページ, 名)
             self.タブ欄.append(枠)
-        横並び(
-            self.タブ欄[0],
-            ラベル("テーブル・ビュー・ストアド・関数・トリガーを自動判別"),
-            None,
-            ボタン("定義と権限を取得", self.取得, 強調=True),
-        )
-        横並び(
-            self.タブ欄[1],
-            ラベル("環境名を置き換えて比較  ｜  − 基準   ＋ 比較対象"),
-            None,
-            ボタン("比較する", self.取得, 強調=True),
-        )
+        self.条件 = []
+        self.再操作 = []
+        for i, 名 in enumerate(("定義と権限を取得", "比較実行")):
+            条件, 枠 = パネル(余白=0)
+            横並び(
+                枠,
+                ボタン("結果を読み込む", self.読込),
+                None,
+                ボタン("スキーマ切替", self.スキーマ切替),
+                ボタン("環境切替", self.環境切替),
+                ボタン(名, self.取得, 強調=True),
+            )
+            戻る, 下 = パネル(余白=0)
+            横並び(
+                下,
+                None,
+                ボタン("設定画面へ戻る", lambda: self.表示切替(False)),
+                ボタン("再取得" if i == 0 else "再比較", self.取得, 強調=True),
+            )
+            self.タブ欄[i].addWidget(条件)
+            self.タブ欄[i].addWidget(戻る)
+            self.条件.append(条件)
+            self.再操作.append(戻る)
         self.付与先 = QLineEdit()
-        self.付与先.setPlaceholderText("DBユーザーまたはロール名")
+        self.付与先.setPlaceholderText("ロール名（複数はカンマ区切り）")
         self.権限操作 = 選択欄(inspection.操作一覧)
         self.権限 = 選択欄(inspection.権限一覧)
-        self.権限.setToolTip("自動はストアド・スカラー関数にEXECUTE、表・ビュー・テーブル値関数にSELECT")
+        self.権限.setToolTip(
+            "自動はEXECUTEまたはSELECT。標準一括は表とビューにINSERT・DELETE・UPDATEも設定します。"
+        )
         self.権限試行 = チェックボックス("dry-run")
         self.権限試行.setChecked(True)
         横並び(
@@ -155,15 +180,49 @@ class SQL画面:
             ボタン("権限を設定", self.権限変更, 強調=True),
         )
         self.移行欄を作る(self.タブ欄[3])
-        上.addWidget(self.入力)
+        上.addWidget(self.入力, 1)
+        self.消去欄, 下 = パネル(余白=0)
+        横並び(
+            下,
+            ラベル("DB.スキーマ.オブジェクトを1行に1件入力", "muted"),
+            None,
+            ボタン("クリア", self.入力.clear),
+        )
+        上.addWidget(self.消去欄)
         上.addWidget(self.対象表)
         self.出力 = QLineEdit(str(self.保存先 / "out"))
         self.出力欄, 枠 = パネル(余白=0)
         横並び(枠, ラベル("出力先"), self.出力, ボタン("参照", self.参照))
         上.addWidget(self.出力欄)
-        self.結果欄を作る(配置)
+        self.全体配置 = 配置
+        self.専用 = 結果画面(self)
+        配置.addWidget(self.専用, 1)
+        self.従来, 枠 = パネル(余白=0)
+        配置.addWidget(self.従来, 1)
+        self.結果欄を作る(枠)
+        self.作業欄, 作業 = パネル(余白=0)
+        横並び(作業, self.集計, self.進捗, self.停止)
+        配置.addWidget(self.作業欄)
         self.タブ.currentChanged.connect(self.切替)
         self.切替(0)
+
+    def 接続を更新(self):
+        if self.処理中:
+            self.接続変更 = True
+            return
+        self.接続変更 = False
+        self.表示切替(False)
+        self.接続先 = 接続一覧(self.親.設定.SQL接続) if self.親.設定.SQL接続 else SQL設定()[0]
+        for 欄, 本番 in ((self.元, False), (self.先, True)):
+            欄.blockSignals(True)
+            欄.clear()
+            for i, s in enumerate(self.接続先):
+                欄.addItem(s.表示名)
+                欄.setItemData(i, f"{s.server} / {s.認証}", Qt.ItemDataRole.ToolTipRole)
+            欄.setCurrentIndex(next((i for i, s in enumerate(self.接続先) if s.production == 本番), 0))
+            欄.blockSignals(False)
+        self.警告を更新()
+        self.結果を消す()
 
     def 移行欄を作る(self, 枠):
         self.対象表 = 一覧表(["移行元", "移行先（省略可）", "前方一致"], True)
@@ -202,7 +261,7 @@ class SQL画面:
         self.停止 = ボタン("中止", self.中止する)
         self.停止.hide()
         self.進捗.hide()
-        横並び(配置, self.集計, None, self.進捗, self.停止, self.表示, ボタン("コピー", self.コピー))
+        横並び(配置, None, self.表示, ボタン("コピー", self.コピー))
         分割 = QSplitter(Qt.Orientation.Vertical)
         配置.addWidget(分割, 1)
         左右 = QSplitter()
@@ -220,10 +279,7 @@ class SQL画面:
         )
         self.本文.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         self.本文.setPlaceholderText("左の一覧で対象を選ぶと、ここに内容を表示します。")
-        self.表 = 一覧表(["列名", "型", "NULL", "連番", "既定値", "計算式", "照合順序"])
-        self.表.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         枠.addWidget(self.本文)
-        枠.addWidget(self.表)
         左右.setSizes([310, 560])
         記録, 枠 = パネル(余白=0)
         分割.addWidget(記録)
@@ -254,6 +310,76 @@ class SQL画面:
         self.出力欄.setVisible(番号 >= 2)
         self.警告を更新()
         self.結果を消す()
+        self.表示切替(False)
+
+    def 表示切替(self, 結果):
+        i = self.タブ.currentIndex()
+        検索 = i < 2
+        self.結果表示中 = 結果
+        self.専用.setVisible(結果)
+        self.従来.setVisible(not 検索)
+        self.作業欄.setVisible(not 検索 or bool(self.処理中))
+        self.接続行.setVisible(not 結果)
+        self.入力.setVisible(i != 3 and not 結果)
+        self.消去欄.setVisible(検索 and not 結果)
+        self.入力.setMinimumHeight(95 if 検索 else 80)
+        self.入力.setMaximumHeight(16777215 if 検索 else 80)
+        self.全体配置.setStretchFactor(self.操作, 1 if 検索 and not 結果 else 0)
+        for 条件, 再操作 in zip(self.条件, self.再操作):
+            条件.setVisible(not 結果)
+            再操作.setVisible(結果)
+
+    def 一括(self, **条件):
+        元 = self.入力.toPlainText()
+        try:
+            変更 = snapshot.一括変換(元, **条件)
+        except ValueError as e:
+            return self.記録("WARN", str(e))
+        if 変更 == 元:
+            return self.記録("WARN", "変更する名前がありません。")
+        self.入力.selectAll()
+        self.入力.insertPlainText(変更)
+        版 = self.入力.document().revision()
+
+        def 戻す():
+            if self.入力.document().revision() == 版:
+                self.入力.undo()
+            else:
+                self.記録("WARN", "編集後のため元に戻せません。")
+
+        self.通知.表示("オブジェクト名を一括変更しました。", "INFO", 操作=("元に戻す", 戻す), 秒=10)
+
+    def スキーマ切替(self):
+        値, ok = QInputDialog.getText(self.画面, "スキーマ切替", "DB.スキーマ")
+        if ok:
+            self.一括(スキーマ=値)
+
+    def 環境切替(self):
+        d = QDialog(self.画面)
+        d.setWindowTitle("環境切替")
+        枠 = QVBoxLayout(d)
+        選択 = [QRadioButton(n + "環境") for n in ("開発", "UAT", "本番")]
+        for 欄 in 選択:
+            枠.addWidget(欄)
+        選択[0].setChecked(True)
+        横並び(枠, ボタン("キャンセル", d.reject), ボタン("一括反映", d.accept, 強調=True))
+        if d.exec():
+            self.一括(環境=next(v for w, v in zip(選択, ("開発_", "UAT_", "")) if w.isChecked()))
+
+    def 読込(self):
+        名, _ = QFileDialog.getOpenFileName(
+            self.画面, "出力フォルダーの結果.json または HTML を選択", "", "SQL結果 (*.json *.html)"
+        )
+        if not 名:
+            return
+        try:
+            結果 = report.読込(名, self.タブ.currentIndex() == 1)
+            self.入力.setPlainText("\n".join(r["入力"] for r in 結果))
+            self.専用.表示(結果)
+            self.表示切替(True)
+            self.記録("INFO", f"結果を読み込みました  {名}")
+        except (ValueError, TypeError, KeyError, AttributeError, OSError) as e:
+            self.記録("ERROR", f"読み込めません。{e}")
 
     def 警告を更新(self):
         欄 = self.先 if self.タブ.currentIndex() in (1, 3) else self.元
@@ -272,7 +398,6 @@ class SQL画面:
         self.結果 = []
         self.一覧.setRowCount(0)
         self.表示.clear()
-        self.表.hide()
         self.本文.show()
         self.本文.clear()
         self.集計.setText("結果")
@@ -282,27 +407,17 @@ class SQL画面:
         if 0 <= i < len(self.結果):
             項目 = self.結果[i]
             self.表示.clear()
-            self.表示.addItems((["定義表"] if 項目.列 else []) + list(項目.内容))
+            self.表示.addItems(list(項目.内容))
 
     def 表示する(self, 種類):
         i = self.一覧.currentRow()
         if not 種類 or not 0 <= i < len(self.結果):
             return
         項目 = self.結果[i]
-        self.表.setVisible(種類 == "定義表")
-        self.本文.setVisible(種類 != "定義表")
-        if 種類 == "定義表":
-            self.表.setRowCount(0)
-            for 行 in 項目.列:
-                行追加(self.表, 行)
-        else:
-            self.本文.setPlainText(項目.内容[種類] or "明示的な権限設定なし")
+        self.本文.setPlainText(項目.内容[種類])
 
     def コピー(self):
-        本文 = self.本文.toPlainText()
-        if self.表.isVisible():
-            本文 = "\n".join("\t".join(行) for 行 in self.結果[self.一覧.currentRow()].列)
-        QApplication.clipboard().setText(本文)
+        QApplication.clipboard().setText(self.本文.toPlainText())
 
     def 行を追加(self, 行=None):
         行 = 行 or rows.TargetRow("")
@@ -362,6 +477,10 @@ class SQL画面:
 
     def 記録(self, 種類, 本文):
         self.記録先.write(種類, 本文)
+        if self.親:
+            self.親.実行ログ.書く("SQL", 本文, 種類)
+        if self.タブ.currentIndex() < 2 and 種類 in ("WARN", "ERROR"):
+            self.通知.表示(本文, "WARNING" if 種類 == "WARN" else "ERROR")
         self.ログ.appendPlainText(f"[{種類}] {本文}")
 
     def ログを開く(self):
@@ -377,7 +496,7 @@ class SQL画面:
         元 = self.接続先[self.元.currentIndex()]
         先 = self.接続先[self.先.currentIndex()] if self.タブ.currentIndex() == 1 else None
         左, 右 = (self.左.currentText(), self.右.currentText()) if 先 else ("入力どおり", "")
-        self.開始(lambda log, c, p: inspection.調べる(元, 先, 行, 左, 右, c, p))
+        self.開始(lambda log, c, p: snapshot.収集(元, 先, 行, 左, 右, c, p, log))
 
     def 確認(self, 先, 内容, 試行):
         案内 = f"{先.表示名}  /  {先.server}\n{内容}"
@@ -419,6 +538,18 @@ class SQL画面:
         先 = Path(self.出力.text().strip() or self.保存先 / "out")
         if not 行 or not 相手:
             return self.記録("WARN", "オブジェクト名と権限の付与先を入力してください。")
+        if 権限 == "標準一括" and not 試行:
+            if (
+                QMessageBox.question(
+                    self.画面,
+                    "標準権限",
+                    "表・ビューはSELECT、INSERT、DELETE、UPDATEの4権限が対象です。続けますか？",
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.No,
+                )
+                != QMessageBox.Yes
+            ):
+                return
         if self.確認(元, f"{len(行)}件  {操作}  {権限}  /  {相手}", 試行):
             self.開始(lambda log, c, p: inspection.権限を設定(元, 行, 相手, 操作, 権限, 試行, 先, log, c, p))
 
@@ -453,6 +584,8 @@ class SQL画面:
             return
         self.結果を消す()
         self.操作.setEnabled(False)
+        self.作業欄.show()
+        self.専用.setEnabled(False)
         self.進捗.setRange(0, 0)
         self.進捗.show()
         self.停止.show()
@@ -483,14 +616,25 @@ class SQL画面:
         self.停止.hide()
         self.進捗.hide()
         self.操作.setEnabled(True)
+        self.専用.setEnabled(True)
+        self.作業欄.setVisible(self.タブ.currentIndex() >= 2)
         self.集計.setText("結果")
         if self.終了時:
             終了, self.終了時 = self.終了時, None
             終了()
             return
+        if self.接続変更:
+            self.接続を更新()
+            return
         if 処理.中止.is_set():
             return self.記録("WARN", "処理を停止しました。")
         値 = 処理.結果
+        if self.タブ.currentIndex() < 2:
+            if 値:
+                self.専用.表示(値)
+                self.表示切替(True)
+                self.記録("INFO", f"取得完了 {len(値)}件")
+            return
         if isinstance(値, jobs.StartResult):
             if 値.large:
                 数, 上限 = 値.large
