@@ -199,7 +199,7 @@ def 外観を適用(設定):
         QPushButton:disabled {{ background: {背景}; color: {補助}; border-color: {枠}; }}
         QPushButton#accent:disabled {{ background: {背景}; color: {補助}; border-color: {枠}; }}
         QPushButton#navigation {{ background: transparent; border: none; padding: 0; min-height: 44px; max-height: 44px; }}
-        QLineEdit:disabled {{ background: {背景}; color: {補助}; border-color: {枠}; }}
+        QLineEdit:disabled {{ background: {"#30343b" if ダーク else "#e8eaef"}; color: {補助}; border-color: {枠}; }}
         QPushButton#deleteServer:hover:enabled, QPushButton#resetDefaults:hover {{ background: {'#a83242' if ダーク else '#bc2938'}; color: white; }}
         QLineEdit, QPlainTextEdit, QTableView, QListView {{
             background: {面}; border: 1px solid {枠}; border-radius: 8px; padding: 4px;
@@ -259,9 +259,12 @@ def 外観を適用(設定):
         QFrame#toast QLabel#toastMark[level="WARNING"] {{ color: {注意}; }}
         QFrame#toast QLabel#toastMark[level="ERROR"] {{ color: {エラー}; }}
         QFrame#toast[level="UPDATE"] {{ background: {"#292f38" if ダーク else "#f6f9fc"}; border-color: {"#434e60" if ダーク else "#d6dfea"}; }}
-        QFrame#toast QPushButton#updateDismiss {{ background: transparent; border: 1px solid transparent; color: {補助}; }}
-        QFrame#toast QPushButton#updateRestart {{ background: {"#3b506b" if ダーク else "#e0ebf8"}; color: {"#e3efff" if ダーク else "#254e7d"}; border: 1px solid transparent; }}
-        QFrame#toast QPushButton#updateDismiss:hover, QFrame#toast QPushButton#updateRestart:hover {{ background: {"#495873" if ダーク else "#d2e2f5"}; color: {文字}; }}
+        QFrame#notificationDrawer {{ background: {背景}; border-left: 1px solid {枠}; }}
+        QFrame#toast QPushButton#updateDismiss {{ background: {面}; border: 1px solid {枠}; color: {文字}; padding: 6px 10px; }}
+        QFrame#toast QPushButton#updateRestart {{ background: {強調}; color: {"#14171d" if ダーク else "white"};
+            font-weight: 700; border: 1px solid {強調}; padding: 6px 15px; }}
+        QFrame#toast QPushButton#updateDismiss:hover {{ background: {選択}; border-color: {強調}; }}
+        QFrame#toast QPushButton#updateRestart:hover {{ background: {ホバー}; }}
         QFrame#toast QLabel#toastMark[level="UPDATE"] {{ color: {補助}; }}
         QFrame#toast QPushButton {{ padding: 3px 7px; min-height: 16px; }}
         QFrame#toast QPushButton#toastClose {{ padding: 2px 5px; }}

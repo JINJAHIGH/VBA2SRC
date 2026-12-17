@@ -32,6 +32,7 @@ from ..preferences import (
 )
 from .animated_widgets import タブウィジェット, チェックボックス, トグル
 from .color_picker import 色を表示, 色候補
+from .icon_button import アイコンラベル
 from .log_view import ログ画面
 from .password_settings import 候補設定
 from .startup import 自動起動の登録を書き込む, 自動起動の登録を読む
@@ -218,7 +219,7 @@ class 設定画面(QDialog):
         self.設定を表示(設定)
         self.外観.currentIndexChanged.connect(lambda: self.即時反映(外観=self.外観.currentData()))
         self.pin.toggled.connect(lambda 固定: self.即時反映(サイドバー固定=固定))
-        self.通知 = 画面通知(self, self.ログを選ぶ)
+        self.通知 = 画面通知(self, self.ログを選ぶ, 履歴=親.画面通知.履歴)
         self.情報通知 = self.通知
         情報, 情報欄 = パネル(余白=26)
         情報欄.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -233,7 +234,29 @@ class 設定画面(QDialog):
         親.更新.日時変更.connect(self.リリース日時.setText)
         確認 = ボタン("アップデートを確認", lambda: 親.更新.確認する(手動=True), 強調=True)
         情報欄.addWidget(確認, alignment=中央)
+        self.更新欄, 枠 = パネル(余白=2)
+        self.更新印 = アイコンラベル("circle-check")
+        self.更新印.setFixedSize(18, 18)
+        self.更新結果 = ラベル("")
+        self.更新結果.setWordWrap(True)
+        self.再起動 = ボタン("再起動", self.新版を起動, 強調=True)
+        横並び(枠, None, self.更新印, self.更新結果, self.再起動, None)
+        情報欄.addWidget(self.更新欄)
+        self.更新欄.hide()
+        親.更新.手動結果.connect(self.確認結果を表示)
         タブ.addTab(情報, "情報")
+
+    def 確認結果を表示(self, 印, 文, 版):
+        self.新版 = 版
+        self.更新印.setText(印)
+        self.更新結果.setMinimumWidth(min(340, self.更新結果.fontMetrics().horizontalAdvance(文) + 4))
+        self.更新結果.setText(文)
+        self.再起動.setVisible(版 is not None)
+        self.更新欄.show()
+
+    def 新版を起動(self):
+        self.accept()
+        self.parent().更新.再起動する(self.新版)
 
     def load_log(self, index):
         if self.タブ.widget(index) is self.log_page and self.ログ is None:

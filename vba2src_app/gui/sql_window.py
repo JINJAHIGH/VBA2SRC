@@ -169,6 +169,7 @@ class SQL画面:
         self.通知 = 画面通知(
             比較先 if 比較先 is not None else self.画面,
             lambda: 親.設定を開く(ログ=True) if 親 else self.ログを開く(),
+            履歴=親.画面通知.履歴 if 親 else None,
         )
         self.操作, 上 = パネル(余白=0)
         配置.addWidget(self.操作)
@@ -234,7 +235,10 @@ class SQL画面:
         self.取得欄, 下 = パネル(余白=0)
         行 = 横並び(下, None)
         if 比較先:
-            行.addWidget(ボタン("クリア", self.入力.clear))
+            self.結果へ = ボタン("結果に戻る", lambda: self.表示切替(True))
+            self.結果へ.hide()
+            行.addWidget(self.結果へ)
+            行.addWidget(ボタン("クリア", self.クリア))
         行.addWidget(ボタン("比較実行" if 比較先 else "取得", self.取得, 強調=True))
         枠.addWidget(self.取得欄)
         self.権限ログ = []
@@ -338,6 +342,8 @@ class SQL画面:
         self.元.setCurrentIndex(next((i for i, s in enumerate(self.接続先) if not s.production), 0))
         self.結果を消す()
         self.専用.クリア()
+        if self.比較先:
+            self.結果へ.hide()
         self.通知を消す()
 
     def 通知を消す(self):
@@ -507,8 +513,10 @@ class SQL画面:
         else:
             self.設定欄.setMaximumHeight(16777215)
         self.全体配置.setStretchFactor(self.操作, 1 if i in (0, 1, 4) and not 結果 else 0)
-        if self.比較先 and 結果:
-            self.比較先.タブ.setCurrentIndex(1)
+        if self.比較先:
+            self.結果へ.setVisible(bool(self.専用.結果))
+            if 結果:
+                self.比較先.タブ.setCurrentIndex(1)
 
     def 一括(self, **条件):
         元 = self.入力.toPlainText()
@@ -742,6 +750,8 @@ class SQL画面:
         ) != QMessageBox.Yes:
             return
         self.権限比較.表示([], "")
+        self.権限条件 = self.権限ログ元 = ""
+        self.設定欄.verticalScrollBar().setValue(0)
         self.権限ログ.clear()
         self.ログ出力.setEnabled(False)
         self.未保存 = False

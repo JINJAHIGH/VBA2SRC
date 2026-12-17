@@ -18,6 +18,7 @@ class 更新確認(QObject):
     日時変更 = Signal(str)
     日時取得完了 = Signal(str)
     完了 = Signal(object, str)
+    手動結果 = Signal(str, str, object)
 
     def __init__(self, 画面):
         super().__init__(画面)
@@ -87,8 +88,10 @@ class 更新確認(QObject):
     def 確認する(self, *, 手動=False):
         if self.他の処理中():
             if 手動:
-                self.通知先().表示("処理が完了してからアップデートを確認してください。", "INFO")
+                self.手動結果.emit("circle-exclamation", "処理が完了してからアップデートを確認してください。", None)
             return
+        if 手動:
+            self.手動結果.emit("magnifying-glass", "確認中…", None)
         self.手動 |= 手動
         if self.確認中:
             return
@@ -111,21 +114,28 @@ class 更新確認(QObject):
         手動 = self.手動
         self.手動 = self.確認中 = False
         if self.中断.is_set() or self.他の処理中():
+            if 手動:
+                self.手動結果.emit("circle-exclamation", "確認を中断しました。もう一度お試しください。", None)
+            return
+        if 手動:
+            if 最新版:
+                self.手動結果.emit("arrow-up", f"VBA2SRC {最新版.バージョン} を利用できます。", 最新版)
+            else:
+                self.手動結果.emit("circle-exclamation" if 案内 else "circle-check",
+                                 案内 or "現在のバージョンは最新です。", None)
             return
         通知 = self.通知先()
-        if 最新版 and (手動 or 最新版.バージョン != self.通知済み):
+        if 最新版 and 最新版.バージョン != self.通知済み:
             self.通知済み = 最新版.バージョン
             self.画面.画面通知.更新通知を消す()
             message = f"VBA2SRC {最新版.バージョン} を利用できます。"
             if not self.画面.isVisible() and self.画面.トレイ:
                 self.画面.トレイ.showMessage("VBA2SRC", message)
             通知.表示(message, "UPDATE", 操作=[
+                ("再起動", lambda: self.再起動する(最新版)),
                 ("無視", self.無視),
                 ("今後表示しない", self.停止),
-                ("再起動", lambda: self.再起動する(最新版)),
             ])
-        elif 手動:
-            通知.表示(案内 or "現在のバージョンは最新です。", "INFO")
 
     def 無視(self):
         self.通知済み = None

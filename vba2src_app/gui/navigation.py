@@ -16,8 +16,10 @@ from PySide6.QtWidgets import (
     QToolTip,
     QWidget,
 )
+from shiboken6 import isValid
 
 from .icon_button import 丸アイコンボタン
+from .toast import 通知一覧
 
 
 class 画面履歴(QObject):
@@ -34,6 +36,9 @@ class 画面履歴(QObject):
             button = 丸アイコンボタン(icon, title, lambda checked=False, n=step: self.移動(n))
             button.setParent(self.pages)
             self.buttons.append(button)
+        self.通知一覧 = 通知一覧(self.pages, window.画面通知.履歴)
+        self.通知ボタン = 丸アイコンボタン("bell", "通知履歴", self.通知一覧.切替, アイコンサイズ=18)
+        self.通知ボタン.setParent(self.pages)
         self.記録()
         QApplication.instance().installEventFilter(self)
 
@@ -56,9 +61,13 @@ class 画面履歴(QObject):
 
     def 配置(self):
         for i, button in enumerate(self.buttons):
-            button.move(self.pages.width() - 94 + i * 38, 16)
+            button.move(self.pages.width() - 132 + i * 38, 16)
             button.setEnabled(self.index > 0 if not i else self.index + 1 < len(self.history))
             button.raise_()
+        self.通知ボタン.move(self.pages.width() - 56, 16)
+        self.通知ボタン.raise_()
+        if isValid(self.通知一覧) and not self.通知一覧.isHidden():
+            self.通知一覧.配置()
 
     def 移動(self, step):
         if not self.pages.isEnabled() or self.restoring:
@@ -81,6 +90,14 @@ class 画面履歴(QObject):
 
     def eventFilter(self, obj, event):
         kind = event.type()
+        if (kind in (QEvent.Type.KeyPress, QEvent.Type.MouseButtonPress) and isValid(self.通知一覧)
+                and not self.通知一覧.isHidden() and isinstance(obj, QWidget) and obj.window() is self.window):
+            if kind == QEvent.Type.KeyPress and event.key() == Qt.Key_Escape:
+                self.通知一覧.hide()
+                return True
+            if (kind == QEvent.Type.MouseButtonPress and obj not in (self.通知一覧, self.通知ボタン)
+                    and not self.通知一覧.isAncestorOf(obj)):
+                self.通知一覧.hide()
         # 標準の入力・確認ダイアログも、Enterで既定ボタンを押さない。
         if (kind == QEvent.Type.KeyPress and isinstance(obj, (QDialog, QPushButton, QLineEdit, QComboBox))
                 and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)):

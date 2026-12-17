@@ -1,14 +1,104 @@
 """作業を続けながら読める、ウィンドウ内の完了・エラー通知。"""
 
+from collections import deque
+from datetime import datetime
 from html import escape
 
-from PySide6.QtCore import QEasingCurve, QEvent, QObject, QPoint, Qt, QTimer, QVariantAnimation
+from PySide6.QtCore import (
+    QEasingCurve,
+    QEvent,
+    QObject,
+    QPoint,
+    QPropertyAnimation,
+    Qt,
+    QTimer,
+    QVariantAnimation,
+    Signal,
+)
 from PySide6.QtWidgets import QFrame, QGraphicsOpacityEffect, QHBoxLayout, QVBoxLayout
 
 from .icon_button import icon, アイコンラベル
 from .motion import 動きを開始, 画面の動き
 from .path_click import PathClick
-from .widgets import ボタン, ラベル
+from .widgets import スクロール欄, パネル, ボタン, ラベル, 横並び
+
+通知種別 = {"ERROR": ("エラー", "circle-exclamation"), "WARNING": ("要確認", "circle-exclamation"), "INFO": ("完了", "circle-check"),
+                  "UPDATE": ("アップデート", "arrow-up")}
+
+
+class 通知履歴(QObject):
+    変更 = Signal()
+
+    def __init__(self, 親):
+        super().__init__(親)
+        self.記録 = deque(maxlen=10)
+
+    def 追加(self, 本文, 水準):
+        self.記録.appendleft((datetime.now().strftime("%H:%M:%S"), 水準, 本文))
+        self.変更.emit()
+
+
+class 通知一覧(QFrame):
+    def __init__(self, 親, 履歴):
+        super().__init__(親)
+        self.setObjectName("notificationDrawer")
+        self.履歴 = 履歴
+        枠 = QVBoxLayout(self)
+        枠.setContentsMargins(15, 14, 15, 14)
+        横並び(枠, ラベル("通知履歴", "section"), None, ボタン("閉じる", self.hide))
+        内容, self.一覧 = パネル(余白=0)
+        self.欄 = スクロール欄(内容)
+        枠.addWidget(self.欄)
+        self.動き = QPropertyAnimation(self, b"pos", self)
+        self.動き.setDuration(210)
+        self.動き.setEasingCurve(QEasingCurve.OutCubic)
+        self.hide()
+        履歴.変更.connect(self.再描画)
+
+    def 再描画(self):
+        if self.isHidden():
+            return
+        while self.一覧.count():
+            item = self.一覧.takeAt(0)
+            if item.widget():
+                item.widget().hide()
+                item.widget().deleteLater()
+        if not self.履歴.記録:
+            self.一覧.addWidget(ラベル("通知はありません。", "muted"))
+        for 時刻, 水準, 本文 in self.履歴.記録:
+            見出し, 印 = 通知種別[水準]
+            枠, 行 = パネル(余白=12, 種類="toast")
+            マーク = アイコンラベル(印)
+            マーク.setFixedSize(18, 18)
+            マーク.setObjectName("toastMark")
+            マーク.setProperty("level", 水準)
+            横並び(行, マーク, ラベル(見出し, "toastTitle"), None, ラベル(時刻, "muted"))
+            内容 = ラベル(本文, "toastBody")
+            内容.setWordWrap(True)
+            内容.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            行.addWidget(内容)
+            self.一覧.addWidget(枠)
+        self.一覧.addStretch()
+        self.欄.verticalScrollBar().setValue(0)
+        self.raise_()
+
+    def 配置(self):
+        親 = self.parentWidget()
+        幅 = min(404, 親.width())
+        self.動き.stop()
+        self.setGeometry(親.width() - 幅, 56, 幅, max(0, 親.height() - 56))
+        self.raise_()
+
+    def 切替(self):
+        if not self.isHidden():
+            self.hide()
+            return
+        self.配置()
+        self.show()
+        self.再描画()
+        self.動き.setEndValue(self.pos())
+        self.動き.setStartValue(self.pos() + QPoint(self.width(), 0))
+        動きを開始(self.動き)
 
 
 class 通知カード(QFrame):
@@ -19,8 +109,7 @@ class 通知カード(QFrame):
         self.退場中 = False
         self.setObjectName("toast")
         self.setProperty("level", 水準)
-        見出し, 印 = {"ERROR": ("エラー", "circle-exclamation"), "WARNING": ("要確認", "circle-exclamation"), "INFO": ("完了", "circle-check"),
-                  "UPDATE": ("アップデート", "arrow-up")}[水準]
+        見出し, 印 = 通知種別[水準]
         self.setAccessibleName(f"{見出し}。{本文}")
         self.setToolTip(f"<p>{escape(本文).replace(chr(10), '<br>')}</p>")
         配置 = QHBoxLayout(self)
@@ -45,14 +134,18 @@ class 通知カード(QFrame):
         if 操作:
             actions = 操作 if isinstance(操作, list) else [操作]
             row = QHBoxLayout()
-            row.setSpacing(5)
+            row.setSpacing(8)
+            if 水準 == "UPDATE":
+                内容.setSpacing(8)
+                配置.setContentsMargins(16, 14, 12, 14)
             for name, callback in actions:
-                if name == "再起動":
-                    row.addStretch()
                 b = ボタン(name, lambda checked=False, fn=callback: self.実行(fn))
                 if 水準 == "UPDATE":
                     b.setObjectName("updateRestart" if name == "再起動" else "updateDismiss")
                 row.addWidget(b)
+                if name == "再起動":
+                    row.addSpacing(16)
+                    row.addStretch()
             if 水準 != "UPDATE":
                 row.addStretch()
             内容.addLayout(row)
@@ -130,12 +223,13 @@ class 通知カード(QFrame):
 
 
 class 画面通知(QObject):
-    def __init__(self, 画面, ログへ, *, ステータスバー=None):
+    def __init__(self, 画面, ログへ, *, ステータスバー=None, 履歴=None):
         super().__init__(画面)
         self.画面 = 画面
         self.ログへ = ログへ
         self.ステータスバー = ステータスバー
         self.カード = []
+        self.履歴 = 履歴 if 履歴 is not None else 通知履歴(self)
         画面.installEventFilter(self)
 
     def 表示(self, 本文, 水準, *, 操作=None, 秒=None):
@@ -152,6 +246,7 @@ class 画面通知(QObject):
         self.カード.append(カード)
         self.配置する()
         カード.表示する()
+        self.履歴.追加(本文, 水準)
 
     def 更新通知を消す(self):
         for card in tuple(self.カード):
@@ -168,10 +263,11 @@ class 画面通知(QObject):
 
     def 配置する(self):
         画面 = self.画面
-        幅 = min(465 if any(c.水準 == "UPDATE" for c in self.カード) else 385, max(160, 画面.width() - 32))
         下端 = (self.ステータスバー.geometry().top() if self.ステータスバー is not None
               else 画面.contentsRect().bottom() - 42) - 12
         for カード in reversed(self.カード):
+            希望幅 = max(425, カード.minimumSizeHint().width() + 20) if カード.水準 == "UPDATE" else 385
+            幅 = min(希望幅, max(160, 画面.width() - 32))
             高さ = カード.layout().totalHeightForWidth(幅)
             カード.resize(幅, 高さ if 高さ >= 0 else カード.sizeHint().height())
             カード.基準 = QPoint(画面.width() - 幅 - 16, 下端 - カード.height())
