@@ -320,6 +320,9 @@ class Gitリポジトリ:
     @classmethod
     def クローン(cls, 接続先, 保存先):
         実行 = partial(Gitを実行, Gitの場所(), 保存先.parent)
+        # Git for Windows が所有者確認で照合するパスの区切りを safe.directory とそろえる。
+        if os.name == "nt" and Path(接続先).is_absolute():
+            接続先 = Path(接続先).as_posix()
 
         def URLを読む():
             return 実行("ls-remote", "--get-url", "--", 接続先).decode().splitlines()
