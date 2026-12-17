@@ -34,7 +34,7 @@ from ..preferences import GUI設定
 from ..sql import report, snapshot
 from .animated_widgets import チェックボックス
 from .comparison_filter import 一覧操作
-from .comparison_list import 差分状態役割, 描画アイコン, 比較ツリー
+from .comparison_list import 差分状態役割, 比較ツリー
 from .diff_view import 差分ビュー
 from .find_dialog import 一致範囲, 比較検索
 from .icon_button import icon, 丸アイコンボタン
@@ -131,7 +131,7 @@ class 結果画面(QWidget):
         self.絞る.setToolTip("オブジェクトの種類で絞り込みます")
         self.全件 = チェックボックス("すべてのファイルを表示")
         self.全件.setChecked(not self.比較)
-        self.全件.setEnabled(self.比較)
+        self.全件.setVisible(self.比較)
         self.全件.setToolTip("差分のないファイルも一覧に含めます。" if self.比較 else "定義取得ではすべてのファイルを表示します。")
         self.全件.toggled.connect(self.一覧更新)
         self.対象種別 = set()
@@ -385,16 +385,6 @@ class 結果画面(QWidget):
                 子 = QTreeWidgetItem(根, [ファイル])
                 子.setToolTip(0, ファイル + "  " + 判定)
                 子.setData(0, 差分状態役割, 判定)
-                拡張子 = ファイル.split(".")[-1]
-                子.setIcon(
-                    0,
-                    描画アイコン(
-                        {"sql": "SQL", "json": "{}"}.get(拡張子, "!"),
-                        {"sql": "#3474be", "json": "#198575"}.get(拡張子, "#c75241"),
-                        22,
-                        self.devicePixelRatioF(),
-                    ),
-                )
                 子.setData(0, Qt.UserRole + 8, (i, ファイル))
                 self.対象ファイル[i, ファイル] = 子
                 if 判定 and 判定 != "同じ":

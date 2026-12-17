@@ -188,7 +188,15 @@ def definition_script(conn, t: Target) -> str:
         if r:
             nulls, quoted = ("ON" if v else "OFF" for v in r)
             text += f"SET ANSI_NULLS {nulls};\nGO\nSET QUOTED_IDENTIFIER {quoted};\nGO\n"
-    return text + f"{defn}\nGO\n"
+    return text + 改行統一(defn).strip("\n") + "\nGO\n"
+
+
+def 改行統一(text):
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def SQL保存(path, text):
+    path.write_text(改行統一(text), encoding="utf-8-sig", newline="\r\n")
 
 
 def 比較定義(接続, 対象, 正規化):
@@ -225,5 +233,5 @@ def script_for(conn, t: Target) -> str:
 def write_extract(folder: Path, t: Target, text: str) -> Path:
     path = Path(folder) / "extract" / f"{t.src.file_stem()}.sql"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8-sig", newline="")
+    SQL保存(path, text)
     return path

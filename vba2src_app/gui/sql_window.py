@@ -192,13 +192,16 @@ class SQL画面:
         横並び(枠, None, ボタン("クリア", self.クリア))
         self.再操作, 下 = パネル(余白=0)
         横並び(下, None, ボタン("設定画面へ戻る", lambda: self.表示切替(False)),
-            ボタン("再取得", self.取得, 強調=True))
+            ボタン("再比較" if 比較先 else "再取得", self.取得, 強調=True))
         self.タブ欄[0].addWidget(self.条件)
-        self.タブ欄[0].addWidget(self.再操作)
+        if 比較先:
+            上.addWidget(self.再操作)
+        else:
+            self.タブ欄[0].addWidget(self.再操作)
 
         内容, 中 = パネル(余白=0)
         中.setSpacing(12)
-        self.設定欄 = 内容 if 比較先 else スクロール欄(内容)
+        self.設定欄 = スクロール欄(内容)
         上.addWidget(self.設定欄, 1)
         self.カード, 枠 = パネル(余白=16, 種類="card")
         中.addWidget(self.カード, 1)
@@ -285,10 +288,7 @@ class SQL画面:
                 self.タブ.setTabVisible(i, False)
             self.タブ.tabBar().hide()
             self.タブ.hide()
-            配置.setContentsMargins(18, 18, 18, 18)
-            配置.removeWidget(self.専用)
-            比較先.SQL結果配置.addWidget(self.専用)
-            self.専用.hide()
+            配置.setContentsMargins(0, 6, 0, 0)
 
     def 接続欄を作る(self, 枠, 見出し, 欄, 注意, 初期):
         見出し.setFixedWidth(max(65, 見出し.fontMetrics().horizontalAdvance("比較対象") + 5))
@@ -462,11 +462,7 @@ class SQL画面:
     def 表示切替(self, 結果):
         i = self.タブ.currentIndex()
         self.結果表示中 = 結果
-        if self.比較先 is not None and 結果:
-            self.比較先.SQL結果を開く()
-            return
-        if self.比較先 is None:
-            self.専用.setVisible(結果)
+        self.専用.setVisible(結果)
         self.従来.setVisible(i in (2, 3))
         self.作業欄.setVisible(i in (2, 3) or bool(self.処理中))
         self.設定欄.setVisible(i != 4 and not 結果)
@@ -484,6 +480,8 @@ class SQL画面:
         else:
             self.設定欄.setMaximumHeight(16777215)
         self.全体配置.setStretchFactor(self.操作, 1 if i in (0, 1, 4) and not 結果 else 0)
+        if self.比較先 and 結果:
+            self.比較先.タブ.setCurrentIndex(1)
 
     def 一括(self, **条件):
         元 = self.入力.toPlainText()

@@ -612,7 +612,7 @@ class メイン画面(QMainWindow):
         tabs = self.抽出タブ if index == 0 else self.一括[0].タブ
         tabs.setCurrentIndex(0)
         if index == 1:
-            self.一括[0].方式.setCurrentIndex(0)
+            self.一括[0].ファイルページ.setCurrentIndex(0)
 
     def トレイを押す(self, 種類):
         if 種類 in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick):

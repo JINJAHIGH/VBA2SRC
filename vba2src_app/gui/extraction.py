@@ -10,7 +10,7 @@ from ..comparison_export import html_path
 from ..formats import 対応拡張子
 from ..output import テキストを保存, 種類別出力を列挙
 from ..paths import HTML出力名, 結果フォルダを作成
-from ..report_assets import asset, style
+from ..report_assets import extraction_report
 from .results import 保存パスを取得, 結果を読む, 結果表示, 表示内容を作成, 閲覧結果を作成
 
 
@@ -66,12 +66,6 @@ def extract(paths, sheets, notify, root=None):
 
 
 MARKER = '<script type="application/json" id="vba2src-extraction">'
-REPORT = """<!doctype html><html lang="ja"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>VBA2SRC｜抽出結果</title>
-<style>:root{color-scheme:light dark}"""
-BODY = """</style><body class="rv rv-extract"><h1>Officeファイル抽出</h1>
-<div id="extract"></div>"""
 
 
 def validate(path):
@@ -122,9 +116,8 @@ def export(folder, items, source, settings, html, modules, logs):
         payload = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
         path = html_path(folder, HTML出力名(source, settings.抽出HTML名))
         try:
-            script = asset("grid.js") + asset("extract.js")
-            path.write_text(REPORT + style(settings.アクセントカラー) + BODY + MARKER + payload
-                            + "</script><script>" + script + "</script></body></html>", encoding="utf8")
+            extraction_report(path, "抽出結果", "Officeファイル抽出", settings.アクセントカラー,
+                              MARKER, payload, "extract.js")
         except Exception:
             path.unlink(missing_ok=True)
             raise

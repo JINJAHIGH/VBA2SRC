@@ -71,3 +71,9 @@
 .rv-code pre{flex:1;min-width:0;margin:0}
 .rv-code canvas{width:78px;max-height:55vh;cursor:pointer;border-radius:8px;background:var(--quiet)}
 @media(max-width:680px){.rv-code canvas{display:none}}
+
+.rv-objects{grid-template-columns:minmax(220px,25%) minmax(0,1fr)}
+.rv-objects>aside{max-height:76vh;overflow:auto;grid-template-columns:minmax(0,1fr)}
+.rv-objects>aside button{white-space:normal;overflow-wrap:anywhere}
+.rv-objects strong{overflow-wrap:anywhere}
+.rv-objects b,.sql-kind{display:inline-block;min-width:2em;margin-right:8px;padding:2px 4px;border-radius:5px;background:var(--rv-accent);color:white;text-align:center;font-size:12px}

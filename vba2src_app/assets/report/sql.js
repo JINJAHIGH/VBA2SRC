@@ -1,59 +1,46 @@
 (() => {
-  const {add, button, grid, copy} = ReportUI;
-  const data = JSON.parse(document.getElementById('sql-data').textContent).objects;
+  const {add, button, grid, preview, search} = ReportUI;
+  const objects = JSON.parse(document.getElementById('sql-data').textContent).objects;
   const root = document.getElementById('extract');
-  const bar = add(root, 'div', null, 'rv-bar');
-  add(bar, 'strong', '対象オブジェクト');
-  const select = add(bar, 'select');
-  select.setAttribute('aria-label', '対象オブジェクト');
-  data.forEach((obj,i) => select.add(new Option(obj.入力,i)));
-  const count = add(bar, 'span');
-  select.onchange = () => render();
-  button(bar, '↓', () => {
-    select.selectedIndex = (select.selectedIndex+1) % data.length;
-    render();
-  }).title = '次のオブジェクトへ';
-  const layout = add(root, 'div', null, 'rv-layout');
+  const tools = add(root, 'div', null, 'rv-bar');
+  const count = add(tools, 'span', objects.length + ' オブジェクト');
+  const query = search(tools, 'オブジェクト・本文を検索', filter);
+  const layout = add(root, 'div', null, 'rv-layout rv-objects');
   const nav = add(layout, 'aside', null, 'rv-tabs');
   const host = add(layout, 'div');
-  function render(name,raw=false) {
-    const obj = data[select.selectedIndex];
-    count.textContent = (select.selectedIndex+1)+' / '+data.length;
-    nav.replaceChildren();
-    host.replaceChildren();
-    const sides = obj.比較対象 ? ['基準','比較対象'] : ['基準'];
-    const files = [...new Set(sides.flatMap(k=>Object.keys(obj[k].ファイル)))];
-    name = files.includes(name) ? name : files[0];
-    for (const f of files)
-      button(nav,f,()=>render(f)).classList.toggle('active',name===f);
-    const tools = add(host,'div',null,'rv-bar');
-    add(tools,'strong',name);
-    if(name.endsWith('.json'))
-      button(tools,raw?'表で表示':'JSONで表示',()=>render(name,!raw));
-    if(obj.比較対象) {
-      const lines = JSON.parse(document.getElementById('sql-diff').textContent)[select.selectedIndex][name];
-      const changes = lines.filter(row=>row[0]!=='equal');
-      const diff = add(host,'details');
-      diff.open = changes.length>0;
-      add(diff,'summary','差分 '+changes.length+' 行');
-      if(changes.length) grid(diff,['基準','比較対象'],changes.map(r=>r.slice(1)));
-    }
-    for(const side of sides) {
-      const src=obj[side], body=src.ファイル[name];
-      const row=add(host,'div',null,'rv-bar');
-      add(row,'strong',(obj.比較対象?side+'　':'')+src.名前);
-      add(row,'small',src.変更日時 || '');
-      if(body==null){add(host,'p','対象ファイルなし');continue}
-      if(Array.isArray(body) && !raw) {
-        const cols=[...new Set(body.flatMap(r=>Object.keys(r)))];
-        if(!cols.length) add(host,'p','該当なし');
-        else grid(host,cols,body.map(r=>cols.map(k=>r[k]??'')));
-      } else {
-        const text=typeof body==='string'?body:JSON.stringify(body,null,2);
-        const b=button(row,'全てコピー',()=>copy(text,b));
-        grid(host,['行','本文'],text.split('\n').map((line,i)=>[i+1,line]));
-      }
-    }
+  const entries = objects.map(({基準:obj,入力}, i) => {
+    const b = button(nav, 入力, () => render(i));
+    b.prepend(Object.assign(document.createElement('b'), {textContent:obj.種類}));
+    return {b, text:(入力+' '+JSON.stringify(obj)).toLowerCase()};
+  });
+  function filter(q) {
+    const hits = entries.filter(({b,text}) => !(b.hidden = !text.includes(q)));
+    count.textContent = hits.length + ' / ' + entries.length + ' オブジェクト';
+    if (hits.length) hits[0].b.click();
+    else host.replaceChildren();
   }
-  render();
+  function render(index, name, raw=false) {
+    const obj = objects[index].基準;
+    entries.forEach(({b},i) => b.classList.toggle('active',i===index));
+    host.replaceChildren();
+    const heading = add(host,'div',null,'rv-bar');
+    add(heading,'strong',obj.名前);
+    add(heading,'small',[obj.接続先,obj.変更日時].filter(Boolean).join('  ·  '));
+    const tabs = add(host,'div',null,'rv-tabs');
+    const files = Object.keys(obj.ファイル);
+    const q = query.value.toLowerCase();
+    name ??= files.find(k => JSON.stringify(obj.ファイル[k]).toLowerCase().includes(q)) || files[0];
+    for(const f of files)
+      button(tabs,f,()=>render(index,f)).classList.toggle('active',name===f);
+    const body = obj.ファイル[name];
+    if(Array.isArray(body))
+      button(tabs,raw?'表で表示':'JSONで表示',()=>render(index,name,!raw));
+    const pane = add(host,'div');
+    if(Array.isArray(body) && !raw) {
+      const cols = [...new Set(body.flatMap(r=>Object.keys(r)))];
+      if(!cols.length) add(pane,'p','該当なし');
+      else grid(pane,cols,body.map(r=>cols.map(k=>r[k]??'')));
+    } else preview(pane,body,q,'sql');
+  }
+  render(0);
 })();

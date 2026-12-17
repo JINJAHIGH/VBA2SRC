@@ -2,6 +2,7 @@
 
 import json
 import re
+from html import escape
 from pathlib import Path
 
 
@@ -17,3 +18,12 @@ def style(accent):
 def data_block(name, data):
     payload = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
     return f'<script type="application/json" class="{name}">{payload}</script>'
+
+def extraction_report(path, title, heading, accent, marker, payload, script):
+    html = f"""<!doctype html><html lang="ja"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VBA2SRC｜{escape(title)}</title><style>:root{{color-scheme:light dark}}{style(accent)}</style>
+<body class="rv rv-extract"><h1>{escape(heading)}</h1><div id="extract"></div>
+{marker}{payload.replace("<", "\\u003c")}</script>
+<script>{asset("grid.js")}{asset("preview.js")}{asset(script)}</script></body></html>"""
+    Path(path).write_text(html, encoding="utf8")

@@ -50,7 +50,7 @@ def missing_principals(dst_conn, perms: list[Permission]) -> list[str]:
 def _write_backup(folder: Path, t: Target, text: str) -> Path:
     path = Path(folder) / "backup" / f"{t.dst.file_stem()}.sql"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8-sig", newline="")
+    scripter.SQL保存(path, text)
     return path
 
 

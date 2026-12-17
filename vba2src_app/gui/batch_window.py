@@ -75,25 +75,21 @@ class 一括画面(QWidget):
         self.タブ = タブウィジェット(先頭を即時表示=not self.検索)
         配置.addWidget(self.タブ, 1)
         条件 = スクロール欄(self.条件画面())
-        if not 検索:
-            from .sql_window import SQL画面
-            self.方式 = タブウィジェット()
-            self.方式.setDocumentMode(True)
-            self.方式.tabBar().setExpanding(True)
-            self.方式.addTab(条件, "ファイル・フォルダ比較")
-            self.SQL結果枠, self.SQL結果配置 = パネル(余白=0)
-            self.SQL比較 = アプリ.SQL比較 = SQL画面(アプリ, self)
-            self.方式.addTab(スクロール欄(self.SQL比較.画面), "SQLオブジェクト比較")
-            self.方式.currentChanged.connect(self.結果方式を更新)
-            for i, 記号 in enumerate(("folder", "database")):
-                self.方式.tabBar().setTabData(i, 記号)
-            条件, 枠 = パネル(余白=0)
-            枠.setContentsMargins(0, 12, 0, 0)
-            枠.addWidget(self.方式)
-        self.タブ.addTab(条件, "条件" if self.検索 else "比較設定")
         self.結果プレースホルダー = QWidget()
-        self.タブ.addTab(self.結果プレースホルダー, "結果")
-        if not 検索:
+        if 検索:
+            self.タブ.addTab(条件, "条件")
+            self.タブ.addTab(self.結果プレースホルダー, "結果")
+        else:
+            from .sql_window import SQL画面
+
+            self.ファイルページ = QStackedWidget()
+            self.ファイルページ.addWidget(条件)
+            self.ファイルページ.addWidget(self.結果プレースホルダー)
+            self.タブ.addTab(self.ファイルページ, "ファイル・フォルダ比較")
+            self.SQL比較 = アプリ.SQL比較 = SQL画面(アプリ, self)
+            self.タブ.addTab(self.SQL比較.画面, "SQLオブジェクト比較")
+            for i, 記号 in enumerate(("folder", "database")):
+                self.タブ.tabBar().setTabData(i, 記号)
             self.テキスト欄 = QWidget()
             self.タブ.addTab(self.テキスト欄, "テキスト比較")
         from .recent import Recent
@@ -101,7 +97,7 @@ class 一括画面(QWidget):
         self.タブ.addTab(self.recent, "履歴")
         self.差分 = None
         self.タブ.setTabEnabled(1, not self.検索)
-        self.タブ.currentChanged.connect(self.prepare_results)
+        self.タブ.currentChanged.connect(self.タブ変更)
 
     def 条件画面(self):
         画面, 配置 = パネル(余白=18)
@@ -186,7 +182,11 @@ class 一括画面(QWidget):
             横並び(出力配置, self.まとめ, self.ログ, None)
         from .recent import RestoredOptions
         self.restored = RestoredOptions(出力配置 if self.検索 else 内容)
-        横並び(配置 if self.検索 else 内容, None, ボタン("検索を実行" if self.検索 else "比較を実行", self.開始, 強調=True))
+        行 = 横並び(配置 if self.検索 else 内容, None, ボタン("検索を実行" if self.検索 else "比較を実行", self.開始, 強調=True))
+        if not self.検索:
+            self.結果へ = ボタン("結果に戻る", lambda: self.ファイルページ.setCurrentIndex(1))
+            self.結果へ.hide()
+            行.insertWidget(1, self.結果へ)
         実行キー(self.ファイル一覧, self.開始)
         if self.検索:
             for 入力 in (self.キーワード, self.入力フォルダ, self.出力先, *self.除外):
@@ -244,7 +244,7 @@ class 一括画面(QWidget):
 
     def replay(self, opts, execute=True):
         if not self.検索:
-            self.方式.setCurrentIndex(0)
+            self.ファイルページ.setCurrentIndex(0)
         self.タブ.setCurrentIndex(0)
         if self.検索:
             self.入力方式.setCurrentIndex(0 if opts["folder"] else 1)
@@ -344,6 +344,8 @@ class 一括画面(QWidget):
         self.フォルダボタン = ボタン("出力フォルダを開く", lambda: self.アプリ.フォルダを表示(self.ルート))
         操作 = 横並び(配置, self.案内, None, self.フォルダボタン)
         if not self.検索:
+            操作.addWidget(ボタン("設定画面へ戻る", lambda: self.ファイルページ.setCurrentIndex(0)))
+            操作.addWidget(ボタン("再比較", self.開始, 強調=True))
             self.クリアボタン = ボタン("クリア", self.比較結果をクリア)
             操作.addWidget(self.クリアボタン)
         self.結果内容, 欄 = パネル()
@@ -554,28 +556,17 @@ class 一括画面(QWidget):
             案内.setText("入力内容・差分・コメントは履歴に保存されません。差分を右クリックしてコメントを追加できます。")
         配置.addWidget(案内)
 
-    def SQL結果を開く(self):
-        self.prepare_results(1)
-        self.方式.setCurrentIndex(1)
-        self.結果方式を更新()
-        self.タブ.setCurrentIndex(1)
-
-    def 結果方式を更新(self):
-        if self.結果プレースホルダー is None:
-            sql = self.方式.currentIndex() == 1
-            self.result_panel.setVisible(not sql)
-            self.SQL結果枠.setVisible(sql)
-            if hasattr(self.SQL比較,"専用"):
-                self.SQL比較.専用.setVisible(sql and bool(self.SQL比較.専用.結果))
-                self.SQL案内.setVisible(sql and not self.SQL比較.専用.結果)
-
-    def prepare_results(self, index):
+    def タブ変更(self, index):
+        if self.検索 and index == 1:
+            self.prepare_results()
         if index == 2 and not self.検索 and self.テキスト欄.layout() is None:
             from .text_compare import テキスト比較
 
             self.テキスト比較 = テキスト比較(self.アプリ)
             QVBoxLayout(self.テキスト欄).addWidget(self.テキスト比較)
-        if index != 1 or self.結果プレースホルダー is None:
+
+    def prepare_results(self):
+        if self.結果プレースホルダー is None:
             return
         container = self.結果プレースホルダー
         self.結果プレースホルダー = None
@@ -588,15 +579,9 @@ class 一括画面(QWidget):
             self.クリアボタン.setEnabled(False)
             self.比較を表示()
             self.result_panel.setEnabled(False)
-            layout.addWidget(self.SQL結果枠)
-            self.SQL案内 = ラベル("比較設定でSQLオブジェクトを指定して比較してください。","muted")
-            self.SQL結果配置.addWidget(self.SQL案内)
-            self.結果方式を更新()
 
     def 完了(self, 応答):
-        if not self.検索:
-            self.方式.setCurrentIndex(0)
-        self.prepare_results(1)
+        self.prepare_results()
         self.result_panel.setEnabled(True)
         if self.検索:
             self.ルート, self.結果, self.一致 = 応答
@@ -616,9 +601,13 @@ class 一括画面(QWidget):
             (パス, 状態, 診断) for 項目 in self.結果
             for パス, 状態, 診断 in 項目.処理明細 or ((項目.パス, 項目.状態, 項目.診断),)
         ))
-        self.タブ.setTabEnabled(1, True)
-        self.タブ.setCurrentIndex(1)
+        if not self.検索:
+            self.結果へ.show()
+            self.ファイルページ.setCurrentIndex(1)
+            self.タブ.setCurrentIndex(0)
         if self.検索:
+            self.タブ.setTabEnabled(1, True)
+            self.タブ.setCurrentIndex(1)
             self.結果タブ.setCurrentIndex(0)
             self.案内.setText(f"{len(self.一致)} 件一致")
             with QSignalBlocker(self.一致表):
@@ -678,6 +667,8 @@ class 一括画面(QWidget):
         self.関連窓を閉じる()
         self.比較を表示()
         self.result_panel.setEnabled(False)
+        self.結果へ.hide()
+        self.ファイルページ.setCurrentIndex(0)
         self.アプリ.状態を表示("比較結果をクリアしました。")
 
     def 一致詳細を表示(self, 行, *_):

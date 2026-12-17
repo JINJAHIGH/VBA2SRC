@@ -1501,6 +1501,7 @@ class 比較HTML情報:
     基準: str
     対象: str
     補足: tuple[tuple[str, str], ...] = ()
+    復元データ: dict | None = None
 
 
 def 比較HTMLファイル名(日時=None):
@@ -1585,7 +1586,7 @@ def 比較本文を出力(出力, 記録, 基準, 対象, 全件, 選択, 接頭
     for 項目 in ファイル.values():
         説明 = next((c.text for ref, c in コメント別[項目.パス].items() if ref.side == "file"), "")
         ヒント = f' data-note="{escape(説明)}"' if 説明 else ""
-        字, 色 = ファイル種別(項目.パス)
+        字, 色 = ("", "") if 記録.モード == "SQL" else ファイル種別(項目.パス)
         種別印 = f'<i class="type-icon" style="background:{色}">{escape(字)}</i>' if 字 else ""
         印 = (
             '<span class="file-comment" role="img" aria-label="コメントあり">'
@@ -1684,6 +1685,10 @@ def 現在の比較をHTML保存(パス, 記録, 基準, 対象, *, 全件=False
             f'<script id="comparison-metadata" type="application/json">\n{JSON}\n</script>'
             f"<style>:root{{--tab-size:{タブ桁数}}}{スタイル}{構文色のCSS}{style(accent)}</style></head>\n<body data-table='{int(表示既定[0])}' data-code='{int(表示既定[1])}'><!--[if !mso]><!-->"
         )
+        if レポート and レポート.復元データ:
+            for key, value in レポート.復元データ.items():
+                payload = json.dumps(value, ensure_ascii=False).replace("<", "\\u003c")
+                出力.write(f'<script id="{escape(key)}" type="application/json">{payload}</script>')
         if 他の対象:
             出力.write('<label class="report-target">比較対象を切り替え<select id="comparison-target">')
             for 番号 in 対象一覧:

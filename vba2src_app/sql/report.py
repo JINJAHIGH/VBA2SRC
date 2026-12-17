@@ -1,11 +1,12 @@
 """SQLの結果をフォルダー・単体HTMLに保存し、オフラインで再表示する。"""
 
 import json
-import re
 from pathlib import Path
 
-from ..report_assets import asset, style
-from .snapshot import ファイル一覧, 差分行, 本文, 権限項目, 項目
+from ..paths import 保存名割当器
+from ..report_assets import extraction_report
+from .scripter import SQL保存
+from .snapshot import ファイル一覧, 本文, 権限項目, 状態, 表示行, 項目
 
 識別子 = "vba2src.sql.1"
 開始 = '<script id="sql-data" type="application/json">'
@@ -61,37 +62,54 @@ def 読込(パス, 比較):
 def 全出力(先, 結果):
     先 = Path(先)
     先.mkdir(parents=True, exist_ok=False)
-    for i, 組 in enumerate(結果, 1):
-        名前 = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", 組["入力"])[:90].rstrip(". ")
+    割当 = 保存名割当器()
+    割当.割当("結果.json")
+    for 組 in 結果:
+        名前 = 割当.割当(組["入力"])
         for 側 in ("基準", "比較対象"):
             if 側 not in 組:
                 continue
-            場所 = 先 / f"{i:03d}_{名前}"
+            場所 = 先 / 名前
             if "比較対象" in 組:
                 場所 = 場所 / 側
             場所.mkdir(parents=True, exist_ok=True)
             for 名, 値 in 組[側]["ファイル"].items():
-                (場所 / 名).write_text(本文(値), encoding="utf-8-sig" if 名.endswith(".sql") else "utf8")
+                if 名.endswith(".sql"):
+                    SQL保存(場所 / 名, 本文(値))
+                else:
+                    (場所 / 名).write_text(本文(値), encoding="utf8")
     (先 / "結果.json").write_text(データ化(結果), encoding="utf8")
 
 
-def HTML出力(先, 結果, 色="#0065ce"):
-    比較 = "比較対象" in 結果[0]
-    題 = "SQL オブジェクト比較" if 比較 else "SQL 定義取得"
-    差分 = (
-        [{名: [r for r in 差分行(組, 名) if r[0] != "equal"] for 名 in ファイル一覧(組)} for 組 in 結果]
-        if 比較
-        else []
-    )
-    本文 = f"""<!doctype html><html lang="ja"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>VBA2SRC｜{題}</title><style>:root{{color-scheme:light dark}}{style(色)}</style>
-<body class="rv rv-extract"><h1>{題}</h1><div id="extract"></div>"""
-    本文 += 開始 + データ化(結果).replace("<", r"\u003c") + 終了
-    本文 += (
-        '<script id="sql-diff" type="application/json">'
-        + json.dumps(差分, ensure_ascii=False).replace("<", r"\u003c")
-        + 終了
-    )
-    本文 += "<script>" + asset("grid.js") + "\n" + asset("sql.js") + "</script></body></html>"
-    Path(先).write_text(本文, encoding="utf8")
+def HTML出力(先, 結果, 色="#0065ce", 表示既定=(True, False)):
+    if "比較対象" not in 結果[0]:
+        extraction_report(先, "SQL 定義取得", "SQL 定義取得", 色, 開始, データ化(結果), "sql.js")
+        return
+
+    from ..batch import 抽出項目
+    from ..comparison_html import 比較HTML情報, 現在の比較をHTML保存
+    from ..comparison_store import 比較日時を取得, 比較記録
+    from ..diff_rows import 差分項目
+
+    差分 = {}
+    索引 = {}
+    割当 = 保存名割当器()
+    for i, 組 in enumerate(結果):
+        左, 右 = 組["基準"], 組["比較対象"]
+        種別 = 左["種類"] if 左["種類"] != "?" else 右["種類"]
+        親 = Path(割当.割当(組["入力"]))
+        for 名 in ファイル一覧(組):
+            パス = 親 / 名
+            判定 = 状態(組, 名)
+            値 = [本文(x["ファイル"][名]) if 名 in x["ファイル"] else None for x in (左, 右)]
+            差分[パス] = 差分項目(
+                パス, {"同じ": "同一", "エラー": "変更"}.get(判定, 判定), 種別, *値,
+                既存行=tuple(表示行(組, 名)), 注記=f'{左["名前"]}  ↔  {右["名前"]}',
+            )
+            索引[パス.as_posix()] = [i, 名]
+    名前 = [結果[0][k].get("接続先") or 結果[0][k]["名前"] for k in ("基準", "比較対象")]
+    比較元 = [抽出項目(Path(k), None, "成功", "", {}, {}) for k in ("基準", "比較対象")]
+    記録 = 比較記録(None, 比較日時を取得(), "SQL", 比較元)
+    データ = {"schema": 識別子, "objects": 結果, "index": 索引}
+    情報 = 比較HTML情報("SQL オブジェクト比較", *名前, (("オブジェクト", f"{len(結果)} 件"),), {"sql-data": データ})
+    現在の比較をHTML保存(先, 記録, 0, 1, レポート=情報, 差分=差分, accent=色, 表示既定=表示既定)

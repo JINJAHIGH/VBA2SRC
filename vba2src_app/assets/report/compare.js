@@ -21,7 +21,11 @@ function buildFileTree(root,links) {
         const folder=add(branch,'details');
         folder.dataset.path=key;
         folder.open=!collapsed.has(key);
-        add(folder,'summary',part);
+        const label=add(folder,'summary',part);
+        if(document.getElementById('sql-data')){
+          const kind=document.getElementById(link.hash.slice(1)).dataset.type;
+          label.prepend(Object.assign(document.createElement('b'),{className:'sql-kind',textContent:kind}));
+        }
         parents.set(key,add(folder,'ol'));
       }
       parent=parents.get(key);
@@ -44,7 +48,15 @@ function setupReport(report, links, refresh) {
   add(options,'summary','絞り込み');
   const selected=new Set(), groups=[];
   const sourceKey=link=>source(link).slice(0,2).join('/');
-  for(const [kind,label] of ['通常ファイル','Officeファイル'].entries()){
+  const sqlNode=document.getElementById('sql-data');
+  const sql=sqlNode && JSON.parse(sqlNode.textContent);
+  if(sql)for(const link of links){
+    const [i]=sql.index[article(link).dataset.path];
+    const obj=sql.objects[i].基準;
+    info[link.hash.slice(1)]=[0,sql.objects[i].入力,obj.変更日時,obj.サイズ];
+  }
+  const categories=sql?['SQLオブジェクト']:['通常ファイル','Officeファイル'];
+  for(const [kind,label] of categories.entries()){
     const entries=new Map(links.filter(l=>source(l)[0]===kind).map(l=>[sourceKey(l),source(l)[1]]));
     const group=add(options,'details');
     const heading=add(group,'summary');
@@ -140,7 +152,7 @@ function setupReport(report, links, refresh) {
     dialog.showModal();
     return dialog;
   }
-  if(!report.classList.contains('text-only'))button(report.querySelector('header.report'),'ファイル別の処理結果',()=>{
+  if(!sql&&!report.classList.contains('text-only'))button(report.querySelector('header.report'),'ファイル別の処理結果',()=>{
     const child=window.open('','_blank','popup,width=900,height=600');
     if(!child)return;
     window.addEventListener('pagehide',()=>child.close(),{once:true});
@@ -154,6 +166,34 @@ function setupReport(report, links, refresh) {
   });
   for(const link of links){
     const art=article(link),data=art.querySelector('.sheet-values');
+    if(sql && art.dataset.path.endsWith('.json')){
+      const [i,file]=sql.index[art.dataset.path];
+      const {基準:left,比較対象:right}=sql.objects[i];
+      button(art.querySelector('.file-header'),'表で比較',()=>{
+        const d=modal(file);
+        const sides=[left,right].map(obj=>obj.ファイル[file]||[]);
+        const key=file==='権限.json'?'ロール名':'項目名';
+        const cols=[...new Set(sides.flat().flatMap(Object.keys))].filter(k=>k!==key);
+        const maps=sides.map(rows=>new Map(rows.map(r=>[r[key],r])));
+        const rows=[];
+        for(const name of new Set(sides.flat().map(r=>r[key]))){
+          for(const col of cols){
+            const values=maps.map(m=>m.get(name)?.[col]??'');
+            rows.push([name,col,...values,values[0]===values[1]?'同一':'変更']);
+          }
+        }
+        const label=add(d,'label'),only=add(label,'input');
+        only.type='checkbox';only.checked=art.querySelector('.only').checked;
+        label.append(' 差分のみ表示');
+        const view=add(d,'div');
+        only.onchange=()=>{
+          view.replaceChildren();
+          grid(view,[key,'項目','基準　'+left.名前,'比較対象　'+right.名前,'状態'],
+               rows.filter(r=>!only.checked||r[4]==='変更'));
+        };
+        only.onchange();
+      });
+    }
     if(!data)continue;
     button(art.querySelector('.file-header'),'シート差分表',()=>{
       const d=modal('シート差分表　'+art.dataset.path);
