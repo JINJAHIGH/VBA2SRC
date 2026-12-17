@@ -16,6 +16,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QApplication,
+    QButtonGroup,
     QDialog,
     QFrame,
     QHBoxLayout,
@@ -726,6 +727,8 @@ class ファイル名ラベル(QLabel):
         return rect.height() + 2
 
     def paintEvent(self, event):
+        if self.textInteractionFlags() & Qt.TextSelectableByMouse:
+            return super().paintEvent(event)
         with QPainter(self) as painter:
             painter.setPen(self.palette().windowText().color())
             painter.drawText(self.rect(), Qt.TextFlag.TextWrapAnywhere, self.text())
@@ -935,6 +938,34 @@ class 差分ビュー(QWidget):
             行.addWidget(コード, 1)
             行.addWidget(コード.ミニマップ)
         return 本文
+
+    def 形式切替を作る(self, 変更):
+        形式 = QWidget()
+        配置 = QHBoxLayout(形式)
+        配置.setContentsMargins(0, 0, 0, 0)
+        配置.setSpacing(2)
+        選択 = QButtonGroup(形式)
+        for 番号, 名前, 説明 in ((1, "表形式", "内容を表で表示します。"),
+                              (0, "JSON形式", "JSONを行単位で表示します。")):
+            切替 = ボタン(名前, lambda checked=False, i=番号: 変更(i))
+            切替.setObjectName("gitCompact")
+            切替.setCheckable(True)
+            切替.setToolTip(説明)
+            選択.addButton(切替, 番号)
+            配置.addWidget(切替)
+        選択.button(0).setChecked(True)
+        self.操作バー.layout().insertWidget(2, 形式)
+        形式.hide()
+        return 形式, 選択
+
+    def 検索操作を配置(self, 検索):
+        表示区切り = ラベル("｜", "muted")
+        言語区切り = ラベル("｜", "muted")
+        表示区切り.setContentsMargins(5, 0, 5, 0)
+        for 部品 in (self.次ボタン, 検索, 表示区切り, self.表示モードボタン,
+                   self.別窓ボタン, 言語区切り, self.言語):
+            self.操作バー.layout().addWidget(部品)
+        return 表示区切り, 言語区切り
 
     def コード操作を表示(self, 表示):
         for 部品 in (self.表示モードボタン, self.言語, self.次ボタン, self.別窓ボタン):

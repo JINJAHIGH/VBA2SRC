@@ -221,7 +221,24 @@ class タブバー(QTabBar):
                 continue
             オプション = QStyleOptionTab()
             self.initStyleOption(オプション, 番号)
-            self.style().drawControl(QStyle.ControlElement.CE_TabBarTabLabel, オプション, 筆, self)
+            if self.tabData(番号) in ("folder", "database"):
+                選択中 = 番号 == self.currentIndex()
+                明色 = 選択中 or bool(オプション.state & QStyle.StateFlag.State_MouseOver)
+                色 = 配色.windowText().color() if 明色 else 配色.color(QPalette.Disabled, QPalette.WindowText)
+                筆.save()
+                書体 = self.font()
+                書体.setBold(選択中)
+                筆.setFont(書体)
+                筆.setPen(色)
+                辺 = 筆.fontMetrics().height()
+                枠 = QRectF(オプション.rect)
+                幅 = 筆.fontMetrics().horizontalAdvance(オプション.text)
+                左 = 枠.center().x() - (幅 + 辺 + 6) / 2
+                draw_icon(筆, self.tabData(番号), 色, QRectF(左, 枠.center().y() - 辺 / 2, 辺, 辺))
+                筆.drawText(枠.adjusted(辺 + 6, 0, 0, 0), Qt.AlignCenter, オプション.text)
+                筆.restore()
+            else:
+                self.style().drawControl(QStyle.ControlElement.CE_TabBarTabLabel, オプション, 筆, self)
             フォーカス = QStyle.StateFlag.State_HasFocus | QStyle.StateFlag.State_KeyboardFocusChange
             if オプション.state & フォーカス == フォーカス:
                 筆.save()

@@ -4,15 +4,13 @@ from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QEasingCurve, QEvent, QSignalBlocker, QSize, Qt, QVariantAnimation
+from PySide6.QtCore import QEasingCurve, QEvent, QSignalBlocker, Qt, QVariantAnimation
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
-    QButtonGroup,
     QComboBox,
     QDialog,
     QFileDialog,
-    QHBoxLayout,
     QLineEdit,
     QMenu,
     QMessageBox,
@@ -31,13 +29,11 @@ from ..paths import 日本時間
 from ..worksheet_compare import シート差分の種類
 from .animated_widgets import タブウィジェット, チェックボックス
 from .code_language import コードの言語
-from .comparison_filter import ファイル絞り込み, ファイル順, 並び順一覧, 元ファイルの一覧
+from .comparison_filter import ファイル絞り込み, ファイル順, 一覧操作, 元ファイルの一覧
 from .comparison_list import 比較ツリー
-from .git_controls import 絞り込みアイコン
 from .icon_button import icon, アイコンのヒント, 丸アイコンボタン
 from .motion import 動きを開始
 from .output_dialog import OutputButton, run_export
-from .style import ダーク判定
 from .widgets import (
     コメント印,
     スクロール欄,
@@ -89,7 +85,11 @@ class 一括画面(QWidget):
             self.SQL比較 = アプリ.SQL比較 = SQL画面(アプリ, self)
             self.方式.addTab(スクロール欄(self.SQL比較.画面), "SQLオブジェクト比較")
             self.方式.currentChanged.connect(self.結果方式を更新)
-            条件 = self.方式
+            for i, 記号 in enumerate(("folder", "database")):
+                self.方式.tabBar().setTabData(i, 記号)
+            条件, 枠 = パネル(余白=0)
+            枠.setContentsMargins(0, 12, 0, 0)
+            枠.addWidget(self.方式)
         self.タブ.addTab(条件, "条件" if self.検索 else "比較設定")
         self.結果プレースホルダー = QWidget()
         self.タブ.addTab(self.結果プレースホルダー, "結果")
@@ -389,7 +389,7 @@ class 一括画面(QWidget):
         self.処理窓.raise_()
         self.処理窓.activateWindow()
 
-    def 比較画面を作成(self, 配置, *, 一時=False):
+    def 比較画面を作成(self, 配置, *, 一時=False, テキスト出力=None):
         self.個別窓 = {}
         self.表示設定 = {}
         from .diff_view import 差分ビュー
@@ -429,7 +429,10 @@ class 一括画面(QWidget):
         コメント設定.setMenu(メニュー)
         self.HTMLボタン = OutputButton("HTML出力", self.HTMLを出力)
         self.HTMLボタン.setObjectName("accent")
-        self.ファイル出力ボタン = OutputButton("全ファイル出力", lambda folder: self.export(False, folder))
+        if テキスト出力:
+            self.ファイル出力ボタン = OutputButton("ファイル出力", テキスト出力)
+        else:
+            self.ファイル出力ボタン = OutputButton("全ファイル出力", lambda folder: self.export(False, folder))
         self.コメント一覧ボタン = ボタン("コメント一覧", self.コメント欄を切替)
         self.コメント一覧ボタン.setStyleSheet("QPushButton {background:#ffecaa;color:#402f00;border:1px solid #dfbf63;}")
         self.コメント一覧ボタン.hide()
@@ -437,24 +440,17 @@ class 一括画面(QWidget):
         self.検索ボタン = 丸アイコンボタン("magnifying-glass", "比較内を検索 (Ctrl+F)", self.検索を開く, 白背景=True)
         横並び(配置, None, self.コメント一覧ボタン, コメント設定, self.ファイル出力ボタン, self.HTMLボタン)
         self.元ファイル = {}
-        self.並び順 = QComboBox()
-        self.並び順.setAccessibleName("ファイルの並び順")
-        self.並び順.setToolTip("元ファイルの並び順を変更します")
-        for 番号, 名前 in enumerate(並び順一覧):
-            上下 = "arrow-up" if 番号 in (0, 3, 5) else "arrow-down"
-            self.並び順.addItem(icon(上下, "#818894"), 名前)
+        self.並び順, 絞り込みボタン = 一覧操作(self.アプリ.設定, lambda: self.ファイル絞り込み.開閉())
         self.並び順.currentIndexChanged.connect(self.一覧を表示)
-        絞り込みボタン = self.絞り込みボタン = ボタン("絞り込み", lambda: self.ファイル絞り込み.開閉())
-        絞り込みボタン.setObjectName("gitCompact")
+        self.絞り込みボタン = 絞り込みボタン
         絞り込みボタン.setCheckable(True)
-        絞り込みボタン.setIconSize(QSize(12, 12))
-        絞り込みボタン.setIcon(絞り込みアイコン(ダーク判定(self.アプリ.設定)))
         絞り込みボタン.setToolTip("種類や元ファイル名で絞り込みます")
         self.ファイル絞り込み = ファイル絞り込み(絞り込みボタン)
         self.ファイル絞り込み.変更.connect(self.ファイル条件を変更)
         横並び(配置, self.並び順, 絞り込みボタン, self.全件, None)
         if 一時:
-            for 部品 in (self.全件, self.並び順, 絞り込みボタン, self.ファイル出力ボタン):
+            self.ファイル出力ボタン.setVisible(bool(テキスト出力))
+            for 部品 in (self.全件, self.並び順, 絞り込みボタン):
                 部品.hide()
         self.差分領域 = QSplitter()
         self.差分領域.setChildrenCollapsible(False)
@@ -481,32 +477,12 @@ class 一括画面(QWidget):
                                 コメントを開く=self.行コメントを開く)
         self.差分ページ.addWidget(self.差分)
         self.差分ページ.addWidget(self.シート差分)
-        self.差分形式 = QWidget()
-        形式配置 = QHBoxLayout(self.差分形式)
-        形式配置.setContentsMargins(0, 0, 0, 0)
-        形式配置.setSpacing(2)
-        self.形式選択 = QButtonGroup(self.差分形式)
-        for 番号, 名前, 説明 in ((1, "表形式", "セルや範囲ごとに変更前と変更後を並べます。"),
-                              (0, "JSON形式", "同じシートの内容をJSONの行単位で比較します。")):
-            切替 = ボタン(名前, lambda checked=False, i=番号: self.差分ページ.setCurrentIndex(i))
-            切替.setObjectName("gitCompact")
-            切替.setCheckable(True)
-            切替.setToolTip(説明)
-            self.形式選択.addButton(切替, 番号)
-            形式配置.addWidget(切替)
-        self.形式選択.button(0).setChecked(True)
-        self.差分形式.hide()
+        self.差分形式, self.形式選択 = self.差分.形式切替を作る(self.差分ページ.setCurrentIndex)
         self.差分ページ.currentChanged.connect(self.操作バーを更新)
         バー = self.差分.操作バー.layout()
-        バー.insertWidget(2, self.差分形式)
         バー.insertWidget(3, self.シート差分.絞り込み)
         self.シート差分.絞り込み.hide()
-        self.表示区切り = ラベル("｜", "muted")
-        self.言語区切り = ラベル("｜", "muted")
-        self.表示区切り.setContentsMargins(5, 0, 5, 0)
-        for 部品 in (self.差分.次ボタン, self.検索ボタン, self.表示区切り, self.差分.表示モードボタン,
-                   self.差分.別窓ボタン, self.言語区切り, self.差分.言語):
-            バー.addWidget(部品)
+        self.表示区切り, self.言語区切り = self.差分.検索操作を配置(self.検索ボタン)
         self.差分.差分のみ.toggled.connect(self.表示条件を保存)
         if not 一時:
             self.差分.別窓ボタン.clicked.disconnect()
@@ -527,7 +503,8 @@ class 一括画面(QWidget):
         self.差分.差分のみ.setToolTip("変更・追加・削除された行だけを表示します。")
         self.全件.setToolTip("差分のないファイルも一覧に含めます。")
         self.HTMLボタン.setToolTip("比較結果をHTMLに保存します。表示中のファイルだけを出力することもできます。")
-        self.ファイル出力ボタン.setToolTip("比較結果とコメントをフォルダに保存します。")
+        self.ファイル出力ボタン.setToolTip("変更前・変更後のテキストを現在の言語の拡張子で保存します。"
+                                     if テキスト出力 else "比較結果とコメントをフォルダに保存します。")
         self.コメント一覧ボタン.setToolTip("コメント一覧を開閉します。")
         self.差分.言語.setToolTip("コードの言語と色分けを変更します。")
         self.シート差分.言語.setToolTip("選択した行の詳細欄の色分けを変更します。")

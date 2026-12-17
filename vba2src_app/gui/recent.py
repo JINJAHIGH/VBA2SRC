@@ -21,7 +21,7 @@ from .. import preferences
 from .animated_widgets import チェックボックス
 from .widgets import ボタン, ラベル, 横並び
 
-PAGES = ("extract", "compare", "search")
+PAGES = ("extract", "compare", "search", "sql")
 
 
 def valid_records(page, rows):
@@ -35,6 +35,8 @@ def valid_records(page, rows):
         strings, flags = ["paths"], []
         if page == "extract":
             flags = ["folder", "recursive", "sheets"]
+        elif page == "sql":
+            strings.append("connection")
         elif page == "compare":
             strings.append("mode")
             flags = ["sheets", "ignore"]
@@ -173,13 +175,14 @@ class Recent(QWidget):
         self.note = ラベル("", "muted")
         self.clear = ボタン("履歴を消去", lambda: self.save([]))
         self.note.setWordWrap(True)
-        self.detail = チェックボックス("フルパスを複数行で表示")
+        self.detail = チェックボックス("オブジェクト名を複数行で表示" if page == "sql" else "フルパスを複数行で表示")
         self.detail.setChecked(True)
         self.detail.toggled.connect(self.refresh)
         横並び(layout, self.note, self.clear).setStretch(0, 1)
         layout.addWidget(self.detail)
         table = self.table = QTableWidget(0, 5)
-        table.setHorizontalHeaderLabels(["実行日時", "モード", "対象", "ファイル数", "結果"])
+        count_label = "件数" if page == "sql" else "ファイル数"
+        table.setHorizontalHeaderLabels(["実行日時", "モード", "対象", count_label, "結果"])
         table.setItemDelegateForColumn(2, PathDelegate(table))
         table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
@@ -194,6 +197,10 @@ class Recent(QWidget):
         header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         for i, sample in enumerate(("2000-12-31 23:59:59", "サブフォルダ含む", "対象", "ファイル数", "一部成功")):
             table.setColumnWidth(i, 420 if i == 2 else table.fontMetrics().horizontalAdvance(sample) + 32)
+        if page == "sql":
+            header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+            for i, sample in ((1, "定義取得"), (3, count_label)):
+                table.setColumnWidth(i, table.fontMetrics().horizontalAdvance(sample) + 32)
         self.resize_timer = QTimer(self)
         self.resize_timer.setSingleShot(True)
         self.resize_timer.timeout.connect(table.resizeRowsToContents)
@@ -248,6 +255,8 @@ class Recent(QWidget):
             if "keyword" in opts:
                 target = f"「{opts['keyword']}」 {target}"
             details = list(paths)
+            if self.page == "sql":
+                details.insert(0, f"接続先：{opts['connection']}")
             if "keyword" in opts:
                 details.insert(0, f"検索語：{opts['keyword']}")
                 details.append(f"出力先：{opts['output']}")
@@ -280,7 +289,7 @@ class Recent(QWidget):
         except OSError:
             self.note.setText("履歴ファイルを更新できませんでした。")
 
-    def run(self, app, mode, options, message, job, done, summary):
+    def recorder(self, mode, options):
         started = datetime.now().isoformat(timespec="seconds")
 
         def record(count=None, status="失敗"):
@@ -289,6 +298,11 @@ class Recent(QWidget):
             row = dict(time=started, mode=mode, options=options, status=status,
                        count=str(count) if count is not None else "—")
             self.save([row, *self.records[:self.settings.履歴件数 - 1]])
+
+        return record
+
+    def run(self, app, mode, options, message, job, done, summary):
+        record = self.recorder(mode, options)
 
         def complete(result):
             record(*summary(result))

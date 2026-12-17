@@ -757,12 +757,16 @@ class メイン画面(QMainWindow):
 
     def histories(self):
         yield self.recent
+        if self.SQL and hasattr(self.SQL, "recent"):
+            yield self.SQL.recent
         for page in self.一括:
             if page is not None:
                 yield page.recent
 
     def clear_history(self):
-        for page in ("extract", "compare", "search"):
+        from .recent import PAGES
+
+        for page in PAGES:
             path = preferences.設定パス.with_name(f"recent-{page}.json")
             path.unlink(missing_ok=True)
             for history in self.histories():

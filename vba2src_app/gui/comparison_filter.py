@@ -7,6 +7,7 @@ from PySide6.QtCore import (
     QPoint,
     QPropertyAnimation,
     QSignalBlocker,
+    QSize,
     Qt,
     QTimer,
     QVariantAnimation,
@@ -14,6 +15,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import QColor, QPainter, QPalette
 from PySide6.QtWidgets import (
+    QComboBox,
     QFrame,
     QGraphicsOpacityEffect,
     QHBoxLayout,
@@ -25,12 +27,29 @@ from PySide6.QtWidgets import (
 
 from ..comparison_sources import 元ファイルの一覧 as 元ファイルの一覧
 from .animated_widgets import チェックボックス
+from .git_controls import 絞り込みアイコン
 from .icon_button import icon
 from .motion import 動きを開始
+from .style import ダーク判定
+from .widgets import ボタン
 
 分類一覧 = ("通常ファイル", "Officeファイル")
 並び順一覧 = ("名前（昇順）", "名前（降順）", "変更日時（新しい順）", "変更日時（古い順）",
           "サイズ（大きい順）", "サイズ（小さい順）")
+
+
+def 一覧操作(設定, 絞り込み):
+    並び順 = QComboBox()
+    並び順.setAccessibleName("ファイルの並び順")
+    並び順.setToolTip("ファイルの並び順を変更します")
+    for 番号, 名前 in enumerate(並び順一覧):
+        上下 = "arrow-up" if 番号 in (0, 3, 5) else "arrow-down"
+        並び順.addItem(icon(上下, "#818894"), 名前)
+    絞る = ボタン("絞り込み", 絞り込み)
+    絞る.setObjectName("gitCompact")
+    絞る.setIconSize(QSize(12, 12))
+    絞る.setIcon(絞り込みアイコン(ダーク判定(設定)))
+    return 並び順, 絞る
 
 
 def 名前順(パス):

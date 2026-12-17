@@ -37,7 +37,7 @@ from .password_settings import 候補設定
 from .startup import 自動起動の登録を書き込む, 自動起動の登録を読む
 from .style import コード書体, 標準画面書体
 from .toast import 画面通知
-from .widgets import ツールロゴ, パス入力値, パス欄, パネル, ヘルプボタン, ボタン, ラベル, 横並び
+from .widgets import ツールロゴ, パス入力値, パス欄, パネル, ヘルプボタン, ボタン, ラベル, 実行キー, 横並び
 
 
 class 設定画面(QDialog):
@@ -84,7 +84,7 @@ class 設定画面(QDialog):
             field.setAccessibleName(title)
             横並び(panel, ラベル(title), field, None)
         区切り(panel, "履歴の管理")
-        info = ラベル("履歴には入力パスや検索語が含まれます。保存をオフにしても既存の履歴は残ります。"
+        info = ラベル("履歴には入力パス・検索語・SQLの接続名やオブジェクト名が含まれます。保存をオフにしても既存の履歴は残ります。"
                    "保存期間や件数を減らすと、保存時に上限を超えた履歴が削除されます。", "muted")
         info.setWordWrap(True)
         panel.addWidget(info)
@@ -196,7 +196,7 @@ class 設定画面(QDialog):
         self.include_passwords.setToolTip("含める場合、パスワードは平文で保存されます。")
         内容.addWidget(self.include_passwords)
         self.pending_history = None
-        self.include_history = チェックボックス("実行履歴を含める（ファイルパス・検索語を含む）")
+        self.include_history = チェックボックス("実行履歴を含める（パス・検索語・SQLの実行条件を含む）")
         内容.addWidget(self.include_history)
         内容.addWidget(ラベル("インポートした内容は「保存」で反映されます。", "hint"))
         内容.addStretch()
@@ -206,6 +206,9 @@ class 設定画面(QDialog):
         配置.addWidget(self.案内)
         初期化ボタン = ボタン("既定値", self.初期化)
         初期化ボタン.setObjectName("resetDefaults")
+        for 欄 in (self.保存先, *self.names.values(), self.履歴日数, self.履歴件数,
+                  self.SQL.名前, self.SQL.住所, self.SQL.利用者, self.SQL.秘密, self.SQL.候補):
+            実行キー(欄, self.保存)
         横並び(配置, 初期化ボタン, None,
              ボタン("キャンセル", self.reject), ボタン("保存", self.保存, 強調=True))
         タブ.currentChanged.connect(lambda i: 初期化ボタン.setVisible(0 <= i < 6))
@@ -244,7 +247,7 @@ class 設定画面(QDialog):
         self.通知.表示(本文, "ERROR")
 
     def clear_history(self):
-        if self.確認("履歴を消去", "抽出・比較・検索の履歴を今すぐすべて消去しますか？"):
+        if self.確認("履歴を消去", "抽出・比較・検索・SQL定義取得の履歴を今すぐすべて消去しますか？"):
             try:
                 self.parent().clear_history()
             except OSError as error:
