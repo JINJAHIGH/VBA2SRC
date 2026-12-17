@@ -21,7 +21,7 @@ from .animated_widgets import タブウィジェット, チェックボックス
 from .code_language import コードの言語
 from .result_table import ResultTable, SheetView, copy_values, filter_icon
 from .results import 保存パスを取得
-from .widgets import コメント印, パネル, ボタン, ラベル, 横並び, 読み取り欄
+from .widgets import コメント印, パネル, ボタン, ラベル, 実行キー, 横並び, 読み取り欄
 
 
 class 行モデル(QAbstractTableModel):
@@ -173,7 +173,7 @@ class シートと名前定義(タブウィジェット):
         self.シート.view().setTextElideMode(Qt.TextElideMode.ElideNone)
         self.番地 = QLineEdit()
         self.番地.setPlaceholderText("セル番地")
-        self.番地.returnPressed.connect(self.番地に移動)
+        実行キー(self.番地, self.番地に移動)
         分割 = QSplitter(Qt.Orientation.Horizontal)
         分割.setChildrenCollapsible(False)
         分割.addWidget(self.シート)

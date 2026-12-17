@@ -15,7 +15,6 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
-    QApplication,
     QHeaderView,
     QLabel,
     QListWidget,
@@ -25,40 +24,12 @@ from PySide6.QtWidgets import (
     QStyledItemDelegate,
     QStyleOptionViewItem,
     QTreeWidget,
-    QWidget,
 )
 
 from .animated_widgets import チェックボックス
 from .icon_button import icon
 from .motion import 動きを開始
 from .widgets import パネル, ラベル
-
-
-class コミットショートカット(QObject):
-    def __init__(self, 画面, ボタン, 有効):
-        super().__init__(画面)
-        self.画面, self.ボタン, self.有効 = 画面, ボタン, 有効
-        画面.installEventFilter(self)
-
-    def eventFilter(self, 部品, イベント):
-        種類 = イベント.type()
-        if 部品 is self.画面:
-            if 種類 == QEvent.Type.Show:
-                QApplication.instance().installEventFilter(self)
-            elif 種類 == QEvent.Type.Hide:
-                QApplication.instance().removeEventFilter(self)
-        if not (種類 in (QEvent.Type.ShortcutOverride, QEvent.Type.KeyPress)
-                and イベント.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
-                and (イベント.modifiers() & ~Qt.KeyboardModifier.KeypadModifier) == Qt.KeyboardModifier.ControlModifier
-                and self.ボタン.isVisible() and self.ボタン.isEnabled() and self.有効()
-                and isinstance(部品, QWidget) and 部品.window() is self.画面.window()
-                and (部品 is self.画面 or self.画面.isAncestorOf(部品))):
-            return False
-        # 説明欄などのキー処理より先に受け取り、長押しでの連続実行を防ぐ。
-        イベント.accept()
-        if 種類 == QEvent.Type.KeyPress and not イベント.isAutoRepeat():
-            self.ボタン.click()
-        return True
 
 
 class 右側のアイコン(QStyledItemDelegate):

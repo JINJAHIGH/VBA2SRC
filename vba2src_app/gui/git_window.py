@@ -60,7 +60,6 @@ from .git_controls import (
     Gitドロップ,
     Git分割,
     Office内ファイル欄,
-    コミットショートカット,
     ファイルアイコン,
     リモートを選ぶ,
     取得アイコン,
@@ -75,7 +74,17 @@ from .git_controls import (
 from .git_history import Git履歴
 from .motion import 動きを開始
 from .style import ダーク判定, 差分数を着色
-from .widgets import 比較HTML保存先を選ぶ, パスを開く, パネル, ページ見出し, ボタン, ラベル, 全形式, 横並び
+from .widgets import (
+    比較HTML保存先を選ぶ,
+    パスを開く,
+    パネル,
+    ページ見出し,
+    ボタン,
+    ラベル,
+    全形式,
+    実行キー,
+    横並び,
+)
 
 データ役割 = Qt.ItemDataRole.UserRole
 Office状態 = {"追加": "A", "削除": "D", "変更": "M", "同一": "="}
@@ -378,7 +387,6 @@ class Git画面:
         self.件名.setAccessibleName("コミットの件名")
         self.件名.setPlaceholderText("コミットの件名")
         self.件名.textChanged.connect(self.操作を更新)
-        self.件名.returnPressed.connect(self.コミットする)
         配置.addWidget(self.件名)
         self.本文 = QPlainTextEdit()
         self.本文.setAcceptDrops(False)
@@ -387,8 +395,8 @@ class Git画面:
         self.本文.setFixedHeight(48)
         配置.addWidget(self.本文)
         self.コミット = ボタン("コミット", self.コミットする, 強調=True)
-        self.コミットキー = コミットショートカット(self.画面, self.コミット,
-                                        lambda: self.タブ.currentIndex() == 0 and not self.アプリ.処理中)
+        for 入力 in (self.件名, self.本文):
+            実行キー(入力, self.コミット.click)
         配置.addWidget(self.コミット)
         self.タブ.addTab(欄, "変更")
 
@@ -468,6 +476,7 @@ class Git画面:
         self.未追跡も退避.toggled.connect(self.操作を更新)
         配置.addWidget(self.未追跡も退避)
         self.退避 = ボタン("変更を退避", self.変更を退避, 強調=True)
+        実行キー(self.退避名, self.退避.click)
         配置.addWidget(self.退避)
         self.退避タブ = self.タブ.addTab(欄, "退避")
 

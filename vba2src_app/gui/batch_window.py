@@ -50,6 +50,7 @@ from .widgets import (
     ボタン,
     ラベル,
     全形式,
+    実行キー,
     対応形式,
     横並び,
     表,
@@ -175,7 +176,6 @@ class 一括画面(QWidget):
                 "フォーム情報", "保護情報", "入力情報", "プロジェクト情報", "モジュール一覧", "SHA256", "実行ログ",
             ))
             横並び(内容, ラベル("キーワード"), self.キーワード, self.種類)
-            self.キーワード.returnPressed.connect(self.開始)
 
         if self.検索:
             出力枠, 出力配置 = パネル(余白=16, 種類="card")
@@ -187,7 +187,11 @@ class 一括画面(QWidget):
         from .recent import RestoredOptions
         self.restored = RestoredOptions(出力配置 if self.検索 else 内容)
         横並び(配置 if self.検索 else 内容, None, ボタン("検索を実行" if self.検索 else "比較を実行", self.開始, 強調=True))
-        if not self.検索:
+        実行キー(self.ファイル一覧, self.開始)
+        if self.検索:
+            for 入力 in (self.キーワード, self.入力フォルダ, self.出力先, *self.除外):
+                実行キー(入力, self.開始)
+        else:
             self.読込パス = 読み込み欄(
                 配置, "比較HTMLまたは比較結果フォルダ", self.比較結果を開く, 初期値=self.アプリ.設定.保存先,
             )

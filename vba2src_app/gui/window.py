@@ -48,6 +48,7 @@ from .widgets import (
     ボタン,
     ラベル,
     全形式,
+    実行キー,
     対応形式,
     横並び,
     結果入力,
@@ -86,7 +87,7 @@ class メイン画面(QMainWindow):
         self.ナビボタン = QButtonGroup(self)
         pages = (("ファイル抽出", "file-lines"), ("比較", "clone"),
                  ("検索", "magnifying-glass"), ("Git", "code-branch"), ("SQL", "database"))
-        for 番号 in (0, 4, 1, 2, 3):
+        for 番号 in (0, 1, 4, 2, 3):
             名前, symbol = pages[番号]
             選択 = 本体.追加(名前, symbol, lambda _, i=番号: self.画面を切り替える(i), beta=番号 >= 2)
             選択.setCheckable(True)
@@ -209,7 +210,7 @@ class メイン画面(QMainWindow):
         self.対象.setAccessibleName("対象ファイル・フォルダ")
         self.対象.setAcceptDrops(False)
         self.対象.setPlaceholderText("Officeファイルまたはフォルダを入力またはドロップ")
-        self.対象.returnPressed.connect(self.抽出を開始)
+        実行キー(self.対象, self.抽出を開始)
 
         def browse(folder):
             if folder:
@@ -292,7 +293,6 @@ class メイン画面(QMainWindow):
         layout.setSpacing(18)
         layout.addWidget(ラベル(message))
         primary = ボタン(second, dialog.accept, 強調=True)
-        primary.setDefault(True)
         横並び(layout, None, ボタン(first, lambda: dialog.done(2)), primary)
         result = dialog.exec()
         dialog.deleteLater()

@@ -16,6 +16,7 @@ from .widgets import (
     ボタン,
     ラベル,
     出力オプションを配置,
+    実行キー,
     横並び,
 )
 
@@ -86,9 +87,9 @@ class OutputDialog(QDialog):
             self.open_destination.setChecked(True)
             layout.addWidget(self.open_destination)
         submit = ボタン("出力", self.accept, 強調=True)
-        submit.setDefault(True)
         submit.setToolTip("選択した設定で出力します。")
         if not save_file:
+            実行キー(self.folder, submit.click)
             self.folder.textChanged.connect(lambda: submit.setEnabled(bool(パス入力値(self.folder))))
             submit.setEnabled(bool(パス入力値(self.folder)))
         cancel = ボタン("キャンセル", self.reject)

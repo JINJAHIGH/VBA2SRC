@@ -2,7 +2,19 @@
 
 from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtGui import QCursor
-from PySide6.QtWidgets import QAbstractButton, QApplication, QComboBox, QLabel, QTabWidget, QToolTip, QWidget
+from PySide6.QtWidgets import (
+    QAbstractButton,
+    QApplication,
+    QComboBox,
+    QDialog,
+    QFileDialog,
+    QInputDialog,
+    QLabel,
+    QPushButton,
+    QTabWidget,
+    QToolTip,
+    QWidget,
+)
 
 from .icon_button import 丸アイコンボタン
 
@@ -68,9 +80,18 @@ class 画面履歴(QObject):
 
     def eventFilter(self, obj, event):
         kind = event.type()
+        # 入力欄で処理されずダイアログまで届いたEnterで既定ボタンを押さない。
+        if (kind == QEvent.Type.KeyPress and isinstance(obj, (QDialog, QPushButton))
+                and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+                and not isinstance(obj.window(), QFileDialog) and self.window.isAncestorOf(obj)):
+            if (isinstance(obj, QInputDialog) and not event.isAutoRepeat()
+                    and event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier == Qt.KeyboardModifier.ControlModifier):
+                obj.accept()
+            event.accept()
+            return True
         if obj is self.pages and kind in (QEvent.Type.Resize, QEvent.Type.Show):
             self.配置()
-        elif kind == QEvent.Type.Enter and isinstance(obj, (QAbstractButton, QComboBox, QLabel)) and obj.toolTip():
+        elif kind == QEvent.Type.Enter and isinstance(obj, (QAbstractButton, QComboBox, QDialog, QFileDialog, QInputDialog, QLabel, QPushButton)) and obj.toolTip():
             QToolTip.showText(QCursor.pos(), obj.toolTip(), obj)
         elif kind == QEvent.Type.MouseButtonPress and isinstance(obj, QWidget) and obj.window() is self.window:
             if event.button() in (Qt.MouseButton.BackButton, Qt.MouseButton.ForwardButton):

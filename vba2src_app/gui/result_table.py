@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
 
 from .animated_widgets import チェックボックス
 from .icon_button import draw_icon, icon
+from .widgets import 実行キー
 
 CHECKED = Qt.CheckState.Checked
 UNCHECKED = Qt.CheckState.Unchecked
@@ -387,7 +388,7 @@ class ColumnDialog(QDialog):
             apply = button("適用", lambda: grid.table.setColumnWidth(column, width.value()))
             sizing.addWidget(apply)
             layout.addLayout(sizing)
-            apply.setDefault(True)
+            実行キー(width, apply.click)
             return
         clear = button("この列のフィルターを解除", lambda: grid.filter_by(column, None))
         clear.setEnabled(column in grid.filters)
@@ -447,8 +448,10 @@ class FilterList(QWidget):
         buttons = QHBoxLayout()
         buttons.addStretch()
         ok = QPushButton("OK")
+        ok.setAutoDefault(False)
         ok.setObjectName("accent")
         cancel = QPushButton("キャンセル")
+        cancel.setAutoDefault(False)
         buttons.addWidget(ok)
         buttons.addWidget(cancel)
         layout.addLayout(buttons)
@@ -459,7 +462,7 @@ class FilterList(QWidget):
             grid.filter_by(column, None if chosen == values else chosen)
 
         ok.clicked.connect(submit)
-        self.search.returnPressed.connect(submit)
+        実行キー(self.search, submit)
         cancel.clicked.connect(menu.close)
         self.all.clicked.connect(self.toggle)
         self.search.textChanged.connect(self.model.find)

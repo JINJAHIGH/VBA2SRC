@@ -7,7 +7,7 @@ from urllib.parse import unquote, urlsplit
 
 from PySide6.QtWidgets import QDialog, QFileDialog, QLineEdit, QVBoxLayout
 
-from .widgets import ボタン, ラベル, 横並び
+from .widgets import ボタン, ラベル, 実行キー, 横並び
 
 
 def クローンフォルダ名(接続先):
@@ -47,7 +47,8 @@ class クローン画面(QDialog):
         self.案内.setWordWrap(True)
         配置.addWidget(self.案内)
         self.実行 = ボタン("クローン", self.accept, 強調=True)
-        self.実行.setDefault(True)
+        for 欄 in (self.接続先, self.保存先):
+            実行キー(欄, self.実行.click)
         横並び(配置, None, ボタン("キャンセル", self.reject), self.実行)
         self.接続先.textChanged.connect(self.既定先を更新)
         self.保存先.textChanged.connect(self.可否を更新)

@@ -3,7 +3,7 @@
 from functools import cache
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QPoint, QRectF, QSignalBlocker, Qt, QUrl, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QRectF, QSignalBlocker, Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QPainter, QPainterPath, QPalette, QPen, QTextOption
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -50,8 +50,29 @@ def 比較HTML保存先を選ぶ(親, フォルダ, タイトル="比較をHTML�
         return パス if パス.suffix else パス.with_suffix(".html")
 
 
+class 実行キー(QObject):
+    """入力欄ごとに登録し、改行や候補確定を入力コントロールに任せる。"""
+
+    def __init__(self, 入力, 操作):
+        super().__init__(入力)
+        self.操作 = 操作
+        入力.installEventFilter(self)
+
+    def eventFilter(self, 欄, event):
+        if (event.type() in (QEvent.Type.ShortcutOverride, QEvent.Type.KeyPress)
+                and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+                and event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier == Qt.KeyboardModifier.ControlModifier
+                and 欄.isEnabled() and 欄.isVisible()):
+            event.accept()
+            if event.type() == QEvent.Type.KeyPress and not event.isAutoRepeat():
+                self.操作()
+            return True
+        return False
+
+
 def ボタン(名前, 処理, *, 強調=False):
     部品 = QPushButton(名前)
+    部品.setAutoDefault(False)
     部品.clicked.connect(処理)
     if 強調:
         部品.setObjectName("accent")
@@ -209,7 +230,7 @@ def 読み込み欄(配置, 名前, 読み込む, *, 初期値="", title="保存
         ボタン("HTMLを追加…", lambda: browse(True)))
     内容.addWidget(入力)
     横並び(内容, None, ボタン("読み込む", 操作, 強調=True))
-    入力.returnPressed.connect(操作)
+    実行キー(入力, 操作)
     return 入力
 
 
@@ -416,17 +437,10 @@ class 出力先入力(FolderDrop, QPlainTextEdit):
 
 class 結果入力(出力先入力):
     lines = 2
-    returnPressed = Signal()
 
     @staticmethod
     def ドロップ先(event):
         return FolderDrop.ドロップ先(event, html=True)
-
-    def keyPressEvent(self, event):
-        if event.key() in (Qt.Key.Key_Enter, Qt.Key.Key_Return):
-            self.returnPressed.emit()
-            return
-        super().keyPressEvent(event)
 
 
 class ドロップ枠(QFrame):

@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 from .. import git_operations as Git
 from ..git_patch import 行をステージ, 行差分を取得
 from ..git_repository import Gitエラー
-from .widgets import ラベル
+from .widgets import ラベル, 実行キー
 
 
 def コミット表示(指定):
@@ -45,6 +45,8 @@ def 入力ダイアログ(親, タイトル, 入力一覧):
     ボタン.accepted.connect(画面.accept)
     ボタン.rejected.connect(画面.reject)
     配置.addRow(ボタン)
+    for 欄 in 欄一覧:
+        実行キー(欄, ボタン.button(QDialogButtonBox.StandardButton.Ok).click)
     画面.resize(500, 画面.sizeHint().height())
     if 画面.exec():
         return tuple(欄.toPlainText().strip() if isinstance(欄, QPlainTextEdit) else 欄.text().strip() for 欄 in 欄一覧)

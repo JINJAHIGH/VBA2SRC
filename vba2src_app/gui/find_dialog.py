@@ -5,7 +5,7 @@ import re
 from PySide6.QtWidgets import QComboBox, QDialog, QLineEdit, QVBoxLayout
 
 from .animated_widgets import チェックボックス
-from .widgets import パネル, ボタン, ラベル, 横並び
+from .widgets import パネル, ボタン, ラベル, 実行キー, 横並び
 
 
 def 一致範囲(行一覧, パターン, 対象):
@@ -71,7 +71,7 @@ class 比較検索(QDialog):
         self.次.setAutoDefault(False)
         self.前.setAutoDefault(False)
         横並び(配置, self.案内, None, self.前, self.次)
-        self.語句.returnPressed.connect(lambda: self.移動(1))
+        実行キー(self.語句, self.次.click)
         self.語句.textChanged.connect(self.条件変更)
         for 選択 in (self.範囲, self.対象):
             選択.currentIndexChanged.connect(self.条件変更)
