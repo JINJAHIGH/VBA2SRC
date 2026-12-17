@@ -95,3 +95,7 @@ def 結果フォルダを作成(親, ファイル名, 現在時刻=None, *, 書�
 def HTML出力名(source, pattern):
     name = 結果フォルダ名(source, pattern)
     return name if name.lower().endswith((".html", ".htm")) else name + ".html"
+
+def 出力ファイル名(元, 書式, 拡張子):
+    名前 = 結果フォルダ名(元, 書式)
+    return 名前 if 名前.lower().endswith(拡張子.lower()) else 名前 + 拡張子

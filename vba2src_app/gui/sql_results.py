@@ -2,7 +2,6 @@
 
 import csv
 import io
-from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QUrl
@@ -30,6 +29,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..diff_rows import 差分項目
+from ..paths import HTML出力名, 結果フォルダ名
 from ..preferences import GUI設定
 from ..sql import report, snapshot
 from .animated_widgets import チェックボックス
@@ -481,14 +481,18 @@ class 結果画面(QWidget):
         self.差分.別窓.setWindowTitle(見出し + " — VBA2SRC")
 
     def 保存(self, html, folder=None):
-        設定 = self.親.親.設定 if self.親.親 else None
-        既定 = Path(設定.保存先 if 設定 and 設定.保存先 else Path.home() / "Documents")
-        名前 = ("SQL比較" if self.比較 else "SQL定義") + "_" + datetime.now().strftime("%Y%m%d_%H%M%S")
+        設定 = self.親.親.設定 if self.親.親 else GUI設定()
+        既定 = Path(設定.保存先 or Path.home() / "Documents")
+        元 = self.結果[0]["入力"]
+        if html:
+            名前 = HTML出力名(元, 設定.SQL比較HTML名 if self.比較 else 設定.SQL定義HTML名)
+        else:
+            名前 = 結果フォルダ名(元, 設定.SQL比較フォルダ名 if self.比較 else 設定.SQL定義フォルダ名)
         if folder is not None:
             先 = Path(folder)
         elif html:
             先, _ = QFileDialog.getSaveFileName(
-                self, "HTML出力", str(既定 / (名前 + ".html")), "HTML (*.html)"
+                self, "HTML出力", str(既定 / 名前), "HTML (*.html)"
             )
         else:
             先 = QFileDialog.getExistingDirectory(self, "保存先の親フォルダー", str(既定))
@@ -500,18 +504,23 @@ class 結果画面(QWidget):
                 if folder is not None:
                     from ..comparison_export import html_path
 
-                    パス = html_path(先, 名前 + ".html")
+                    パス = html_path(先, 名前)
                 try:
-                    report.HTML出力(パス, self.結果, 設定.アクセントカラー if 設定 else "#0065ce")
+                    report.HTML出力(パス, self.結果, 設定.アクセントカラー,
+                                  (設定.表の差分のみ, 設定.コードの差分のみ))
                 except (OSError, ValueError):
                     if folder is not None:
                         パス.unlink(missing_ok=True)
                     raise
             else:
+                番号 = 0
+                while パス.exists():
+                    番号 += 1
+                    パス = Path(先) / f"{名前}_{番号:03d}"
                 report.全出力(パス, self.結果)
             self.親.記録("INFO", f"出力しました  {パス}")
             self.親.通知.表示(f"出力しました  {パス}", "INFO")
-            if 設定 and (設定.HTMLを開く if html else 設定.比較フォルダを開く):
+            if self.親.親 and (設定.HTMLを開く if html else 設定.比較フォルダを開く):
                 QDesktopServices.openUrl(QUrl.fromLocalFile(str(パス)))
         except (OSError, ValueError) as e:
             self.親.記録("ERROR", str(e))

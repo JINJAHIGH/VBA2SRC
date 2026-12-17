@@ -75,8 +75,8 @@ def large_tables(targets: list[Target], limit: int) -> list[Target]:
     return [t for t in targets if t.kind == "表" and (t.rows or 0) > limit]
 
 
-def _run_folder(out_dir: Path) -> Path:
-    base = f"{datetime.now():%Y%m%d_%H%M%S}"
+def _run_folder(out_dir: Path, base=None) -> Path:
+    base = base or f"{datetime.now():%Y%m%d_%H%M%S}"
     folder, n = Path(out_dir) / base, 1
     while folder.exists():
         n += 1
@@ -95,9 +95,10 @@ def run(
     progress: Callable[[int, int, str], None],
     cancel: threading.Event,
     unresolved: int = 0,
+    folder_name=None,
 ) -> Summary:
     """unresolved は、名前の誤りや移行元に見つからないなどで手順にできなかった行の数。最後の集計に出す。"""
-    folder = _run_folder(out_dir)
+    folder = _run_folder(out_dir, folder_name)
     log("INFO", f"出力先：{folder}")
     conns: dict[tuple[str, str], object] = {}
 

@@ -28,11 +28,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..paths import 出力ファイル名, 結果フォルダ名
+from ..preferences import GUI設定
 from ..sql import db, inspection, jobs, report, rows, runner, snapshot
 from ..sql.config import SQL候補, SQL設定, 接続一覧
 from ..sql.inspection import 表示結果
 from ..sql.logfile import LogFile
 from .animated_widgets import タブウィジェット, チェックボックス
+from .color_picker import 接続色
 from .recent import Recent
 from .sql_results import 結果画面
 from .toast import 画面通知
@@ -173,6 +176,7 @@ class SQL画面:
         self.先 = 選択欄(候補, next((i for i, s in enumerate(self.接続先) if s.production), 0))
         for 欄 in (self.元, self.先):
             for i, s in enumerate(self.接続先):
+                接続色(欄, i, s.色)
                 欄.setItemData(i, f"{s.server}  /  {s.認証}", Qt.ItemDataRole.ToolTipRole)
             欄.currentIndexChanged.connect(self.警告を更新)
         self.元表示, self.先表示 = ラベル("接続先"), ラベル("比較対象")
@@ -360,6 +364,7 @@ class SQL画面:
             欄.clear()
             for i, s in enumerate(self.接続先):
                 欄.addItem(f"{s.表示名} ({s.server})")
+                接続色(欄, i, s.色)
                 欄.setItemData(i, f"{s.server} / {s.認証}", Qt.ItemDataRole.ToolTipRole)
             欄.setCurrentIndex(next((i for i, s in enumerate(self.接続先) if s.production == 本番), 0))
             欄.blockSignals(False)
@@ -616,7 +621,10 @@ class SQL画面:
 
     def Excel(self, 操作):
         選ぶ = QFileDialog.getOpenFileName if 操作 == "Excel読込" else QFileDialog.getSaveFileName
-        名前, _ = 選ぶ(self.画面, 操作, "", "Excel (*.xlsx)")
+        設定 = self.親.設定 if self.親 else GUI設定()
+        書式 = 設定.移行ひな形名 if 操作 == "ひな形" else 設定.移行Excel名
+        初期 = 設定.保存先 if 操作 == "Excel読込" else str(Path(設定.保存先) / 出力ファイル名("移行対象", 書式, ".xlsx"))
+        名前, _ = 選ぶ(self.画面, 操作, 初期, "Excel (*.xlsx)")
         if not 名前:
             return
         try:
@@ -745,9 +753,12 @@ class SQL画面:
         ):
             return
 
+        設定 = self.親.設定 if self.親 else GUI設定()
+        名前 = 結果フォルダ名(元.表示名, 設定.移行フォルダ名)
+
         def 実行(再確認):
             return lambda log, c, p: jobs.start(
-                db.connect, 元, 先, 一覧, 操作, 出力, self.上限, 再確認, log, p, c
+                db.connect, 元, 先, 一覧, 操作, 出力, self.上限, 再確認, log, p, c, folder_name=名前
             )
 
         self.再開 = 実行(True)

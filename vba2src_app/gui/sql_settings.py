@@ -3,11 +3,22 @@
 from dataclasses import asdict
 from getpass import getuser
 
-from PySide6.QtWidgets import QComboBox, QFormLayout, QLineEdit, QPlainTextEdit, QVBoxLayout, QWidget
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import (
+    QColorDialog,
+    QComboBox,
+    QFormLayout,
+    QLineEdit,
+    QMessageBox,
+    QPlainTextEdit,
+    QVBoxLayout,
+    QWidget,
+)
 
 from ..sql.config import SQL候補, SQL設定, Server, 保護, 接続一覧
 from .animated_widgets import チェックボックス
-from .widgets import ボタン, ラベル, 横並び
+from .color_picker import 接続色, 色を表示, 色候補
+from .widgets import パネル, ヘルプボタン, ボタン, ラベル, 横並び
 
 
 class SQL設定欄(QWidget):
@@ -16,7 +27,9 @@ class SQL設定欄(QWidget):
         枠 = QVBoxLayout(self)
         self.一覧 = QComboBox()
         self.一覧.setMinimumWidth(205)
-        横並び(枠, self.一覧, ボタン("追加", self.追加), ボタン("削除", self.削除), None)
+        self.削除ボタン = ボタン("削除", self.削除)
+        self.削除ボタン.setObjectName("deleteServer")
+        横並び(枠, self.一覧, ボタン("新規追加", self.追加), self.削除ボタン, None)
         入力 = QFormLayout()
         枠.addLayout(入力)
         self.名前 = QLineEdit()
@@ -26,36 +39,57 @@ class SQL設定欄(QWidget):
         self.利用者 = QLineEdit()
         self.秘密 = QLineEdit()
         self.秘密.setEchoMode(QLineEdit.Password)
+        self.本番 = チェックボックス("本番サーバー")
+        本番欄, 横 = パネル(余白=0)
+        横並び(横, self.本番, ヘルプボタン("本番サーバー",
+            "接続時に本番と表示します。権限設定と移行先への変更では、試行時に確認し、反映時はサーバーアドレスの入力を求めます。"), None)
         for 名, 欄 in (
             ("表示名", self.名前),
             ("アドレス", self.住所),
+            ("", 本番欄),
             ("認証方法", self.認証),
             ("User Name", self.利用者),
             ("Password", self.秘密),
         ):
             入力.addRow(名, 欄)
-        self.本番 = チェックボックス("本番サーバー")
+        色欄, 横 = パネル(余白=0)
+        self.色ボタン = 色候補((
+            ("赤", "#ff2438"), ("オレンジ", "#ff8714"), ("黄", "#ffe600"), ("緑", "#25f565"),
+            ("シアン", "#00ebff"), ("青", "#234bff"), ("紫", "#973aff"), ("ピンク", "#ff33bf"),
+        ), self.色を選ぶ)
+        self.カスタム = ボタン("カスタム…", self.色を指定)
+        self.色コード = ラベル("")
+        横並び(横, *self.色ボタン.values(), self.カスタム, self.色コード, None)
+        入力.addRow("色", 色欄)
         self.信頼 = チェックボックス("サーバー証明書を信頼する")
-        横並び(枠, self.本番, self.信頼, None)
+        入力.addRow("", self.信頼)
         説明 = ラベル(
             "接続先は個人設定に保存されます。SQLパスワードはWindowsユーザーごとに暗号化して出力します。別のPCやユーザーで読み込んだ場合は再入力してください。",
             "muted",
         )
         説明.setWordWrap(True)
         枠.addWidget(説明)
-        切替 = ボタン("db.スキーマ候補", lambda: self.候補.setVisible(self.候補.isHidden()))
-        横並び(枠, 切替, None)
+        枠.addWidget(ラベル("db.スキーマ候補", "section"))
         self.候補 = QPlainTextEdit()
         self.候補.setPlaceholderText("DB.スキーマを1行に1件入力（空欄で既定値）")
         self.候補.setFixedHeight(90)
         枠.addWidget(self.候補)
-        self.候補.hide()
         枠.addStretch()
         self.認証.currentIndexChanged.connect(self.認証を変更)
         self.一覧.currentIndexChanged.connect(self.選ぶ)
         self.名前.textEdited.connect(lambda 名: self.一覧.setItemText(self.番号, 名))
         self.番号 = -1
         self.行 = []
+
+    def 色を指定(self):
+        色 = QColorDialog.getColor(QColor(self.色), self, "サーバーの色を選択")
+        if 色.isValid():
+            self.色を選ぶ(色.name())
+
+    def 色を選ぶ(self, value):
+        self.色 = value.lower()
+        色を表示(self.色ボタン, self.カスタム, self.色コード, self.色)
+        接続色(self.一覧, self.番号, self.色)
 
     def 認証を変更(self):
         for 欄 in (self.利用者, self.秘密):
@@ -74,6 +108,8 @@ class SQL設定欄(QWidget):
         self.既定 = 値 is None
         self.一覧.clear()
         self.一覧.addItems([x["表示名"] for x in self.行])
+        for i, x in enumerate(self.行):
+            接続色(self.一覧, i, Server(**x).色)
 
     def 編集を反映(self):
         if self.番号 < 0:
@@ -97,6 +133,7 @@ class SQL設定欄(QWidget):
                 self.名前.text().strip(),
                 利用者,
                 秘密,
+                self.色,
             )
         )
 
@@ -106,6 +143,8 @@ class SQL設定欄(QWidget):
         self.編集を反映()
         self.番号 = i
         s = Server(**self.行[i])
+        self.削除ボタン.setEnabled(len(self.行) > 1)
+        self.色を選ぶ(s.色)
         self.名前.setText(s.表示名)
         self.住所.setText(s.server)
         self.認証.setCurrentIndex(int(s.認証 == "SQL"))
@@ -132,6 +171,11 @@ class SQL設定欄(QWidget):
         if len(self.行) <= 1:
             return
         i = self.番号
+        説明 = (f"表示名　{self.名前.text()}\nアドレス　{self.住所.text()}\n"
+              f"認証方法　{self.認証.currentText()}\n本番サーバー　{'はい' if self.本番.isChecked() else 'いいえ'}")
+        if QMessageBox.question(self, "接続設定の削除", f"この接続設定を削除しますか？\n\n{説明}",
+                                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
         self.番号 = -1
         self.行.pop(i)
         self.一覧.removeItem(i)

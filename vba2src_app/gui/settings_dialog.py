@@ -5,7 +5,7 @@ from dataclasses import replace
 from subprocess import SubprocessError
 
 from PySide6.QtCore import QSignalBlocker, Qt
-from PySide6.QtGui import QColor, QFont, QFontInfo, QIcon
+from PySide6.QtGui import QColor, QFont, QFontInfo
 from PySide6.QtWidgets import (
     QColorDialog,
     QComboBox,
@@ -31,7 +31,7 @@ from ..preferences import (
     設定を保存,
 )
 from .animated_widgets import タブウィジェット, チェックボックス, トグル
-from .icon_button import icon
+from .color_picker import 色を表示, 色候補
 from .log_view import ログ画面
 from .password_settings import 候補設定
 from .startup import 自動起動の登録を書き込む, 自動起動の登録を読む
@@ -63,7 +63,7 @@ class 設定画面(QDialog):
         タブ.addTab(スクロール欄(外観), "外観")
         from .sql_settings import SQL設定欄
         self.SQL = SQL設定欄()
-        タブ.addTab(self.SQL, "SQL")
+        タブ.addTab(スクロール欄(self.SQL), "SQL")
         解析, 解析内容 = パネル(余白=18)
         タブ.addTab(スクロール欄(解析), "出力")
         history, panel = パネル(余白=20)
@@ -110,7 +110,21 @@ class 設定画面(QDialog):
         解析内容.addLayout(form)
         for key, label in (("出力フォルダ名", "抽出・フォルダ"), ("抽出HTML名", "抽出・HTML"),
                            ("比較フォルダ名", "比較・フォルダ"), ("比較HTML名", "比較・HTML"),
-                           ("検索フォルダ名", "検索・フォルダ"), ("GitHTML名", "Git・HTML")):
+                           ("検索フォルダ名", "検索・フォルダ"), ("GitHTML名", "Git・HTML"),
+                           ("テキスト変更前名", "テキスト比較・変更前"),
+                           ("テキスト変更後名", "テキスト比較・変更後"),
+                           ("テキストHTML名", "テキスト比較・HTML"),
+                           ("SQL定義フォルダ名", "SQL定義・フォルダ"),
+                           ("SQL定義HTML名", "SQL定義・HTML"),
+                           ("SQL比較フォルダ名", "SQL比較・フォルダ"),
+                           ("SQL比較HTML名", "SQL比較・HTML"),
+                           ("権限ログ名", "SQL権限・ログ"),
+                           ("移行フォルダ名", "SQL移行・フォルダ"),
+                           ("移行Excel名", "SQL移行・Excel"),
+                           ("移行ひな形名", "SQL移行・ひな形"),
+                           ("実行ログ名", "実行ログ"),
+                           ("設定ファイル名", "個人設定・JSON"),
+                           ):
             field = QLineEdit()
             field.setPlaceholderText(既定名[key])
             field.setAccessibleName(label)
@@ -140,23 +154,12 @@ class 設定画面(QDialog):
         for key, name in テーマ一覧.items():
             self.外観.addItem(name, key)
         横並び(外観欄, ラベル("テーマ"), self.外観, None)
-        self.色ボタン = {}
-        for name, value in (("ブルー", "#0065ce"), ("バイオレット", "#7952dc"), ("ピンク", "#d33d91"),
+        self.色ボタン = 色候補((("ブルー", "#0065ce"), ("バイオレット", "#7952dc"), ("ピンク", "#d33d91"),
                             ("レッド", "#ce3747"), ("オレンジ", "#e07819"), ("グリーン", "#16824d"),
-                            ("ティール", "#00858c")):
-            button = ボタン("", lambda _, color=value: self.色を選ぶ(color))
-            button.setAccessibleName(name)
-            button.setToolTip(f"{name}  {value}")
-            button.setFixedSize(30, 30)
-            button.setCheckable(True)
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.setStyleSheet(f"QPushButton {{background: {value}; border: none; border-radius: 15px; padding: 0;}}"
-                                 "QPushButton:hover, QPushButton:focus {border: 2px solid palette(window-text);}")
-            self.色ボタン[value] = button
+                            ("ティール", "#00858c")), self.色を選ぶ)
         self.カスタム = ボタン("カスタム…", self.色を指定)
         self.色コード = ラベル("")
         横並び(外観欄, ラベル("アクセントカラー"), *self.色ボタン.values(), self.カスタム, self.色コード, None)
-        外観欄.addWidget(ラベル("サイドバーの固定、テーマ、アクセントカラーはすぐに保存されます。", "hint"))
         self.アニメーション = トグル("アニメーションを有効にする")
         外観欄.addWidget(self.アニメーション)
         区切り(外観欄, "フォントとサイズ")
@@ -177,7 +180,7 @@ class 設定画面(QDialog):
         区切り(内容, "起動とアップデート")
         self.自動更新確認 = トグル("アップデートの自動確認")
         内容.addWidget(self.自動更新確認)
-        内容.addWidget(ラベル("常駐中も60分ごとに新版を確認します。", "hint"))
+        内容.addWidget(ラベル("バックグランドで定期的にアップデートを確認します。", "hint"))
         self.自動起動 = None
         if os.name == "nt":
             self.自動起動 = トグル("PC立ち上げ時に起動")
@@ -286,12 +289,7 @@ class 設定画面(QDialog):
 
     def 色を表示(self, value):
         self.アクセントカラー = value.lower()
-        for color, button in self.色ボタン.items():
-            selected = color == self.アクセントカラー
-            button.setChecked(selected)
-            button.setIcon(icon("check", "white") if selected else QIcon())
-        self.カスタム.setIcon(icon("circle-dot", value) if value not in self.色ボタン else QIcon())
-        self.色コード.setText(value.upper())
+        色を表示(self.色ボタン, self.カスタム, self.色コード, self.アクセントカラー)
 
     def 色を指定(self):
         color = QColorDialog.getColor(QColor(self.アクセントカラー), self, "アクセントカラーを選択")
@@ -420,7 +418,7 @@ class 設定画面(QDialog):
     def export_settings(self):
         if not self.validate_names():
             return
-        path, _ = QFileDialog.getSaveFileName(self, "個人設定をエクスポート", 個人設定名(), "JSON (*.json)")
+        path, _ = QFileDialog.getSaveFileName(self, "個人設定をエクスポート", 個人設定名(self.names["設定ファイル名"].text().strip()), "JSON (*.json)")
         if path:
             try:
                 startup = self.自動起動.isChecked() if self.自動起動 and self.自動起動.isEnabled() else None

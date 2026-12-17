@@ -167,7 +167,11 @@ class ログ画面(QWidget):
         カーソル.insertText(行[2], 書式)
 
     def 書き出す(self):
-        パス, _ = QFileDialog.getSaveFileName(self, "実行ログを書き出す", "VBA2SRC-log.txt", "テキスト (*.txt)")
+        from ..paths import 出力ファイル名
+
+        設定 = self.ログ.parent().設定
+        名前 = 出力ファイル名("実行ログ", 設定.実行ログ名, ".txt")
+        パス, _ = QFileDialog.getSaveFileName(self, "実行ログを書き出す", str(Path(設定.保存先) / 名前), "テキスト (*.txt)")
         if not パス:
             return
         try:

@@ -199,7 +199,8 @@ def 外観を適用(設定):
         QPushButton:disabled {{ background: {背景}; color: {補助}; border-color: {枠}; }}
         QPushButton#accent:disabled {{ background: {背景}; color: {補助}; border-color: {枠}; }}
         QPushButton#navigation {{ background: transparent; border: none; padding: 0; min-height: 44px; max-height: 44px; }}
-        QPushButton#resetDefaults:hover {{ background: {'#a83242' if ダーク else '#bc2938'}; color: white; }}
+        QLineEdit:disabled {{ background: {背景}; color: {補助}; border-color: {枠}; }}
+        QPushButton#deleteServer:hover:enabled, QPushButton#resetDefaults:hover {{ background: {'#a83242' if ダーク else '#bc2938'}; color: white; }}
         QLineEdit, QPlainTextEdit, QTableView, QListView {{
             background: {面}; border: 1px solid {枠}; border-radius: 8px; padding: 4px;
         }}

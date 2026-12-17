@@ -24,6 +24,19 @@ Git実行ファイル = ""
 比較HTML名 = "比較データ_{YYYYMMDD}_{HHmmss}.html"
 検索フォルダ名 = "検索作業_{YYYYMMDD}_{HHmmss}"
 GitHTML名 = "比較データ_{YYYYMMDD}_{HHmmss}.html"
+テキスト変更前名 = "変更前"
+テキスト変更後名 = "変更後"
+テキストHTML名 = "テキスト比較.html"
+SQL定義フォルダ名 = "SQL定義_{YYYYMMDD}_{HHmmss}"
+SQL定義HTML名 = "SQL定義_{YYYYMMDD}_{HHmmss}.html"
+SQL比較フォルダ名 = "SQL比較_{YYYYMMDD}_{HHmmss}"
+SQL比較HTML名 = "SQL比較_{YYYYMMDD}_{HHmmss}.html"
+権限ログ名 = "権限設定_{YYYYMMDD}_{HHmmss}.txt"
+移行フォルダ名 = "{YYYYMMDD}_{HHmmss}"
+移行Excel名 = "移行対象_{YYYYMMDD}.xlsx"
+移行ひな形名 = "移行ひな形.xlsx"
+実行ログ名 = "VBA2SRC-log.txt"
+設定ファイル名 = "個人設定_{user}_{YYYYMMDD}_{HHmmss}.json"
 
 # ── 4. SQL Server（サンプル。変更後は再ビルド） ───────────────
 # 認証は Windows または SQL。SQL の場合は実行端末の環境変数
@@ -31,8 +44,8 @@ GitHTML名 = "比較データ_{YYYYMMDD}_{HHmmss}.html"
 # 表示名を省略すると接続名と環境名を表示。本番は True のときのみ本番扱い。
 # 実アドレスはGit管理外のAGENTS.mdに置く。ビルド時に接続名で対応付ける。
 SQLサーバー = {
-    "DEV": {"表示名": "DEV 開発", "アドレス": "sql-dev.example.invalid", "認証": "Windows", "証明書を信頼": False},
-    "PRD": {"表示名": "PRD 本番", "アドレス": "sql-prd.example.invalid", "本番": True, "認証": "Windows", "証明書を信頼": False},
+    "DEV": {"表示名": "DEV 開発", "色": "#234bff", "アドレス": "sql-dev.example.invalid", "認証": "Windows", "証明書を信頼": False},
+    "PRD": {"表示名": "PRD 本番", "色": "#ff2438", "アドレス": "sql-prd.example.invalid", "本番": True, "認証": "Windows", "証明書を信頼": False},
 }
 SQL大容量行数 = 1000000
 SQLスキーマ候補 = ["SampleDB.dbo", "SalesDB.sales", "ReportDB.dbo"]

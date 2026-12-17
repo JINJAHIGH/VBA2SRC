@@ -1,6 +1,7 @@
 """ビルド時に取り込んだ接続先と確認条件。"""
 
 import ast
+import re
 from dataclasses import dataclass, field
 
 from ..candidate_config import リテラル定義, 設定を読む
@@ -16,6 +17,13 @@ class Server:
     表示名: str = ""
     ユーザー: str = ""
     保護値: str = field(default="", repr=False)
+    色: str = ""
+
+    def __post_init__(self):
+        if self.色 == "":
+            object.__setattr__(self, "色", "#ff2438" if self.production else "#234bff")
+        elif not isinstance(self.色, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", self.色):
+            raise ValueError("SQLサーバーの色を #RRGGBB 形式で指定してください。")
 
 
 def SQL候補(名前):
@@ -36,7 +44,7 @@ def SQL設定():
     for 名前, 値 in ast.literal_eval(定義).items():
         本番 = 値.get("本番", False)
         表示名 = 値.get("表示名", "").strip() or f"{名前} {'本番' if 本番 else '開発'}"
-        接続 = Server(値["アドレス"].strip(), 本番, 値["証明書を信頼"], 値["認証"], 名前, 表示名)
+        接続 = Server(値["アドレス"].strip(), 本番, 値["証明書を信頼"], 値["認証"], 名前, 表示名, 色=値.get("色", ""))
         if (
             not 接続.server
             or not 名前.replace("-", "_").isidentifier()

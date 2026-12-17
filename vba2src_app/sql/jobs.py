@@ -220,6 +220,7 @@ def start(
     log: Log,
     progress,
     cancel,
+    folder_name=None,
 ) -> StartResult:
     # 大きい表の確かめ直し（confirm_large）は 2 回目なので、名前の誤りや計画の WARN は 1 回目に出してある
     early = _quiet if confirm_large else log
@@ -247,6 +248,7 @@ def start(
     )
     return StartResult(
         summary=runner.run(
-            src, dst, steps, ops, out_dir, log, progress, cancel, unresolved=rejected + unresolved
+            src, dst, steps, ops, out_dir, log, progress, cancel, unresolved=rejected + unresolved,
+            folder_name=folder_name
         )
     )

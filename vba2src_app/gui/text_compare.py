@@ -12,6 +12,7 @@ from ..batch import 抽出項目
 from ..comparison_store import 比較日時を取得, 比較記録
 from ..diff_rows import 差分一覧を取得
 from ..output import テキストを保存
+from ..paths import HTML出力名, 出力ファイル名
 from .batch_window import 一括画面
 from .output_dialog import run_export
 from .syntax import 言語の拡張子
@@ -124,7 +125,11 @@ class テキスト比較(一括画面):
         if not folder:
             return
         出力先 = Path(folder)
-        一覧 = [出力先 / (名前 + 拡張子) for 名前 in ("変更前", "変更後")]
+        設定 = self.アプリ.設定
+        一覧 = [出力先 / 出力ファイル名(名前, 書式, 拡張子)
+              for 名前, 書式 in (("変更前", 設定.テキスト変更前名), ("変更後", 設定.テキスト変更後名))]
+        if 一覧[0] == 一覧[1]:
+            return self.アプリ.状態を表示("変更前と変更後の出力名を別々に設定してください。", 水準="ERROR")
         if any(p.is_dir() for p in 一覧):
             self.アプリ.状態を表示("同じ名前のフォルダがあるため出力できません。", 水準="ERROR")
             return
@@ -163,4 +168,4 @@ class テキスト比較(一括画面):
         def write(root, modules, logs):
             return export_html(root, settings, record, self.比較組, True, self.パス)
 
-        run_export(self.アプリ, True, folder, settings.保存先 or "", "テキスト比較.html", False, write, save_file=True)
+        run_export(self.アプリ, True, folder, settings.保存先 or "", HTML出力名(record.結果[0].パス.name, settings.テキストHTML名), False, write, save_file=True)

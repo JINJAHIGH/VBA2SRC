@@ -12,7 +12,7 @@ from tempfile import NamedTemporaryFile, gettempdir
 from uuid import uuid4
 
 from . import __version__, candidate_config
-from .paths import 安全な保存名, 既定の結果フォルダ名, 日本時間, 結果フォルダ名
+from .paths import 出力ファイル名, 既定の結果フォルダ名, 日本時間, 結果フォルダ名
 
 設定パス = Path(gettempdir()) / "VBA2SRC" / "settings.json"
 
@@ -25,6 +25,19 @@ def 既定名を読む():
         "比較HTML名": "比較データ_{YYYYMMDD}_{HHmmss}.html",
         "検索フォルダ名": "検索作業_{YYYYMMDD}_{HHmmss}",
         "GitHTML名": "比較データ_{YYYYMMDD}_{HHmmss}.html",
+        "テキスト変更前名": "変更前",
+        "テキスト変更後名": "変更後",
+        "テキストHTML名": "テキスト比較.html",
+        "SQL定義フォルダ名": "SQL定義_{YYYYMMDD}_{HHmmss}",
+        "SQL定義HTML名": "SQL定義_{YYYYMMDD}_{HHmmss}.html",
+        "SQL比較フォルダ名": "SQL比較_{YYYYMMDD}_{HHmmss}",
+        "SQL比較HTML名": "SQL比較_{YYYYMMDD}_{HHmmss}.html",
+        "権限ログ名": "権限設定_{YYYYMMDD}_{HHmmss}.txt",
+        "移行フォルダ名": "{YYYYMMDD}_{HHmmss}",
+        "移行Excel名": "移行対象_{YYYYMMDD}.xlsx",
+        "移行ひな形名": "移行ひな形.xlsx",
+        "実行ログ名": "VBA2SRC-log.txt",
+        "設定ファイル名": "個人設定_{user}_{YYYYMMDD}_{HHmmss}.json",
     }
     try:
         config = candidate_config.設定を読む()
@@ -68,8 +81,21 @@ class GUI設定:
     比較HTML名: str = 既定名["比較HTML名"]
     検索フォルダ名: str = 既定名["検索フォルダ名"]
     GitHTML名: str = 既定名["GitHTML名"]
+    テキスト変更前名: str = 既定名["テキスト変更前名"]
+    テキスト変更後名: str = 既定名["テキスト変更後名"]
+    テキストHTML名: str = 既定名["テキストHTML名"]
+    SQL定義フォルダ名: str = 既定名["SQL定義フォルダ名"]
+    SQL定義HTML名: str = 既定名["SQL定義HTML名"]
+    SQL比較フォルダ名: str = 既定名["SQL比較フォルダ名"]
+    SQL比較HTML名: str = 既定名["SQL比較HTML名"]
+    権限ログ名: str = 既定名["権限ログ名"]
+    移行フォルダ名: str = 既定名["移行フォルダ名"]
+    移行Excel名: str = 既定名["移行Excel名"]
+    移行ひな形名: str = 既定名["移行ひな形名"]
+    実行ログ名: str = 既定名["実行ログ名"]
+    設定ファイル名: str = 既定名["設定ファイル名"]
     HTMLを開く: bool = True
-    比較フォルダを開く: bool = False
+    比較フォルダを開く: bool = True
     VBA保存差分を無視: bool = True
     自動更新確認: bool = True
     表の差分のみ: bool = True
@@ -176,8 +202,8 @@ def 設定を保存(設定):
             一時パス.unlink(missing_ok=True)
 
 
-def 個人設定名():
-    return f"個人設定_{安全な保存名(getuser())}_{datetime.now(日本時間):%Y%m%d_%H%M%S}.json"
+def 個人設定名(書式=None):
+    return 出力ファイル名("個人設定", 書式 or 既定名["設定ファイル名"], ".json")
 
 
 def 個人設定を書き出す(path, settings, startup=None, include_passwords=False, *, history=None):
