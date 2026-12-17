@@ -1,5 +1,6 @@
 """SQL Serverの定義取得、比較、権限設定と移行。"""
 
+from datetime import datetime
 from pathlib import Path
 from threading import Event
 
@@ -37,7 +38,7 @@ from ..sql.logfile import LogFile
 from .animated_widgets import タブウィジェット, チェックボックス
 from .color_picker import 接続色
 from .recent import Recent
-from .sql_results import 結果画面
+from .sql_results import 権限比較欄, 結果画面
 from .toast import 画面通知
 from .widgets import スクロール欄, パネル, ページ見出し, ボタン, ラベル, 実行キー, 横並び, 読み込み欄
 
@@ -224,16 +225,26 @@ class SQL画面:
             ボタン("db.スキーマ切替", self.スキーマ切替), ボタン("環境切替", self.環境切替))
         枠.addWidget(self.切替欄)
         self.入力 = オブジェクト入力()
+        self.件数表示 = ラベル("0 件", "muted")
+        self.入力.textChanged.connect(lambda: self.件数表示.setText(f"{len(self.対象())} 件"))
         self.入力.textChanged.connect(self.結果を消す)
         実行キー(self.入力, self.入力を実行)
         枠.addWidget(self.入力, 1)
+        枠.addWidget(self.件数表示)
         self.取得欄, 下 = パネル(余白=0)
         行 = 横並び(下, None)
         if 比較先:
             行.addWidget(ボタン("クリア", self.入力.clear))
         行.addWidget(ボタン("比較実行" if 比較先 else "取得", self.取得, 強調=True))
         枠.addWidget(self.取得欄)
-        self.付与先 = QLineEdit()
+        self.権限ログ = []
+        self.未保存 = False
+        self.ログ出力 = ボタン("ログ出力", self.権限ログを保存)
+        self.ログ出力.setEnabled(False)
+        横並び(self.タブ欄[2], None, self.ログ出力, ボタン("クリア", self.権限クリア))
+        self.既定ロール = ", ".join(SQL候補("SQL優先ロール"))
+        self.付与先 = QLineEdit(self.既定ロール)
+        self.付与先.setAccessibleName("ロール名")
         self.付与先.setPlaceholderText("ロール名（複数はカンマ区切り）")
         self.権限操作 = 選択欄(inspection.操作一覧)
         self.権限 = 選択欄(inspection.権限一覧)
@@ -244,6 +255,7 @@ class SQL画面:
         self.権限試行.setChecked(True)
         横並び(
             self.タブ欄[2],
+            ラベル("ロール名"),
             self.付与先,
             self.権限操作,
             self.権限,
@@ -272,12 +284,14 @@ class SQL画面:
         self.全体配置 = 配置
         self.専用 = 結果画面(self)
         配置.addWidget(self.専用, 1)
+        self.権限比較 = 権限比較欄()
+        配置.addWidget(self.権限比較, 1)
         self.従来, 枠 = パネル(余白=0)
         配置.addWidget(self.従来, 1)
         self.結果欄を作る(枠)
         self.作業欄, 作業 = パネル(余白=0)
         横並び(作業, self.集計, self.進捗, self.停止)
-        if 比較先 and 親:
+        if 親:
             self.作業欄.hide()
             親.statusBar().addPermanentWidget(self.作業欄)
         else:
@@ -458,7 +472,11 @@ class SQL画面:
         self.取得欄.setVisible(番号 < 2)
         self.読込欄.setVisible(番号 < 2)
         self.対象表.setVisible(番号 == 3)
-        self.出力欄.setVisible(番号 in (2, 3))
+        self.出力欄.setVisible(番号 == 3)
+        self.件数表示.setVisible(番号 < 3)
+        self.カード.layout().setSpacing(4 if 番号 == 2 else 9)
+        self.接続行.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+        self.切替欄.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         self.ログ欄.setVisible(番号 == 3)
         self.警告を更新()
         self.結果を消す()
@@ -468,8 +486,9 @@ class SQL画面:
         i = self.タブ.currentIndex()
         self.結果表示中 = 結果
         self.専用.setVisible(結果)
-        self.従来.setVisible(i in (2, 3))
-        self.作業欄.setVisible(i in (2, 3) or bool(self.処理中))
+        self.従来.setVisible(i == 3)
+        self.権限比較.setVisible(i == 2 and bool(self.権限比較.結果))
+        self.作業欄.setVisible(bool(self.処理中))
         self.設定欄.setVisible(i != 4 and not 結果)
         self.条件.setVisible(not 結果)
         self.再操作.setVisible(結果)
@@ -479,9 +498,12 @@ class SQL画面:
         elif self.比較先 is None:
             高さ = self.タブ.tabBar().sizeHint().height() + self.タブ.currentWidget().sizeHint().height()
             self.タブ.setFixedHeight(高さ + 4)
+        self.操作.setMaximumHeight(16777215)
         if i in (2, 3):
             self.設定欄.widget().layout().activate()
-            self.設定欄.setMaximumHeight(self.設定欄.widget().minimumSizeHint().height() + 6)
+            高さ = self.設定欄.widget().minimumSizeHint().height() + 12
+            self.設定欄.setMaximumHeight(高さ)
+            self.操作.setMaximumHeight(self.タブ.height() + 高さ + 12)
         else:
             self.設定欄.setMaximumHeight(16777215)
         self.全体配置.setStretchFactor(self.操作, 1 if i in (0, 1, 4) and not 結果 else 0)
@@ -649,6 +671,8 @@ class SQL画面:
             self.出力.setText(先)
 
     def 記録(self, 種類, 本文):
+        if self.タブ.currentIndex() == 2 and self.処理中:
+            self.権限ログ.append(f"[{種類}] {本文}")
         self.記録先.write(種類, 本文)
         if self.親:
             self.親.実行ログ.書く("SQL", 本文, 種類)
@@ -711,13 +735,71 @@ class SQL画面:
             == QMessageBox.StandardButton.Yes
         )
 
+    def 権限クリア(self):
+        if self.未保存 and QMessageBox.question(
+            self.画面, "権限設定のクリア", "未保存の権限ログがあります。保存せずにクリアしますか？",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+        ) != QMessageBox.Yes:
+            return
+        self.権限比較.表示([], "")
+        self.権限ログ.clear()
+        self.ログ出力.setEnabled(False)
+        self.未保存 = False
+        self.付与先.setText(self.既定ロール)
+        self.権限操作.setCurrentIndex(0)
+        self.権限.setCurrentIndex(0)
+        self.権限試行.setChecked(True)
+        self.入力.clear()
+        self.元.setCurrentIndex(next((i for i, s in enumerate(self.接続先) if not s.production), 0))
+        self.通知を消す()
+        if self.親 and not self.親.処理中:
+            self.親.statusBar().clearMessage()
+
+    def 権限ログを保存(self):
+        設定 = self.親.設定 if self.親 else GUI設定()
+        名前 = 出力ファイル名(self.権限ログ元, 設定.権限ログ名, ".txt")
+        先, _ = QFileDialog.getSaveFileName(
+            self.画面, "権限ログを保存", str(Path(設定.保存先 or self.保存先) / 名前), "テキスト (*.txt)"
+        )
+        if not 先:
+            return
+        try:
+            Path(先).write_text("\n".join(self.権限ログ) + "\n", encoding="utf-8-sig", newline="\r\n")
+        except OSError as e:
+            return self.記録("ERROR", f"権限ログを保存できません。{e}")
+        self.未保存 = False
+        self.通知.表示(f"権限ログを保存しました。 {先}", "INFO")
+
+    def 権限完了(self, 結果, 中止):
+        self.権限比較.表示(結果, self.権限条件)
+        for 行 in 結果:
+            後 = "変更後（試行・未反映）" if 行.判定 == "ROLLBACK" else "変更後"
+            self.権限ログ.append(f"\n{行.名前}　{行.判定}　{行.詳細}")
+            for 名, 表 in (("変更前", 行.変更前), (後, 行.変更後)):
+                self.権限ログ.extend((名, "未取得" if 表 is None else snapshot.本文(表)))
+        self.未保存 = True
+        self.ログ出力.setEnabled(True)
+        失敗 = sum(r.判定 == "エラー" for r in 結果)
+        状態 = "中止" if 中止 else "完了" if 結果 else "失敗"
+        文 = f"権限設定{状態}　{len(結果)} 件（エラー {失敗} 件）"
+        if self.権限試行.isChecked():
+            文 += "　dry-run・未反映"
+        self.権限ログ.append(文)
+        self.記録("INFO", 文)
+        self.通知.表示(文, "WARNING" if 中止 or 失敗 or not 結果 else "INFO")
+        if self.親 and not self.親.処理中:
+            self.親.statusBar().clearMessage()
+
     def 権限変更(self):
+        if self.処理中:
+            return
+
         元 = self.接続先[self.元.currentIndex()]
         行 = self.対象()
         相手 = self.付与先.text().strip()
         操作, 権限 = self.権限操作.currentText(), self.権限.currentText()
         試行 = self.権限試行.isChecked()
-        先 = Path(self.出力.text().strip() or self.保存先 / "out")
+        先 = self.保存先 / "out"
         if not 行 or not 相手:
             return self.記録("WARN", "オブジェクト名と権限の付与先を入力してください。")
         if 権限 == "標準一括" and not 試行:
@@ -733,6 +815,10 @@ class SQL画面:
             ):
                 return
         if self.確認(元, f"{len(行)}件  {操作}  {権限}  /  {相手}", 試行):
+            self.権限ログ元 = 行[0]
+            試行表示 = "dry-run" if 試行 else "反映"
+            self.権限条件 = f"{元.表示名}　{操作} {権限}　{相手}　{試行表示}"
+            self.権限ログ.append(f"\n{datetime.now():%Y/%m/%d %H:%M:%S}　{self.権限条件}")
             self.開始(lambda log, c, p: inspection.権限を設定(元, 行, 相手, 操作, 権限, 試行, 先, log, c, p))
 
     def 移行(self, 確認のみ):
@@ -770,8 +856,9 @@ class SQL画面:
         self.結果を消す()
         self.通知を消す()
         self.操作.setEnabled(False)
-        if self.比較先 and self.親 and not self.親.処理中:
-            self.親.statusBar().clearMessage()
+        if self.親 and not self.親.処理中:
+            self.親.statusBar().showMessage(self.タブ.tabText(self.タブ.currentIndex()) + " を開始…")
+        self.集計.setVisible(self.タブ.currentIndex() == 3 or not self.親)
         self.集計.setText("比較中…" if self.比較先 else "処理中…")
         self.作業欄.show()
         self.専用.setEnabled(False)
@@ -787,6 +874,8 @@ class SQL画面:
         self.処理中.start()
 
     def 進捗を更新(self, 済, 全体, 名前):
+        if self.親 and not self.親.処理中:
+            self.親.statusBar().showMessage(f"{self.タブ.tabText(self.タブ.currentIndex())}　{済} / {全体}　{名前}")
         self.進捗.setRange(0, 全体)
         self.進捗.setValue(済)
         self.進捗.setToolTip(名前)
@@ -806,9 +895,14 @@ class SQL画面:
         self.進捗.hide()
         self.操作.setEnabled(True)
         self.専用.setEnabled(True)
-        self.作業欄.setVisible(self.タブ.currentIndex() >= 2)
+        self.集計.show()
+        self.作業欄.hide()
+        if self.親 and not self.親.処理中:
+            self.親.statusBar().clearMessage()
         self.集計.setText("結果")
         値 = 処理.結果
+        if self.タブ.currentIndex() == 2:
+            self.権限完了(値 or [], 処理.中止.is_set())
         if self.タブ.currentIndex() < 2:
             件数 = len(値 or [])
             失敗 = sum(any("取得エラー.txt" in r[k]["ファイル"] for k in ("基準", "比較対象") if k in r)
@@ -830,6 +924,8 @@ class SQL画面:
             return
         if self.接続変更:
             self.接続を更新()
+            return
+        if self.タブ.currentIndex() == 2:
             return
         if 処理.中止.is_set():
             return self.記録("WARN", "処理を停止しました。")
@@ -867,6 +963,7 @@ class SQL画面:
             詳細 = "  ".join(f"{k} {件数.count(k)}" for k in dict.fromkeys(件数))
             self.集計.setText(f"{len(値)}件  {詳細}")
             self.記録("INFO", self.集計.text())
+            self.通知.表示(self.集計.text(), "INFO")
             if 値:
                 self.一覧.setCurrentCell(0, 0)
 

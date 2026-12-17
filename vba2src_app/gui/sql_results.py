@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
     QHeaderView,
+    QListWidget,
     QMenu,
     QSplitter,
     QTableWidget,
@@ -111,6 +112,74 @@ def 種別アイコン(種類):
     p.drawText(絵.rect(), Qt.AlignCenter, 種類)
     p.end()
     return QIcon(絵)
+
+
+def 表を揃える(列, 値):
+    キー = 列[0]
+    順 = list(dict.fromkeys(r[キー] for 行 in 値 for r in 行))
+    for i, 行 in enumerate(値):
+        辞書 = {r[キー]: r for r in 行}
+        値[i] = [辞書.get(k, {}) for k in 順]
+    return {i for i, (a, b) in enumerate(zip(*値)) if a != b}
+
+
+class 権限比較欄(QWidget):
+    def __init__(self):
+        super().__init__()
+        配置 = QVBoxLayout(self)
+        配置.setContentsMargins(0, 0, 0, 0)
+        self.説明 = ラベル("", "muted")
+        self.説明.setTextFormat(Qt.PlainText)
+        self.説明.setWordWrap(True)
+        配置.addWidget(self.説明)
+        分割 = QSplitter()
+        配置.addWidget(分割, 1)
+        self.一覧 = QListWidget()
+        self.一覧.currentRowChanged.connect(self.描画)
+        分割.addWidget(self.一覧)
+        self.表 = []
+        for 名前 in ("変更前", "変更後"):
+            枠, 中 = パネル(余白=0)
+            表 = SQL表()
+            見出し = ラベル(名前, "section")
+            横並び(中, 見出し, None, ボタン("コピー", lambda _, t=表: t.コピー(True, True)))
+            中.addWidget(表)
+            self.表.append((見出し, 表))
+            分割.addWidget(枠)
+        分割.setSizes([210, 420, 420])
+        for 方向 in ("verticalScrollBar", "horizontalScrollBar"):
+            a, b = [getattr(t, 方向)() for _, t in self.表]
+            a.valueChanged.connect(b.setValue)
+            b.valueChanged.connect(a.setValue)
+        self.表示([], "")
+
+    def 表示(self, 結果, 条件):
+        self.結果 = 結果
+        self.条件 = 条件
+        self.一覧.clear()
+        self.一覧.addItems([f"{r.判定}　{r.名前}" for r in 結果])
+        self.setVisible(bool(結果))
+        if 結果:
+            self.一覧.setCurrentRow(0)
+        else:
+            self.説明.clear()
+            for _, 表 in self.表:
+                表.setRowCount(0)
+
+    def 描画(self, i):
+        if i < 0:
+            return
+        行 = self.結果[i]
+        self.説明.setText(f"{self.条件}　{行.名前}　{行.判定}　{行.詳細}")
+        値 = [行.変更前 or [], 行.変更後 or []]
+        列 = report.見出し("権限.json", 値[0] + 値[1])
+        表を揃える(列, 値)
+        for n, (見出し, 表) in enumerate(self.表):
+            名前 = ("変更前", "変更後（試行・未反映）" if 行.判定 == "ROLLBACK" else "変更後")[n]
+            取得済み = (行.変更前, 行.変更後)[n] is not None
+            見出し.setText(名前 if 取得済み else 名前 + "（未取得）")
+            色 = QColor(20, 176, 110, 55) if n else QColor(230, 80, 77, 55)
+            表.設定(列, 値[n] if 取得済み else [], 値[1-n] if 行.変更後 is not None else None, 色)
 
 
 class 結果画面(QWidget):
@@ -447,12 +516,7 @@ class 結果画面(QWidget):
             self.差分.別窓ボタン.setEnabled(True)
             列 = report.見出し(名, sum(値, []))
             if self.比較:
-                キー = 列[0]
-                順 = list(dict.fromkeys(r[キー] for 行 in 値 for r in 行))
-                for i, 行 in enumerate(値):
-                    辞書 = {r[キー]: r for r in 行}
-                    値[i] = [辞書.get(k, {}) for k in 順]
-                self.変更行 = {i for i, (a, b) in enumerate(zip(*値)) if a != b}
+                self.変更行 = 表を揃える(列, 値)
             for i, x in enumerate(資料):
                 _, 名前, 表 = self.欄[i]
                 名前.setText((("基準  ", "比較対象  ")[i] if self.比較 else "") + x["名前"])

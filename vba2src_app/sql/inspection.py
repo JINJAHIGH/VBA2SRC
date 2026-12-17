@@ -3,7 +3,7 @@
 from contextlib import closing
 from dataclasses import dataclass, replace
 
-from . import apply, catalog, db, jobs, scripter
+from . import apply, catalog, db, jobs, scripter, snapshot
 from .names import parse_name, quote
 from .rows import TargetRow
 
@@ -57,12 +57,24 @@ def 権限文(接続, 対象, 付与先, 操作, 権限):
     return f"{操作} {権限} ON OBJECT::{対象.src.two_part()} {前置詞} {', '.join(相手)};"
 
 
+@dataclass
+class 権限結果:
+    名前: str
+    種別: str = "?"
+    判定: str = "エラー"
+    変更前: list | None = None
+    変更後: list | None = None
+    詳細: str = ""
+
+
 def 権限を設定(サーバー, 入力, 付与先, 操作, 権限, 試行, 保存先, ログ, 中止, 進捗):
     フォルダ = jobs.runner._run_folder(保存先)
     結果 = []
     for 番号, 行 in enumerate(入力, 1):
         if 中止.is_set():
             break
+        項目 = 権限結果(行)
+        結果.append(項目)
         進捗(番号, len(入力), 行)
         try:
             名前 = parse_name(行)
@@ -71,19 +83,29 @@ def 権限を設定(サーバー, 入力, 付与先, 操作, 権限, 試行, 保
                 if not 一覧:
                     raise ValueError(" / ".join(失敗))
                 対象 = 一覧[0]
+                項目.種別 = 接続.cursor().execute(
+                    "SELECT type FROM sys.objects WHERE object_id=?", 対象.object_id
+                ).fetchone()[0].strip()
+                項目.変更前 = snapshot.権限表(接続, 対象, 項目.種別)
                 文 = 権限文(接続, 対象, 付与先, 操作, 権限)
                 退避 = apply._write_backup(フォルダ, 対象, scripter.script_for(接続, 対象))
                 ログ("INFO", f"{サーバー.server}  {行}  {文}  退避先 {退避}")
+                if 中止.is_set():
+                    項目.判定 = "中止"
+                    break
                 接続.cursor().execute(文)
+                # 試行時も同じトランザクションで変更後を読み、取得に失敗した変更は確定しない。
+                変更後 = snapshot.権限表(接続, 対象, 項目.種別)
                 if 試行 or 中止.is_set():
                     接続.rollback()
                     判定 = "ROLLBACK"
                 else:
                     接続.commit()
                     判定 = "反映済み"
+                項目.判定 = 判定
+                項目.変更後 = 変更後
                 ログ("INFO", 行 + " " + 判定)
-                結果.append(表示結果(行, 対象.kind, 判定, {"権限SQL": 文}))
         except Exception as 例外:
             ログ("ERROR", f"{行}  {例外}")
-            結果.append(表示結果(行, "", "エラー", {"詳細": str(例外)}))
+            項目.詳細 = str(例外)
     return 結果
