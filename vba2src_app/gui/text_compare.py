@@ -3,15 +3,18 @@
 from dataclasses import replace
 from difflib import SequenceMatcher
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFileDialog, QMessageBox, QVBoxLayout, QWidget
 
 from ..batch import 抽出項目
 from ..comparison_store import 比較日時を取得, 比較記録
 from ..diff_rows import 差分一覧を取得
+from ..output import テキストを保存
 from .batch_window import 一括画面
 from .output_dialog import run_export
+from .syntax import 言語の拡張子
 from .widgets import ボタン
 
 
@@ -28,7 +31,7 @@ class テキスト比較(一括画面):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         self.クリアボタン = ボタン("クリア", self.クリア)
-        self.比較画面を作成(layout, 一時=True)
+        self.比較画面を作成(layout, 一時=True, テキスト出力=self.ファイルを出力)
         self.差分一覧.hide()
         self.全件.setChecked(False)
         self.差分.表示を切り替える()
@@ -111,6 +114,42 @@ class テキスト比較(一括画面):
         self.差分一覧.更新([(self.パス, self.パス.name, self.比較ファイル[self.パス].状態, None)])
         self.差分を表示(self.パス)
         self.コメント一覧を更新()
+
+    def ファイルを出力(self, folder=None):
+        self.更新確定()
+        拡張子 = 言語の拡張子(self.差分.言語.text())
+        本文 = [欄.toPlainText() for 欄 in self.入力]
+        if folder is None:
+            folder = QFileDialog.getExistingDirectory(self, "出力先フォルダを選択", self.アプリ.設定.保存先 or "")
+        if not folder:
+            return
+        出力先 = Path(folder)
+        一覧 = [出力先 / (名前 + 拡張子) for 名前 in ("変更前", "変更後")]
+        if any(p.is_dir() for p in 一覧):
+            self.アプリ.状態を表示("同じ名前のフォルダがあるため出力できません。", 水準="ERROR")
+            return
+        既存 = [p for p in 一覧 if p.exists()]
+        if 既存:
+            名前 = "\n".join(p.name for p in 既存)
+            if QMessageBox.question(self, "上書きの確認", f"次のファイルを上書きしますか？\n{名前}",
+                                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+                return
+
+        def 保存():
+            # 両方の書き込みが終わってから配置。確認後に作られたファイルは上書きしない。
+            with TemporaryDirectory(dir=出力先) as 作業:
+                for パス, 内容 in zip(一覧, 本文, strict=True):
+                    テキストを保存(Path(作業) / パス.name, 内容)
+                for パス in 一覧:
+                    一時 = Path(作業) / パス.name
+                    if パス in 既存:
+                        一時.replace(パス)
+                    else:
+                        一時.rename(パス)
+            return 出力先
+
+        self.アプリ.処理を開始("テキストを出力しています…", 保存,
+                         lambda path: self.アプリ.状態を表示(f"出力しました。 {path}", 通知=True))
 
     def HTMLを出力(self, folder=None):
         from ..comparison_export import export_html

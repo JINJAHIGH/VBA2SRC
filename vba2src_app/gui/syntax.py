@@ -47,6 +47,12 @@ for 分類, (明, 暗) in 追加色.items():
 
 
 
+def 言語の拡張子(言語):
+    if 言語 in 追加言語:
+        return 追加言語[言語][1].split()[0]
+    return {"VBA": ".bas", "SQL": ".sql", "JSON": ".json"}.get(言語, ".txt")
+
+
 def 言語を判定(パス, 本文):
     if パス:
         パス = Path(パス)
