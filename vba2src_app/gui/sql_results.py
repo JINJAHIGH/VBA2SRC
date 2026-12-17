@@ -158,6 +158,9 @@ class 権限比較欄(QWidget):
         self.条件 = 条件
         self.一覧.clear()
         self.一覧.addItems([f"{r.判定}　{r.名前}" for r in 結果])
+        for i in range(self.一覧.count()):
+            item = self.一覧.item(i)
+            item.setToolTip(item.text())
         self.setVisible(bool(結果))
         if 結果:
             self.一覧.setCurrentRow(0)
@@ -179,7 +182,11 @@ class 権限比較欄(QWidget):
             取得済み = (行.変更前, 行.変更後)[n] is not None
             見出し.setText(名前 if 取得済み else 名前 + "（未取得）")
             色 = QColor(20, 176, 110, 55) if n else QColor(230, 80, 77, 55)
-            表.設定(列, 値[n] if 取得済み else [], 値[1-n] if 行.変更後 is not None else None, 色)
+            表.設定(列, 値[n] if 取得済み else [], 値[1 - n] if 行.変更後 is not None else None, 色)
+        for i in range(len(列)):
+            幅 = max(表.columnWidth(i) for _, 表 in self.表)
+            for _, 表 in self.表:
+                表.setColumnWidth(i, 幅)
 
 
 class 結果画面(QWidget):

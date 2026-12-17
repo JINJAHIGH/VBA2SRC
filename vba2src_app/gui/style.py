@@ -222,6 +222,7 @@ def 外観を適用(設定):
         QTabWidget::pane {{ border: none; background: transparent; }}
         QTabBar {{ background: transparent; border: none; }}
         QTabBar::tab {{ color: {補助}; background: transparent; border: none; padding: 8px 15px; }}
+        QTabBar#compareTabs::tab {{ padding: 8px 24px; }}
         QTabBar::tab:hover {{ color: {文字}; }}
         QTabBar::tab:selected {{ color: {文字}; font-weight: 700; }}
         QTabBar::tab:disabled {{ color: {補助}; }}

@@ -64,7 +64,8 @@ class 設定画面(QDialog):
         タブ.addTab(スクロール欄(外観), "外観")
         from .sql_settings import SQL設定欄
         self.SQL = SQL設定欄()
-        タブ.addTab(スクロール欄(self.SQL), "SQL")
+        self.SQLページ = スクロール欄(self.SQL)
+        タブ.addTab(self.SQLページ, "SQL")
         解析, 解析内容 = パネル(余白=18)
         タブ.addTab(スクロール欄(解析), "出力")
         history, panel = パネル(余白=20)
@@ -476,7 +477,7 @@ class 設定画面(QDialog):
         try:
             設定 = self.入力値()
         except ValueError as 例外:
-            self.タブ.setCurrentWidget(self.SQL)
+            self.タブ.setCurrentWidget(self.SQLページ)
             self.エラーを表示(str(例外))
             return
         try:

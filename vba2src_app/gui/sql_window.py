@@ -242,6 +242,7 @@ class SQL画面:
         行.addWidget(ボタン("比較実行" if 比較先 else "取得", self.取得, 強調=True))
         枠.addWidget(self.取得欄)
         self.権限ログ = []
+        self.権限条件 = self.権限ログ元 = ""
         self.未保存 = False
         self.ログ出力 = ボタン("ログ出力", self.権限ログを保存)
         self.ログ出力.setEnabled(False)
@@ -290,6 +291,8 @@ class SQL画面:
         配置.addWidget(self.専用, 1)
         self.権限比較 = 権限比較欄()
         配置.addWidget(self.権限比較, 1)
+        self.余白 = QWidget()
+        配置.addWidget(self.余白, 1)
         self.従来, 枠 = パネル(余白=0)
         配置.addWidget(self.従来, 1)
         self.結果欄を作る(枠)
@@ -494,6 +497,7 @@ class SQL画面:
         self.専用.setVisible(結果)
         self.従来.setVisible(i == 3)
         self.権限比較.setVisible(i == 2 and bool(self.権限比較.結果))
+        self.余白.setVisible(i == 2 and not self.権限比較.結果)
         self.作業欄.setVisible(bool(self.処理中))
         self.設定欄.setVisible(i != 4 and not 結果)
         self.条件.setVisible(not 結果)
@@ -750,6 +754,7 @@ class SQL画面:
         ) != QMessageBox.Yes:
             return
         self.権限比較.表示([], "")
+        self.余白.show()
         self.権限条件 = self.権限ログ元 = ""
         self.設定欄.verticalScrollBar().setValue(0)
         self.権限ログ.clear()
@@ -774,7 +779,8 @@ class SQL画面:
         if not 先:
             return
         try:
-            Path(先).write_text("\n".join(self.権限ログ) + "\n", encoding="utf-8-sig", newline="\r\n")
+            本文 = "\n".join(self.権限ログ).strip() + "\n"
+            Path(先).write_text(本文.replace("\r\n", "\n"), encoding="utf-8-sig", newline="\r\n")
         except OSError as e:
             return self.記録("ERROR", f"権限ログを保存できません。{e}")
         self.未保存 = False
@@ -782,6 +788,7 @@ class SQL画面:
 
     def 権限完了(self, 結果, 中止):
         self.権限比較.表示(結果, self.権限条件)
+        self.余白.setVisible(not 結果)
         for 行 in 結果:
             後 = "変更後（試行・未反映）" if 行.判定 == "ROLLBACK" else "変更後"
             self.権限ログ.append(f"\n{行.名前}　{行.判定}　{行.詳細}")
@@ -866,9 +873,10 @@ class SQL画面:
         self.結果を消す()
         self.通知を消す()
         self.操作.setEnabled(False)
+        self.権限比較.setEnabled(False)
         if self.親 and not self.親.処理中:
             self.親.statusBar().showMessage(self.タブ.tabText(self.タブ.currentIndex()) + " を開始…")
-        self.集計.setVisible(self.タブ.currentIndex() == 3 or not self.親)
+        self.集計.setVisible(not self.親)
         self.集計.setText("比較中…" if self.比較先 else "処理中…")
         self.作業欄.show()
         self.専用.setEnabled(False)
@@ -904,6 +912,7 @@ class SQL画面:
         self.停止.hide()
         self.進捗.hide()
         self.操作.setEnabled(True)
+        self.権限比較.setEnabled(True)
         self.専用.setEnabled(True)
         self.集計.show()
         self.作業欄.hide()

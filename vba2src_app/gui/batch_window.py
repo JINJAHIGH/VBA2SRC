@@ -82,6 +82,7 @@ class 一括画面(QWidget):
         else:
             from .sql_window import SQL画面
 
+            self.タブ.tabBar().setObjectName("compareTabs")
             self.ファイルページ = QStackedWidget()
             self.ファイルページ.addWidget(条件)
             self.ファイルページ.addWidget(self.結果プレースホルダー)
