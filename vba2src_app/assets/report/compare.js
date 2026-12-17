@@ -128,7 +128,7 @@ function setupReport(report, links, refresh) {
     visible?.animate([{outline:'2px solid var(--rv-accent)'},{outline:'2px solid transparent'}],1500);
     counter.textContent=match+' / '+hits.length;
   }
-  find.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)next()};
+  find.onkeydown=e=>{if(e.ctrlKey&&e.key==='Enter'&&!e.isComposing)next()};
   button(fullSearch,'次を検索',next);
   button(options,'解除',()=>{query=code=path.value=find.value=status.value=counter.textContent='';groups.forEach(check=>check(true));order.selectedIndex=1;order.onchange()});
   function modal(title){

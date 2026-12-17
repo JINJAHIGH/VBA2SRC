@@ -56,7 +56,7 @@
         page=6;render(rows[i][0],q);
       });
     }
-    find.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)runSearch()};
+    find.onkeydown=e=>{if(e.ctrlKey&&e.key==='Enter'&&!e.isComposing)runSearch()};
     button(bar,'検索',runSearch);
     const layout=add(root,'div',null,'rv-layout');
     nav=add(layout,'aside',null,'rv-tabs');
@@ -130,7 +130,7 @@
       pre.append(fragment);if(query)jump(0);else count.textContent='';
     }
     find.value=q;paint(q);
-    find.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)jump(current+1)};
+    find.onkeydown=e=>{if(e.ctrlKey&&e.key==='Enter'&&!e.isComposing)jump(current+1)};
   }
   function render(path,query){
     buttons(nav,pages,page,i=>{page=i;render()});

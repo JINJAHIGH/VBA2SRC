@@ -4,7 +4,7 @@ from PySide6.QtWidgets import QLineEdit, QListWidget, QVBoxLayout, QWidget
 
 from ..candidate_config import 候補設定エラー, 既定候補を読む
 from ..console import 表示値
-from .widgets import ボタン, ラベル, 横並び
+from .widgets import ボタン, ラベル, 実行キー, 横並び
 
 
 class 候補設定(QWidget):
@@ -20,6 +20,7 @@ class 候補設定(QWidget):
         self.入力 = QLineEdit()
         self.入力.setPlaceholderText("候補の入力・編集")
         配置.addWidget(self.入力)
+        実行キー(self.入力, lambda: self.更新() if self.一覧.currentRow() >= 0 else self.追加())
         self.一覧.currentRowChanged.connect(self.選択を反映)
         横並び(配置, ボタン("追加", self.追加), ボタン("更新", self.更新),
              ボタン("削除", self.削除), ボタン("リセット", self.初期化), None)

@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QInputDialog,
     QLabel,
+    QLineEdit,
     QPushButton,
     QTabWidget,
     QToolTip,
@@ -80,18 +81,25 @@ class 画面履歴(QObject):
 
     def eventFilter(self, obj, event):
         kind = event.type()
-        # 入力欄で処理されずダイアログまで届いたEnterで既定ボタンを押さない。
-        if (kind == QEvent.Type.KeyPress and isinstance(obj, (QDialog, QPushButton))
-                and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
-                and not isinstance(obj.window(), QFileDialog) and self.window.isAncestorOf(obj)):
-            if (isinstance(obj, QInputDialog) and not event.isAutoRepeat()
-                    and event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier == Qt.KeyboardModifier.ControlModifier):
-                obj.accept()
-            event.accept()
-            return True
+        # 標準の入力・確認ダイアログも、Enterで既定ボタンを押さない。
+        if (kind == QEvent.Type.KeyPress and isinstance(obj, (QDialog, QPushButton, QLineEdit, QComboBox))
+                and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)):
+            dialog = obj.window()
+            if isinstance(dialog, QDialog) and not isinstance(dialog, QFileDialog):
+                owner = dialog.parentWidget()
+                while owner and owner is not self.window:
+                    owner = owner.parentWidget()
+                if owner and isinstance(dialog, QInputDialog) and isinstance(obj, (QLineEdit, QComboBox)):
+                    if (not event.isAutoRepeat() and event.modifiers() & ~Qt.KeypadModifier == Qt.ControlModifier):
+                        dialog.accept()
+                    event.accept()
+                    return True
+                if owner and isinstance(obj, (QDialog, QPushButton)):
+                    event.accept()
+                    return True
         if obj is self.pages and kind in (QEvent.Type.Resize, QEvent.Type.Show):
             self.配置()
-        elif kind == QEvent.Type.Enter and isinstance(obj, (QAbstractButton, QComboBox, QDialog, QFileDialog, QInputDialog, QLabel, QPushButton)) and obj.toolTip():
+        elif kind == QEvent.Type.Enter and isinstance(obj, (QAbstractButton, QComboBox, QLabel)) and obj.toolTip():
             QToolTip.showText(QCursor.pos(), obj.toolTip(), obj)
         elif kind == QEvent.Type.MouseButtonPress and isinstance(obj, QWidget) and obj.window() is self.window:
             if event.button() in (Qt.MouseButton.BackButton, Qt.MouseButton.ForwardButton):

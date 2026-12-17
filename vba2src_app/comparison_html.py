@@ -909,10 +909,10 @@ function initComparison(report) {
         field = document.createElement('input');
         field.type = 'search';
         field.className = 'file-search';
-        field.placeholder = '検索して Enter';
+        field.placeholder = '検索して Ctrl+Enter';
         field.onkeydown = e => {
           if(e.key==='Escape') field.remove();
-          if(e.key!=='Enter'||e.isComposing||!field.value)return;
+          if(e.key!=='Enter'||!e.ctrlKey||e.isComposing||!field.value)return;
           const hits = [...article.querySelectorAll('td.code code')].filter(c =>
             c.textContent.toLowerCase().includes(field.value.toLowerCase()) && c.getClientRects().length);
           const hit = hits.find(c => c.getBoundingClientRect().top > innerHeight/2+2) || hits[0];

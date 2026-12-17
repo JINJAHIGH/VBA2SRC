@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..comparison_store import 日本日時を表示, 比較日時を取得, 行コメント
-from .widgets import ボタン, ラベル, 横並び, 読み取り欄
+from .widgets import ボタン, ラベル, 実行キー, 横並び, 読み取り欄
 
 
 def 作者と日時(コメント):
@@ -271,16 +271,8 @@ class コメント画面(QDialog):
         登録.setToolTip("コメントを保存します（Ctrl+Enter）。")
         横並び(配置, 削除, None, 閉じる, 登録)
         配置.addWidget(ラベル("Ctrl + Enter でコメントを送信", "hint"))
-        self.本文.installEventFilter(self)
+        実行キー(self.本文, 登録.click)
         self.本文.setFocus()
-
-    def eventFilter(self, obj, event):
-        if (event.type() == QEvent.Type.KeyPress and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
-                and event.modifiers() & Qt.KeyboardModifier.ControlModifier):
-            if not event.isAutoRepeat():
-                self.入力を保存()
-            return True
-        return super().eventFilter(obj, event)
 
     def 入力を保存(self):
         本文 = self.本文.toPlainText()
