@@ -2,7 +2,6 @@
 
 from contextlib import closing
 from dataclasses import dataclass, field
-from operator import itemgetter
 
 from .names import quote
 
@@ -67,13 +66,16 @@ def _rows(cursor, table, types, keys, cancel):
     values = {name: _expression(name, kind) for name, kind, _ in types}
     # 両側で同じバイト順にする。主キーがなければ全列で整列し、重複も1行ずつ消し込む。
     order = [f"CONVERT(varbinary(max), {values[k]})" for k in keys or values]
-    positions = ", ".join(str(i + 1) for i in range(len(order)))
-    cursor.execute(f"SELECT {', '.join([*order, *values.values()])} FROM {table.two_part()} ORDER BY {positions}")
+    # SQL Server では末尾の 0x00 だけが異なるバイト列が同順位になる。長さも使って順序を一意にする。
+    positions = ", ".join(f"{i}, DATALENGTH({expr})" for i, expr in enumerate(order, 1))
+    cursor.execute(
+        f"SELECT {', '.join([*order, *values.values()])} FROM {table.two_part()} ORDER BY {positions}"
+    )
     for row in cursor:
         if cancel and cancel.is_set():
             return
-        key = tuple((v is not None, v) for v in row[:len(order)])
-        yield key, tuple(row[len(order):])
+        key = tuple((v is not None, v) for v in row[: len(order)])
+        yield key, tuple(row[len(order) :])
 
 
 def _compare(result, source, destination, cancel):
@@ -96,7 +98,7 @@ def compare(sconn, dconn, target, types, exists, cancel=None):
     keys = _primary_key(sconn, target.src)
     if exists and keys and set(keys) != set(_primary_key(dconn, target.dst)):
         keys = []
-    result = DataDiff(list(map(itemgetter(0), types)), keys)
+    result = DataDiff([name for name, _, _ in types], keys)
     with closing(sconn.cursor()) as sc, closing(dconn.cursor()) as dc:
         source = _rows(sc, target.src, types, keys, cancel)
         destination = _rows(dc, target.dst, types, keys, cancel) if exists else iter(())

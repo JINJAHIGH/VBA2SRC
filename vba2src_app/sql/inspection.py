@@ -27,14 +27,6 @@ def 環境名(入力, 選択):
     return replace(名前, name=接頭辞 + 本体)
 
 
-@dataclass
-class 表示結果:
-    名前: str
-    種類: str
-    判定: str
-    内容: dict[str, str]
-
-
 def 権限文(接続, 対象, 付与先, 操作, 権限):
     if not 付与先 or 操作 not in 操作一覧 or 権限 not in 権限一覧:
         raise ValueError("付与先・操作・権限を確認してください。")

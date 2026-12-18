@@ -122,9 +122,7 @@ def _inspect(item, conns, t, limit, cancel):
     dconn = conns.get("dst", t.dst.db)
     state = apply.comparison_state(sconn, dconn, t)
     name = t.dst.two_part()
-    item["before"] = sqltext.normalize(
-        (state.dst_def or "") + scripter.grants_script(state.dst_perms, name)
-    )
+    item["before"] = sqltext.normalize((state.dst_def or "") + scripter.grants_script(state.dst_perms, name))
     item["after"] = sqltext.normalize(state.src_def + scripter.grants_script(state.src_perms, name))
     warnings = item["warnings"]
     if state.foreign:
@@ -155,8 +153,9 @@ def _inspect(item, conns, t, limit, cancel):
         item["diff"] = "同一"
 
 
-def preview(connect, src: Server, dst: Server, raw_rows: list, limit: int, log: Log,
-            cancel=None, progress=None) -> PreviewResult:
+def preview(
+    connect, src: Server, dst: Server, raw_rows: list, limit: int, log: Log, cancel=None, progress=None
+) -> PreviewResult:
     if dst.production:
         return PreviewResult(False, "本番サーバーは移行先に指定できません。")
     rows, _ = parse_rows(raw_rows, log)
@@ -174,6 +173,8 @@ def preview(connect, src: Server, dst: Server, raw_rows: list, limit: int, log: 
             if progress:
                 progress(i, len(targets), t.src.display())
             item = _base_item(src, dst, t)
+            if src.server.strip().casefold() == dst.server.strip().casefold() and t.src == t.dst:
+                item["warnings"].append("移行元と移行先が同じオブジェクトです")
             try:
                 _inspect(item, conns, t, limit, cancel)
             except Exception as e:  # ほかの対象と取得済みの定義は表示する
@@ -245,7 +246,15 @@ def start(
     )
     return StartResult(
         summary=runner.run(
-            src, dst, steps, ops, out_dir, log, progress, cancel, unresolved=rejected + unresolved,
-            folder_name=folder_name
+            src,
+            dst,
+            steps,
+            ops,
+            out_dir,
+            log,
+            progress,
+            cancel,
+            unresolved=rejected + unresolved,
+            folder_name=folder_name,
         )
     )
