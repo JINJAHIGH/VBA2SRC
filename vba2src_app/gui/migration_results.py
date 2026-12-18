@@ -73,6 +73,7 @@ class 移行比較欄(QWidget):
         データ, 枠 = パネル(余白=6)
         self.タブ.addTab(データ, "データ差分")
         self.件数内訳 = ラベル("", "section")
+        self.件数内訳.setWordWrap(True)
         枠.addWidget(self.件数内訳)
         self.概要 = ラベル("", "muted")
         self.概要.setWordWrap(True)
@@ -96,9 +97,9 @@ class 移行比較欄(QWidget):
             a.verticalScrollBar().valueChanged.connect(b.verticalScrollBar().setValue)
             a.horizontalScrollBar().valueChanged.connect(b.horizontalScrollBar().setValue)
         self.差分 = 差分ビュー(設定, None, 絞り込み=True)
-        self.タブ.addTab(self.差分, "定義・権限")
+        self.タブ.addTab(self.差分, "定義")
         self.差分.表示を切り替える()
-        self.差分.差分のみ.setToolTip("定義と権限の変更行だけを表示します。")
+        self.差分.差分のみ.setToolTip("定義の変更行だけを表示します。")
 
     def クリア(self):
         self.差分.別窓.close()
@@ -157,8 +158,8 @@ class 移行比較欄(QWidget):
         self.対象.setText("\n".join(filter(None, 案内)))
         左, 右 = r["before"], r["after"]
         状態 = "変更" if 左 != 右 else "同一"
-        self.タブ.setTabText(1, "定義・権限" + ("（変更）" if 左 != 右 else ""))
-        self.差分.表示(差分項目(Path("定義・権限.sql"), 状態, "テキスト", 左, 右), {}, 右原文=右.splitlines())
+        self.タブ.setTabText(1, "定義" + ("（変更）" if 左 != 右 else ""))
+        self.差分.表示(差分項目(Path("定義.sql"), 状態, "テキスト", 左, 右), {}, 右原文=右.splitlines())
         self.差分.名前.setText("変更前  移行先　／　変更後  移行元")
         if r["error"] and not 左 and not 右:
             self.差分.案内を表示("定義を取得できませんでした。")
@@ -169,15 +170,17 @@ class 移行比較欄(QWidget):
         self.タブ.setCurrentIndex(0 if d and (d.total or 左 == 右) else 1)
 
     def データを表示(self, d):
-        self.タブ.setTabText(0, f"データ差分（{d.total:,} 行）")
+        行数 = f"{d.total:,} 行" + ("超" if d.truncated else "")
+        self.タブ.setTabText(0, f"データ差分（{行数}）")
         基準 = (
             "主キー  " + "、".join(d.keys)
             if d.keys
             else "共通の主キーなし。全列で照合し、変更は削除と追加で表示します。"
         )
         件数 = f"追加 {d.added:,}　削除 {d.removed:,}　変更 {d.changed:,}"
-        if d.total > len(d.details):
-            件数 += f"　（先頭 {len(d.details):,} 行を表示）"
+        if d.truncated:
+            件数 = f"差分が{d.total}行を超えたため、比較を打ち切りました。先頭{d.total}行のみ表示します。"
+            基準 = f"表示分　追加 {d.added}　削除 {d.removed}　変更 {d.changed}　／　{基準}"
         self.件数内訳.setText(件数)
         self.概要.setText(基準)
         左右 = [[], []]
@@ -186,8 +189,8 @@ class 移行比較欄(QWidget):
             状態.append("追加" if 旧 is None else "削除" if 新 is None else "変更")
             for 行, 値 in zip(左右, (旧, 新)):
                 行.append(dict(zip(d.columns, map(セル値, 値))) if 値 else {})
-        self.見出し[0].setText(f"移行先  {d.destination:,} 行")
-        self.見出し[1].setText(f"移行元  {d.source:,} 行")
+        self.見出し[0].setText("移行先" if d.truncated else f"移行先  {d.destination:,} 行")
+        self.見出し[1].setText("移行元" if d.truncated else f"移行元  {d.source:,} 行")
         for i, 表 in enumerate(self.表):
             色 = QColor(20, 176, 110, 55) if i else QColor(230, 80, 77, 55)
             表.設定(d.columns, 左右[i], 左右[1 - i], 色)

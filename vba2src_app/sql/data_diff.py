@@ -1,11 +1,16 @@
 """移行先から移行元への行差分。読み取り順やサーバーの照合順序には依存しない。"""
 
+from collections import Counter
 from contextlib import closing
 from dataclasses import dataclass, field
+from heapq import merge
+from itertools import groupby
+from operator import itemgetter
 
 from .names import quote
+from .swap import primary_key
 
-DETAIL_LIMIT = 500
+DETAIL_LIMIT = 100
 
 
 @dataclass
@@ -18,36 +23,25 @@ class DataDiff:
     removed: int = 0
     changed: int = 0
     details: list[tuple] = field(default_factory=list)
+    truncated: bool = False
 
     @property
     def total(self):
         return self.added + self.removed + self.changed
 
     def record(self, before, after):
+        if before == after:
+            return
+        if self.total >= DETAIL_LIMIT:
+            self.truncated = True
+            return
         if before is None:
             self.added += 1
         elif after is None:
             self.removed += 1
-        elif before != after:
-            self.changed += 1
         else:
-            return
-        if len(self.details) < DETAIL_LIMIT:
-            self.details.append((before, after))
-
-
-def _primary_key(conn, table):
-    return [
-        row[0]
-        for row in conn.cursor().execute(
-            "SELECT c.name FROM sys.indexes i JOIN sys.index_columns ic "
-            "ON i.object_id=ic.object_id AND i.index_id=ic.index_id "
-            "JOIN sys.columns c ON c.object_id=ic.object_id AND c.column_id=ic.column_id "
-            "WHERE i.object_id=OBJECT_ID(?) AND i.is_primary_key=1 AND ic.key_ordinal>0 "
-            "ORDER BY ic.key_ordinal",
-            table.two_part(),
-        )
-    ]
+            self.changed += 1
+        self.details.append((before, after))
 
 
 def _expression(name, kind):
@@ -62,45 +56,70 @@ def _expression(name, kind):
     return column
 
 
-def _rows(cursor, table, types, keys, cancel):
+def _rows(cursor, table, types, keys, cancel, *, new_table=False):
     values = {name: _expression(name, kind) for name, kind, _ in types}
-    # 両側で同じバイト順にする。主キーがなければ全列で整列し、重複も1行ずつ消し込む。
-    order = [f"CONVERT(varbinary(max), {values[k]})" for k in keys or values]
-    # SQL Server では末尾の 0x00 だけが異なるバイト列が同順位になる。長さも使って順序を一意にする。
-    positions = ", ".join(f"{i}, DATALENGTH({expr})" for i, expr in enumerate(order, 1))
-    cursor.execute(
-        f"SELECT {', '.join([*order, *values.values()])} FROM {table.two_part()} ORDER BY {positions}"
-    )
+    # メモリに全行を保持せずに済むよう、照合する行を同じグループに集める。
+    # ハッシュは振り分け専用。衝突やグループ内の行順は判定に影響しない。
+    parts = [f"ISNULL(CONVERT(varbinary(max), {values[k]}), 0x)" for k in keys or values]
+    binary = " + ".join(parts) or "0x"
+    group = f"CONVERT(binary(2), HASHBYTES('SHA2_256', {binary}))"
+    if new_table:
+        # 移行先に表がなければ、すべて追加なので全件の整列は不要。
+        group = f"TOP ({DETAIL_LIMIT + 1}) 0"
+    order = "" if new_table else " ORDER BY 1"
+    cursor.execute(f"SELECT {', '.join([group, *values.values()])} FROM {table.two_part()}{order}")
     for row in cursor:
         if cancel and cancel.is_set():
             return
-        key = tuple((v is not None, v) for v in row[: len(order)])
-        yield key, tuple(row[len(order) :])
+        yield row[0], tuple(row[1:])
 
 
 def _compare(result, source, destination, cancel):
-    src, dst = next(source, None), next(destination, None)
-    while src or dst:
-        if cancel and cancel.is_set():
-            return
-        use_src = src and (not dst or src[0] <= dst[0])
-        use_dst = dst and (not src or dst[0] <= src[0])
-        result.record(dst[1] if use_dst else None, src[1] if use_src else None)
-        if use_src:
+    # 同じグループでは移行先を先に読み、主キーで対応付ける。主キーなしなら全列と出現回数を使う。
+    indices = [result.columns.index(k) for k in result.keys]
+    rows = merge(
+        ((g, False, row) for g, row in destination),
+        ((g, True, row) for g, row in source),
+        key=itemgetter(0, 1),
+    )
+    for _, group in groupby(rows, itemgetter(0)):
+        remaining = Counter()
+        old = {}
+        for _, is_source, row in group:
+            if cancel and cancel.is_set():
+                return
+            key = tuple(row[i] for i in indices) if indices else row
+            if not is_source:
+                result.destination += 1
+                remaining[key] += 1
+                old[key] = row
+                continue
             result.source += 1
-            src = next(source, None)
-        if use_dst:
-            result.destination += 1
-            dst = next(destination, None)
+            if remaining[key]:
+                remaining[key] -= 1
+                result.record(old[key], row)
+            else:
+                result.record(None, row)
+            if result.truncated:
+                return
+        for key in remaining.elements():
+            result.record(old[key], None)
+            if result.truncated:
+                return
 
 
 def compare(sconn, dconn, target, types, exists, cancel=None):
-    keys = _primary_key(sconn, target.src)
-    if exists and keys and set(keys) != set(_primary_key(dconn, target.dst)):
+    keys = primary_key(sconn, target.src)
+    if exists and keys and set(keys) != set(primary_key(dconn, target.dst)):
         keys = []
-    result = DataDiff([name for name, _, _ in types], keys)
+    # DBごとに自動採番され、入替でも書き込まない rowversion は比較から外す。
+    types = [t for t in types if t[1].lower() not in ("timestamp", "rowversion")]
+    columns = [name for name, _, _ in types]
+    if not set(keys).issubset(columns):
+        keys = []
+    result = DataDiff(columns, keys)
     with closing(sconn.cursor()) as sc, closing(dconn.cursor()) as dc:
-        source = _rows(sc, target.src, types, keys, cancel)
+        source = _rows(sc, target.src, types, keys, cancel, new_table=not exists)
         destination = _rows(dc, target.dst, types, keys, cancel) if exists else iter(())
         _compare(result, source, destination, cancel)
     return result

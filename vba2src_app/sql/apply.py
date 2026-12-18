@@ -1,4 +1,4 @@
-"""定義と権限を移行先に反映する。1 オブジェクトの反映を 1 トランザクションで行う。"""
+"""定義を移行先に反映する。1 オブジェクトの反映を 1 トランザクションで行う。"""
 
 import re
 from dataclasses import dataclass, field
@@ -6,7 +6,7 @@ from pathlib import Path
 
 from . import scripter, sqltext
 from .catalog import KINDS, Target
-from .scripter import Permission, ScriptError
+from .scripter import ScriptError
 
 _USE_ONLY = re.compile(r"(?is)\A\s*USE\s+(?:\[(?:[^\]]|\]\])*\]|\w+)\s*;?\s*\Z")
 _RESET_SET = "SET ANSI_NULLS ON; SET QUOTED_IDENTIFIER ON;"
@@ -24,27 +24,6 @@ def _dst_row(dst_conn, t: Target):
         .execute("SELECT object_id, type FROM sys.objects WHERE object_id = OBJECT_ID(?)", t.dst.two_part())
         .fetchone()
     )
-
-
-def _dst_target(dst_conn, t: Target) -> Target | None:
-    row = _dst_row(dst_conn, t)
-    if not row or row[1].strip() not in KINDS:
-        return None
-    return Target(t.dst, t.dst, KINDS[row[1].strip()], row[0], None, False, False, [])
-
-
-def current_script(dst_conn, t: Target) -> str | None:
-    d = _dst_target(dst_conn, t)
-    return None if d is None else scripter.script_for(dst_conn, d)
-
-
-def missing_principals(dst_conn, perms: list[Permission]) -> list[str]:
-    cur = dst_conn.cursor()
-    out: list[str] = []
-    for name in dict.fromkeys(p.grantee for p in perms):
-        if cur.execute("SELECT 1 FROM sys.database_principals WHERE name = ?", name).fetchone() is None:
-            out.append(name)
-    return out
 
 
 def _write_backup(folder: Path, t: Target, text: str) -> Path:
@@ -77,12 +56,9 @@ class _State:
 
     t: Target
     src_def: str
-    src_perms: list[Permission]
-    missing: set[str]
     row: object  # 移行先の (object_id, type)。無ければ None
     dst: Target | None
     dst_def: str | None
-    dst_perms: list[Permission]
 
     @property
     def foreign(self) -> bool:
@@ -96,29 +72,20 @@ class _State:
             and sqltext.compare(_batched(self.src_def), _batched(self.dst_def)) == "同じ"
         )
 
-    @property
-    def usable(self) -> list[Permission]:
-        return [p for p in self.src_perms if p.grantee not in self.missing]
-
-    @property
-    def to_grant(self) -> list[Permission]:
-        """流す権限。移行先に無い相手への文は除き、移行先にすでにあるものも除く（移行先にだけある権限は見ない）。"""
-        return [p for p in self.usable if p not in self.dst_perms]
-
 
 def comparison_state(src_conn, dst_conn, t: Target) -> _State:
     src_def = scripter.definition_script(src_conn, t)
-    src_perms = scripter.permissions(src_conn, t)
-    missing = set(missing_principals(dst_conn, src_perms))
     row = _dst_row(dst_conn, t)
-    dst = _dst_target(dst_conn, t)
-    st = _State(t, src_def, src_perms, missing, row, dst, None, [])
+    dst = None
+    if row and row[1].strip() in KINDS:
+        code = row[1].strip()
+        dst = Target(t.dst, t.dst, KINDS[code], row[0], None, False, False, [], code)
+    st = _State(t, src_def, row, dst, None)
     if dst is not None and not st.foreign:
         st.dst_def = scripter.definition_script(dst_conn, dst)
         if t.kind == "表":
             st.src_def = scripter.比較定義(src_conn, t, st.src_def)
             st.dst_def = scripter.比較定義(dst_conn, dst, st.dst_def)
-        st.dst_perms = scripter.permissions(dst_conn, dst)
     return st
 
 
@@ -136,7 +103,7 @@ def compare(src_conn, dst_conn, t: Target) -> Comparison:
     if st.foreign:
         return Comparison("違う", False)
     same = st.definition_same
-    return Comparison("同じ" if same and not st.to_grant else "違う", not same)
+    return Comparison("同じ" if same else "違う", not same)
 
 
 def compare_object(src_conn, dst_conn, t: Target) -> str:
@@ -156,26 +123,14 @@ def apply_object(src_conn, dst_conn, t: Target, folder: Path, dry_run: bool, can
         return Outcome("error", msgs + [("ERROR", f"{name}：反映に失敗しました（ROLLBACK しました）：{e}")])
 
 
-def _perm_key(p: Permission) -> tuple:
-    return p.grantee, p.permission, p.columns
-
-
 def _apply(src_conn, dst_conn, t, folder, dry_run, name, msgs, cancel=None) -> Outcome:
     st = comparison_state(src_conn, dst_conn, t)
 
-    def skipped_warn(p: Permission) -> str:
-        return (
-            f"{name}：移行先に {p.grantee} が無いため、権限の文を飛ばしました"
-            f"（{scripter.grant_sql(p, t.dst.two_part())}）"
-        )
-
-    pre = [("WARN", skipped_warn(p)) for p in st.src_perms if p.grantee in st.missing]
     if st.foreign:
         dst_conn.rollback()
         return Outcome(
             "error",
-            pre
-            + [
+            [
                 (
                     "ERROR",
                     f"{name}：移行先に別の種類のオブジェクトがあるため反映しません（{st.row[1].strip()}）",
@@ -186,51 +141,29 @@ def _apply(src_conn, dst_conn, t, folder, dry_run, name, msgs, cancel=None) -> O
     definition_same = st.definition_same
     if st.dst is not None:
         path = _write_backup(folder, t, scripter.script_for(dst_conn, st.dst))
-        pre.append(("INFO", f"{name}：退避しました（{path}）"))
+        msgs.append(("INFO", f"{name}：退避しました（{path}）"))
         if t.kind == "表" and not definition_same:
             dst_conn.rollback()
             return Outcome(
-                "error", pre + [("ERROR", f"{name}：表の定義が違うため反映しません（作り直しはしません）")]
+                "error", msgs + [("ERROR", f"{name}：表の定義が違うため反映しません（作り直しはしません）")]
             )
-    to_grant = st.to_grant
-    replaced = {_perm_key(p) for p in to_grant}  # GRANT を DENY に替えるなど、この反映で置き換わる権限
-    extras = [p for p in st.dst_perms if p not in st.src_perms and _perm_key(p) not in replaced]
-    extra_msgs = []
-    if extras:
-        stmts = " ".join(scripter.grant_sql(p, t.dst.two_part()) for p in extras)
-        extra_msgs = [("INFO", f"{name}：移行先にだけある権限があります（取り消しはしません）：{stmts}")]
-
-    if definition_same and not to_grant:
+    if definition_same:
         dst_conn.rollback()
-        return Outcome("skip", pre + [("INFO", f"{name}：移行元と同じ定義のため飛ばしました")] + extra_msgs)
+        return Outcome("skip", msgs + [("INFO", f"{name}：移行元と同じ定義のため飛ばしました")])
 
-    msgs.extend(pre)
     cur = dst_conn.cursor()
-    try:
-        _exec(cur, _RESET_SET)
-        if not definition_same:
-            _run_batches(cur, st.src_def)
-        for p in to_grant:
-            try:
-                _exec(cur, scripter.grant_sql(p, t.dst.two_part()))
-            except Exception as e:
-                if "(15151)" not in str(e):
-                    raise
-                msgs.append(("WARN", skipped_warn(p)))
-        _exec(cur, _RESET_SET)
-        if cur.execute("SELECT XACT_STATE()").fetchone()[0] != 1:
-            raise RuntimeError("トランザクションが続けられない状態になりました")
-    except Exception:
-        dst_conn.rollback()
-        raise
+    _exec(cur, _RESET_SET)
+    _run_batches(cur, st.src_def)
+    _exec(cur, _RESET_SET)
+    if cur.execute("SELECT XACT_STATE()").fetchone()[0] != 1:
+        raise RuntimeError("トランザクションが続けられない状態になりました")
     if cancel is not None and cancel.is_set():
         dst_conn.rollback()
         return Outcome("skip", msgs + [("WARN", f"{name}：中止のためROLLBACKしました")])
     if dry_run:
         dst_conn.rollback()
-        tail = "権限だけ反映できます" if definition_same else "反映できます"
-        msgs.append(("DRY", f"{name}：{tail}（dry-run のため ROLLBACK しました）"))
+        msgs.append(("DRY", f"{name}：定義を反映できます（dry-run のため ROLLBACK しました）"))
     else:
         dst_conn.commit()
-        msgs.append(("INFO", f"{name}：{'権限だけ反映しました' if definition_same else '反映しました'}"))
-    return Outcome("ok", msgs + extra_msgs)
+        msgs.append(("INFO", f"{name}：定義を反映しました"))
+    return Outcome("ok", msgs)

@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (
 
 from ..paths import 出力ファイル名, 結果フォルダ名
 from ..preferences import GUI設定
-from ..sql import db, inspection, jobs, report, rows, runner, snapshot
+from ..sql import db, inspection, jobs, report, rows, runner, snapshot, swap
 from ..sql.config import SQL候補, SQL設定, 接続一覧
 from ..sql.logfile import LogFile
 from .animated_widgets import タブウィジェット, チェックボックス
@@ -417,29 +417,48 @@ class SQL画面:
             ボタン("ひな形", lambda: self.Excel("ひな形"), 説明="移行対象を記入するExcelのひな形を保存します。"),
         )
         入力枠.addWidget(self.対象表)
-        self.戻る = ボタン("入力に戻る", lambda: self.表示切替(False), 説明="接続先と対象の入力表を表示します。")
+        self.戻る = ボタン("入力に戻る", lambda: self.表示切替(False), 説明="入力と移行方式を確認し、実行できます。")
+        self.再確認 = ボタン("再確認", lambda: self.移行(True), 説明="定義とデータを再取得して比較します。")
+        横並び(枠, None, self.戻る, self.再確認)
         self.再表示 = ボタン("結果に戻る", lambda: self.表示切替(True), 説明="直前に確認した差分を表示します。")
-        行 = 横並び(枠, self.戻る, self.再表示)
-        self.選択 = []
-        for 名前, 説明 in (
-            ("抽出", "移行元の定義と権限をSQLファイルに保存します。\n表のレコードは含みません。"),
-            ("反映", "移行先に定義と権限を反映します。\n既存の表の構造は変更しません。"),
-            ("データ入替", "移行元の表から全行を転送します。\n既定では移行先に追記します。差分だけの転送はできません。"),
-            ("既存行を削除", "データ入替の前に、移行先の表から全行を削除します。\nオフの場合は既存行を残します。"),
-            ("dry-run", "反映・データ入替を試し、変更をロールバックします。\n\n注意\n採番やトリガーによる外部処理、出力ファイルは元に戻りません。"),
-        ):
-            欄 = チェックボックス(名前)
-            self.選択.append(欄)
-            親, 中 = パネル(余白=0)
-            横並び(中, 欄, ヘルプボタン(名前, 説明)).setSpacing(3)
-            行.addWidget(親)
-        self.選択[0].setChecked(True)
-        self.選択[-1].setChecked(True)
-        self.選択[3].setEnabled(False)
-        self.選択[2].toggled.connect(self.選択[3].setEnabled)
-        行.addStretch()
-        行.addWidget(ボタン("対象の確認", lambda: self.移行(True), 説明="定義・権限と表の全行を読み取り、差分を表示します。"))
-        行.addWidget(ボタン("実行", lambda: self.移行(False), 強調=True, 説明="保存先を選び、チェックした操作を順に実行します。"))
+        選択行 = 横並び(入力枠)
+        選択行.setSpacing(12)
+
+        def 項目(部品, 名前, 説明):
+            組, 中 = パネル(余白=0)
+            横並び(中, 部品, ヘルプボタン(名前, 説明)).setSpacing(3)
+            選択行.addWidget(組)
+            return 部品
+
+        def チェック(名前, 説明):
+            return 項目(チェックボックス(名前), 名前, 説明)
+
+        self.抽出 = チェック("抽出", "移行元の定義をSQLファイルに保存します。\n表のレコードは含みません。")
+        self.反映 = チェック("反映", "移行先に定義を反映します。\n既存の表の構造は変更しません。")
+        self.入替 = チェック("データ入替", "選んだ方式で移行元の表からデータを転送します。\n確認画面の表示上限は転送に影響しません。")
+        self.方式 = 項目(
+            選択欄([m.value for m in swap.Mode]), "データ入替の方式",
+            "● 追記\n全行を追加します。重複エラー時は表単位で取り消します。\n\n"
+            "● 追記（重複スキップ）\n移行先に同じ主キーがある行を飛ばします。\n\n"
+            "● 追記・更新（UPSERT）\n同じ主キーの行を更新し、新しい行を追加します。\n\n"
+            "● 全件入替\n移行先の全行を削除してから登録します。",
+        )
+        self.方式.setAccessibleName("データ入替の方式")
+        self.方式.setToolTip("重複スキップとUPSERTには、移行先の主キーが必要です。")
+        self.方式.setEnabled(False)
+        self.入替.toggled.connect(self.方式.setEnabled)
+        self.試行 = チェック(
+            "dry-run", "反映・データ入替を試し、変更をロールバックします。\n\n注意\n"
+            "採番やトリガーによる外部処理、出力ファイルは元に戻りません。",
+        )
+        self.抽出.setChecked(True)
+        self.試行.setChecked(True)
+        選択行.addStretch()
+        横並び(
+            入力枠, None, self.再表示,
+            ボタン("対象の確認", lambda: self.移行(True), 説明="定義とデータを比較します。明細は表ごとに100行まで表示します。"),
+            ボタン("実行", lambda: self.移行(False), 強調=True, 説明="保存先を選び、チェックした操作を順に実行します。"),
+        )
 
     def 結果欄を作る(self, 配置):
         self.集計 = ラベル("結果")
@@ -493,6 +512,7 @@ class SQL画面:
         self.結果表示中 = 結果
         self.専用.setVisible(結果 and i < 2)
         self.戻る.setVisible(i == 3 and 結果)
+        self.再確認.setVisible(i == 3 and 結果)
         if self.移行比較 is not None:
             self.移行比較.setVisible(i == 3 and 結果)
             if not 結果:
@@ -519,7 +539,9 @@ class SQL画面:
             self.操作.setMaximumHeight(self.タブ.height() + 高さ + 12)
         else:
             self.設定欄.setMaximumHeight(16777215)
-        self.全体配置.setStretchFactor(self.操作, 1 if i in (0, 1, 4) and not 結果 else 0)
+        # 移行の入力中は表下の実行ボタンまでを優先し、残りをログに割り当てる。
+        伸縮 = 8 if i == 3 else 1 if i in (0, 1, 4) else 0
+        self.全体配置.setStretchFactor(self.操作, 0 if 結果 else 伸縮)
         if self.比較先:
             self.結果へ.setVisible(bool(self.専用.結果))
             if 結果:
@@ -603,7 +625,7 @@ class SQL画面:
             注意.setToolTip(接続.server)
             欄.setToolTip(欄.currentText())
         self.権限試行.setChecked(True)
-        self.選択[-1].setChecked(True)
+        self.試行.setChecked(True)
 
     def 結果を消す(self):
         if self.移行比較 is not None and self.移行比較.結果:
@@ -834,7 +856,13 @@ class SQL画面:
             return self.記録("WARN", "前方一致を使う行は移行先名を空欄にしてください。")
         if 確認のみ:
             return self.開始(lambda log, c, p: jobs.preview(db.connect, 元, 先, 一覧, self.上限, log, c, p))
-        操作 = runner.Ops(*(w.isChecked() for w in self.選択))
+        操作 = runner.Ops(
+            extract=self.抽出.isChecked(),
+            apply=self.反映.isChecked(),
+            swap=self.入替.isChecked(),
+            mode=swap.Mode(self.方式.currentText()),
+            dry_run=self.試行.isChecked(),
+        )
         if not any((操作.extract, 操作.apply, 操作.swap)):
             return self.記録("WARN", "操作を選んでください。")
         if 操作.swap and (元.認証 != "Windows" or 先.認証 != "Windows"):

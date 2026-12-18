@@ -16,7 +16,7 @@ class Ops:
     extract: bool
     apply: bool
     swap: bool
-    delete: bool
+    mode: swap.Mode
     dry_run: bool
 
 
@@ -141,7 +141,7 @@ def run(
                     elif step.op == "確認":
                         out = swap.check_table(cfg_src, cfg_dst, t)
                     else:
-                        out = swap.swap_table(cfg_src, cfg_dst, t, folder, ops.delete, ops.dry_run, cancel)
+                        out = swap.swap_table(cfg_src, cfg_dst, t, folder, ops.mode, ops.dry_run, cancel)
                     for kind, msg in out.messages:
                         log(kind, msg)
                     status = out.status

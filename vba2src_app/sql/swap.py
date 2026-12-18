@@ -6,6 +6,7 @@ import shutil
 import tempfile
 import threading
 from datetime import datetime
+from enum import StrEnum
 from pathlib import Path
 
 import pyodbc
@@ -22,8 +23,25 @@ def temp_name(obj: ObjName) -> str:
     return f"##swap_{safe}_{os.getpid()}_{datetime.now().strftime('%H%M%S%f')[:9]}"
 
 
-def expected_count(delete: bool, before: int, src: int) -> int:
-    return src if delete else before + src
+class Mode(StrEnum):
+    APPEND = "追記"
+    SKIP = "追記（重複スキップ）"
+    UPSERT = "追記・更新（UPSERT）"
+    REPLACE = "全件入替"
+
+
+def primary_key(conn, table):
+    return [
+        row[0]
+        for row in conn.cursor().execute(
+            "SELECT c.name FROM sys.indexes i JOIN sys.index_columns ic "
+            "ON i.object_id=ic.object_id AND i.index_id=ic.index_id "
+            "JOIN sys.columns c ON c.object_id=ic.object_id AND c.column_id=ic.column_id "
+            "WHERE i.object_id=OBJECT_ID(?) AND i.is_primary_key=1 AND ic.key_ordinal>0 "
+            "ORDER BY ic.key_ordinal",
+            table.two_part(),
+        )
+    ]
 
 
 def columns_differ(src_cols: list[str], dst_cols: list[str]) -> bool:
@@ -114,7 +132,7 @@ def _mismatch(src: Server, cur, t: Target, dst_names: list[str]) -> str | None:
 
 
 def _count(cur, table: str) -> int:
-    return int(cur.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
+    return int(cur.execute(f"SELECT COUNT_BIG(*) FROM {table}").fetchone()[0])
 
 
 def _drop_temp(conn, name: str) -> None:
@@ -127,8 +145,54 @@ def _drop_temp(conn, name: str) -> None:
         pass
 
 
+def _transfer(cur, table, temp, cols, keys, mode, cancel):
+    """一時表から移行先へ書き込む。確定前に移行先の期待件数と照合する。"""
+    before = _count(cur, table)
+    source = _count(cur, temp)
+    insert_cols = [name for name, computed, version, _ in cols if not computed and not version]
+    matched = 0
+    condition = ""
+    if mode == Mode.REPLACE:
+        cur.execute(f"DELETE FROM {table}")
+    elif mode in (Mode.SKIP, Mode.UPSERT):
+        key_list = ", ".join(quote(k) for k in keys)
+        if cur.execute(
+            f"SELECT TOP (1) 1 FROM {temp} GROUP BY {key_list} HAVING COUNT_BIG(*) > 1"
+        ).fetchone():
+            raise ValueError("移行先の主キーで照合すると、移行元に重複する行があります。")
+        join = " AND ".join(f"d.{quote(k)} = s.{quote(k)}" for k in keys)
+        # 判断からINSERTまで、移行先の一致行と未登録キーの範囲を保持する。
+        matched = cur.execute(
+            f"SELECT COUNT_BIG(*) FROM {temp} AS s JOIN {table} AS d WITH (UPDLOCK, HOLDLOCK) ON {join}"
+        ).fetchone()[0]
+        condition = f" WHERE NOT EXISTS (SELECT 1 FROM {table} AS d WHERE {join})"
+        updates = [
+            f"{quote(name)} = s.{quote(name)}"
+            for name, computed, version, identity in cols
+            if name not in keys and not (computed or version or identity)
+        ]
+        if mode == Mode.UPSERT and updates and matched:
+            cur.execute(f"UPDATE d SET {', '.join(updates)} FROM {table} AS d JOIN {temp} AS s ON {join}")
+    _check(cancel)
+    if source > matched:
+        identity = any(col[3] for col in cols)
+        if identity:
+            cur.execute(f"SET IDENTITY_INSERT {table} ON")
+        columns = ", ".join(quote(c) for c in insert_cols)
+        values = ", ".join(f"s.{quote(c)}" for c in insert_cols)
+        cur.execute(f"INSERT INTO {table} ({columns}) SELECT {values} FROM {temp} AS s{condition}")
+        if identity:
+            cur.execute(f"SET IDENTITY_INSERT {table} OFF")
+    after = _count(cur, table)
+    want = source if mode == Mode.REPLACE else before + source - matched
+    if after != want:
+        raise ValueError(f"件数が合いません（期待 {want} 行・実際 {after} 行）")
+    match_info = f"・主キー一致 {matched:,} 行" if keys else ""
+    return f"{mode}　移行元 {source:,} 行{match_info}・移行先 {before:,} 行 → {after:,} 行"
+
+
 def swap_table(
-    src: Server, dst: Server, t: Target, folder: Path, delete: bool, dry_run: bool, cancel: threading.Event
+    src: Server, dst: Server, t: Target, folder: Path, mode: Mode, dry_run: bool, cancel: threading.Event
 ) -> Outcome:
     d = t.dst.display()
     msgs: list[tuple[str, str]] = []
@@ -141,6 +205,7 @@ def swap_table(
     temp = temp_name(t.dst)
     conn = None
     try:
+        mode = Mode(mode)
         conn = db.connect(dst, t.dst.db)
         cur = conn.cursor()
         if _table_missing(cur, t):
@@ -159,10 +224,15 @@ def swap_table(
             if 危険:
                 conn.rollback()
                 return check_table(src, dst, t)
+        keys = []
+        if mode in (Mode.SKIP, Mode.UPSERT):
+            keys = primary_key(conn, t.dst)
+            if not keys:
+                return err(f"{d}：{mode}には移行先の主キーが必要です。")
+            if any(name in keys and (computed or version) for name, computed, version, _ in cols):
+                return err(f"{d}：計算列・rowversionを含む主キーでは{mode}を実行できません。")
         conn.rollback()
         cur.execute("SET XACT_ABORT ON; SET NOCOUNT ON;")
-        insert_cols = [c[0] for c in cols if not c[1] and not c[2]]
-        has_identity = any(c[3] for c in cols)
         _check(cancel)
 
         backup = Path(folder) / "backup" / f"{t.dst.file_stem()}.bcp"
@@ -180,24 +250,8 @@ def swap_table(
         bcp.run(bcp.in_cmd(dst, temp, data), cancel)
         _check(cancel)
 
-        before = _count(cur, t.dst.three_part())
-        n_src = _count(cur, temp)
-        tbl = t.dst.three_part()
-        collist = ", ".join(quote(c) for c in insert_cols)
-        if delete:
-            cur.execute(f"DELETE FROM {tbl}")
-        _check(cancel)
-        if has_identity:
-            cur.execute(f"SET IDENTITY_INSERT {tbl} ON")
-        cur.execute(f"INSERT INTO {tbl} ({collist}) SELECT {collist} FROM {temp}")
-        if has_identity:
-            cur.execute(f"SET IDENTITY_INSERT {tbl} OFF")
-        after = _count(cur, tbl)
-        want = expected_count(delete, before, n_src)
-        if after != want:
-            conn.rollback()
-            return err(f"{d}：件数が合いません（期待 {want} 行・実際 {after} 行）")
-        msgs.append(("INFO", f"{d}：件数の照合 OK（移行元 {n_src} 行・移行先 {before} 行 → {after} 行）"))
+        detail = _transfer(cur, t.dst.three_part(), temp, cols, keys, mode, cancel)
+        msgs.append(("INFO", f"{d}：件数の照合 OK（{detail}）"))
         _check(cancel)
         if dry_run:
             conn.rollback()

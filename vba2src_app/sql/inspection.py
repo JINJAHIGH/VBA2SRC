@@ -80,7 +80,10 @@ def 権限を設定(サーバー, 入力, 付与先, 操作, 権限, 試行, 保
                 ).fetchone()[0].strip()
                 項目.変更前 = snapshot.権限表(接続, 対象, 項目.種別)
                 文 = 権限文(接続, 対象, 付与先, 操作, 権限)
-                退避 = apply._write_backup(フォルダ, 対象, scripter.script_for(接続, 対象))
+                退避文 = scripter.script_for(接続, 対象) + scripter.grants_script(
+                    scripter.permissions(接続, 対象), 対象.src.two_part()
+                )
+                退避 = apply._write_backup(フォルダ, 対象, 退避文)
                 ログ("INFO", f"{サーバー.server}  {行}  {文}  退避先 {退避}")
                 if 中止.is_set():
                     項目.判定 = "中止"

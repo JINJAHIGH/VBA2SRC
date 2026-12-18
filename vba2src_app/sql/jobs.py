@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pyodbc
 
-from . import apply, catalog, data_diff, runner, scripter, sqltext, swap
+from . import apply, catalog, data_diff, runner, sqltext, swap
 from .catalog import Target
 from .config import Server
 from .rows import TargetRow, validate
@@ -121,14 +121,11 @@ def _inspect(item, conns, t, limit, cancel):
     sconn = conns.get("src", t.src.db)
     dconn = conns.get("dst", t.dst.db)
     state = apply.comparison_state(sconn, dconn, t)
-    name = t.dst.two_part()
-    item["before"] = sqltext.normalize((state.dst_def or "") + scripter.grants_script(state.dst_perms, name))
-    item["after"] = sqltext.normalize(state.src_def + scripter.grants_script(state.src_perms, name))
+    item["before"] = sqltext.normalize(state.dst_def or "")
+    item["after"] = sqltext.normalize(state.src_def)
     warnings = item["warnings"]
     if state.foreign:
         raise ValueError(f"移行先に別の種類のオブジェクトがあります（{state.row[1].strip()}）。")
-    if state.missing:
-        warnings.append("移行先にない付与先  " + ", ".join(sorted(state.missing)))
     if t.has_trigger:
         warnings.append("トリガーあり")
     exists = state.dst is not None
@@ -145,6 +142,8 @@ def _inspect(item, conns, t, limit, cancel):
             item["diff"] = "変更"
             return
         item["data"] = data_diff.compare(sconn, dconn, t, types, exists, cancel)
+        if len(item["data"].columns) != len(types):
+            warnings.append("自動生成のrowversion列はデータ比較対象外")
     if not exists:
         item["diff"] = "新規"
     elif item["before"] != item["after"] or (item["data"] and item["data"].total):
@@ -200,7 +199,9 @@ def _op_names(ops: runner.Ops) -> str:
     if ops.apply:
         names.append("スクリプト反映")
     if ops.swap:
-        names.append("データ入替" + ("（データ削除あり）" if ops.delete else ""))
+        names.append(
+            f"データ入替　{ops.mode}" + ("（移行先の全行を削除）" if ops.mode == swap.Mode.REPLACE else "")
+        )
     return " → ".join(names)
 
 

@@ -223,11 +223,8 @@ def grants_script(perms: list[Permission], obj_two_part: str) -> str:
 
 
 def script_for(conn, t: Target) -> str:
-    return (
-        f"USE {quote(t.dst.db)};\nGO\n"
-        + definition_script(conn, t)
-        + grants_script(permissions(conn, t), t.dst.two_part())
-    )
+    """移行の抽出と退避に使う定義のみのスクリプト。"""
+    return f"USE {quote(t.dst.db)};\nGO\n" + definition_script(conn, t)
 
 
 def write_extract(folder: Path, t: Target, text: str) -> Path:
