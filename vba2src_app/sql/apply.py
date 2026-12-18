@@ -106,7 +106,7 @@ class _State:
         return [p for p in self.usable if p not in self.dst_perms]
 
 
-def _state(src_conn, dst_conn, t: Target) -> _State:
+def comparison_state(src_conn, dst_conn, t: Target) -> _State:
     src_def = scripter.definition_script(src_conn, t)
     src_perms = scripter.permissions(src_conn, t)
     missing = set(missing_principals(dst_conn, src_perms))
@@ -130,7 +130,7 @@ class Comparison:
 
 def compare(src_conn, dst_conn, t: Target) -> Comparison:
     """反映と同じ決まりで、移行先と比べる。同じなら反映は飛ばす。"""
-    st = _state(src_conn, dst_conn, t)
+    st = comparison_state(src_conn, dst_conn, t)
     if st.row is None:
         return Comparison("新規", False)
     if st.foreign:
@@ -161,7 +161,7 @@ def _perm_key(p: Permission) -> tuple:
 
 
 def _apply(src_conn, dst_conn, t, folder, dry_run, name, msgs, cancel=None) -> Outcome:
-    st = _state(src_conn, dst_conn, t)
+    st = comparison_state(src_conn, dst_conn, t)
 
     def skipped_warn(p: Permission) -> str:
         return (

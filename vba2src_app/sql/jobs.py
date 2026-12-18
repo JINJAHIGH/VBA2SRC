@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pyodbc
 
-from . import apply, catalog, runner, scripter, sqltext, swap
+from . import apply, catalog, data_diff, runner, scripter, sqltext, swap
 from .catalog import Target
 from .config import Server
 from .rows import TargetRow, validate
@@ -95,78 +95,70 @@ def resolve_ordered(conns: Conns, rows: list[TargetRow], log: Log, order: bool) 
     return ordered, len(errors)
 
 
-def dst_columns(conn, t: Target) -> list[str]:
-    cur = conn.cursor()
-    cur.execute(
-        "SELECT name FROM sys.columns WHERE object_id = OBJECT_ID(?) ORDER BY column_id", t.dst.three_part()
-    )
-    return [r[0] for r in cur.fetchall()]
-
-
-def types_differ(sconn, dconn, t: Target) -> bool:
-    """入替と同じ決まりで、列の型・長さ・照合順序が違うか（列の名前・数・順番はそろっている前提）。"""
-    return (
-        swap.first_type_diff(
-            swap.column_types(sconn.cursor(), t.src), swap.column_types(dconn.cursor(), t.dst)
-        )
-        is not None
-    )
-
-
-def _diff(src_text: str, dst_text: str | None, diff: str) -> list[str]:
-    if diff == "同じ":
-        return ["  （差分はありません）"]
-    if diff == "新規":
-        return ["+ " + line for line in sqltext.normalize(src_text).split("\n")]
-    return sqltext.diff_lines(dst_text or "", src_text)
-
-
 @dataclass
 class PreviewResult:
     ok: bool
     error: str = ""
     items: list[dict] = field(default_factory=list)
-    diffs: list[list[str]] = field(default_factory=list)
 
 
 def _base_item(src: Server, dst: Server, t: Target) -> dict:
-    is_table = t.kind == "表"
     return {
-        "src": f"{src.server} : {t.src.display()}",
-        "dst": f"{dst.server} : {t.dst.display()}",
-        "kind": t.kind,
-        "rows": t.rows if is_table and t.rows is not None else -1,
-        "diff": "",
-        "columnsDiffer": False,
-        "tableDiffers": False,
-        "trigger": t.has_trigger,
-        "identity": is_table and t.has_identity,
-        "large": False,
-        "missingPrincipals": [],
+        "name": t.src.display(),
+        "src": f"{src.表示名 or src.server}  {t.src.display()}",
+        "dst": f"{dst.表示名 or dst.server}  {t.dst.display()}",
+        "kind": t.type_code,
+        "diff": "エラー",
+        "warnings": [],
+        "before": "",
+        "after": "",
+        "data": None,
         "error": "",
     }
 
 
-def _item(conns: Conns, src: Server, dst: Server, t: Target, limit: int) -> tuple[dict, list[str]]:
-    item = _base_item(src, dst, t)
-    item["large"] = bool(runner.large_tables([t], limit))
+def _inspect(item, conns, t, limit, cancel):
     sconn = conns.get("src", t.src.db)
-    src_text = scripter.script_for(sconn, t)
     dconn = conns.get("dst", t.dst.db)
-    dst_text = apply.current_script(dconn, t)
-    cmp = apply.compare(sconn, dconn, t)  # 「同じ」かどうかは反映と同じ決まりで決める
-    item["diff"] = cmp.diff
-    item["tableDiffers"] = t.kind == "表" and cmp.definition_differs
-    if t.kind == "表" and dst_text is not None:
-        item["columnsDiffer"] = swap.columns_differ(t.columns, dst_columns(dconn, t)) or types_differ(
-            sconn, dconn, t
-        )
-    # 新規でも反映で GRANT するので、移行先の DB にいない相手は数える
-    item["missingPrincipals"] = apply.missing_principals(dconn, scripter.permissions(sconn, t))
-    return item, _diff(src_text, dst_text, item["diff"])
+    state = apply.comparison_state(sconn, dconn, t)
+    name = t.dst.two_part()
+    item["before"] = sqltext.normalize(
+        (state.dst_def or "") + scripter.grants_script(state.dst_perms, name)
+    )
+    item["after"] = sqltext.normalize(state.src_def + scripter.grants_script(state.src_perms, name))
+    warnings = item["warnings"]
+    if state.foreign:
+        raise ValueError(f"移行先に別の種類のオブジェクトがあります（{state.row[1].strip()}）。")
+    if state.missing:
+        warnings.append("移行先にない付与先  " + ", ".join(sorted(state.missing)))
+    if t.has_trigger:
+        warnings.append("トリガーあり")
+    exists = state.dst is not None
+    if t.kind == "表":
+        if t.has_identity:
+            warnings.append("IDENTITYあり")
+        if runner.large_tables([t], limit):
+            warnings.append("大容量テーブル")
+        if exists and not state.definition_same:
+            warnings.append("既存の表定義は変更できません")
+        types = swap.column_types(sconn.cursor(), t.src)
+        if exists and types != swap.column_types(dconn.cursor(), t.dst):
+            warnings.append("列の構成・型・照合順序が異なるためデータ比較不可")
+            item["diff"] = "変更"
+            return
+        item["data"] = data_diff.compare(sconn, dconn, t, types, exists, cancel)
+    if not exists:
+        item["diff"] = "新規"
+    elif item["before"] != item["after"] or (item["data"] and item["data"].total):
+        item["diff"] = "変更"
+    else:
+        item["diff"] = "同一"
 
 
-def preview(connect, src: Server, dst: Server, raw_rows: list, limit: int, log: Log) -> PreviewResult:
+def preview(connect, src: Server, dst: Server, raw_rows: list, limit: int, log: Log,
+            cancel=None, progress=None) -> PreviewResult:
+    if dst.production:
+        return PreviewResult(False, "本番サーバーは移行先に指定できません。")
     rows, _ = parse_rows(raw_rows, log)
     if not rows:
         return PreviewResult(False, NO_TARGETS)
@@ -176,15 +168,18 @@ def preview(connect, src: Server, dst: Server, raw_rows: list, limit: int, log: 
         if not targets:
             return PreviewResult(False, NO_TARGETS)
         res = PreviewResult(True)
-        for t in targets:
+        for i, t in enumerate(targets, 1):
+            if cancel and cancel.is_set():
+                break
+            if progress:
+                progress(i, len(targets), t.src.display())
+            item = _base_item(src, dst, t)
             try:
-                item, lines = _item(conns, src, dst, t, limit)
-            except Exception as e:  # noqa: BLE001 - そのオブジェクトだけ誤りにして続ける
-                item = dict(_base_item(src, dst, t), error=str(e))
-                lines = []
+                _inspect(item, conns, t, limit, cancel)
+            except Exception as e:  # ほかの対象と取得済みの定義は表示する
+                item["error"] = str(e)
                 log("ERROR", f"{t.src.display()}：対象の確認に失敗しました：{e}")
             res.items.append(item)
-            res.diffs.append(lines)
         log("INFO", f"対象の確認：{len(res.items)} 件")
         return res
     finally:
@@ -222,6 +217,8 @@ def start(
     cancel,
     folder_name=None,
 ) -> StartResult:
+    if dst.production:
+        raise ValueError("本番サーバーは移行先に指定できません。")
     # 大きい表の確かめ直し（confirm_large）は 2 回目なので、名前の誤りや計画の WARN は 1 回目に出してある
     early = _quiet if confirm_large else log
     rows, rejected = parse_rows(raw_rows, early)

@@ -35,6 +35,7 @@ class Target:
     has_identity: bool
     has_trigger: bool
     columns: list[str]
+    type_code: str = "?"
 
 
 _SELECT = """
@@ -69,6 +70,7 @@ def _build(conn, r) -> Target:
         bool(ident),
         bool(trig),
         _columns(conn, oid) if kind == "表" else [],
+        typ.strip(),
     )
 
 
