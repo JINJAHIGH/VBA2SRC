@@ -1,6 +1,7 @@
 """ファイル選択、表、ページ配置を各画面で共有する。"""
 
 from functools import cache
+from html import escape
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRectF, QSignalBlocker, Qt, QUrl, Signal
@@ -70,9 +71,11 @@ class 実行キー(QObject):
         return False
 
 
-def ボタン(名前, 処理, *, 強調=False):
+def ボタン(名前, 処理, *, 強調=False, 説明=""):
     部品 = QPushButton(名前)
     部品.setAutoDefault(False)
+    if 説明:
+        部品.setToolTip(説明)
     部品.clicked.connect(処理)
     if 強調:
         部品.setObjectName("accent")
@@ -234,6 +237,31 @@ def 読み込み欄(配置, 名前, 読み込む, *, 初期値="", title="保存
     return 入力
 
 
+class ヘルプ本文(QWidget):
+    """説明の原文は読み上げに残し、段落と小見出しを整えて表示する。"""
+
+    def __init__(self, 説明):
+        super().__init__()
+        self.原文 = 説明
+        配置 = QVBoxLayout(self)
+        配置.setContentsMargins(0, 0, 0, 0)
+        配置.setSpacing(9)
+        for 段落 in 説明.split("\n\n"):
+            行 = escape(段落).splitlines()
+            if not 行:
+                continue
+            if 行[0].startswith("● ") or 行[0] == "注意":
+                行[0] = f"<b>{行[0]}</b>"
+            本文 = QLabel()
+            本文.setTextFormat(Qt.RichText)
+            本文.setWordWrap(True)
+            本文.setText('<p style="margin:0; line-height:135%">' + "<br>".join(行) + "</p>")
+            配置.addWidget(本文)
+
+    def text(self):
+        return self.原文
+
+
 class ヘルプボタン(QToolButton):
     def __init__(self, 項目, 説明):
         super().__init__()
@@ -254,9 +282,11 @@ class ヘルプボタン(QToolButton):
         self.吹き出し.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         配置 = QVBoxLayout(self.吹き出し)
         配置.setContentsMargins(12, 9, 12, 9)
-        self.説明 = ラベル(説明)
-        self.説明.setWordWrap(True)
-        self.説明.setMargin(3)
+        配置.setSpacing(6)
+        self.見出し = ラベル(項目, "section")
+        self.見出し.setWordWrap(True)
+        配置.addWidget(self.見出し)
+        self.説明 = ヘルプ本文(説明)
         配置.addWidget(self.説明)
 
     def enterEvent(self, イベント):
@@ -265,9 +295,12 @@ class ヘルプボタン(QToolButton):
         起点 = self.mapToGlobal(QPoint(0, 0))
         self.説明.ensurePolished()
         文字幅 = self.説明.fontMetrics().horizontalAdvance
+        self.見出し.ensurePolished()
         自然幅 = max(文字幅(行) for 行 in self.説明.text().split("\n"))
-        本文幅 = min(max(自然幅 + 4, 120), 380, 画面.width() - 24)
-        幅, 高さ = 本文幅 + 32, self.説明.heightForWidth(本文幅 + 6) + 24
+        題幅 = self.見出し.fontMetrics().horizontalAdvance(self.見出し.text())
+        本文幅 = min(max(自然幅, 題幅, 140) + 6, 文字幅("あ") * 26, 画面.width() - 32)
+        幅 = 本文幅 + 28
+        高さ = self.見出し.heightForWidth(本文幅) + self.説明.heightForWidth(本文幅) + 30
         X = min(max(起点.x(), 画面.left()), 画面.right() + 1 - 幅)
         Y = 起点.y() + self.height() + 6
         if Y + 高さ > 画面.bottom() + 1:
