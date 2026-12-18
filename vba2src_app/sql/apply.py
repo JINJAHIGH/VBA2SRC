@@ -74,7 +74,7 @@ class _State:
 
 
 def comparison_state(src_conn, dst_conn, t: Target) -> _State:
-    src_def = scripter.definition_script(src_conn, t)
+    src_def = scripter.definition_script(src_conn, t, migration=True)
     row = _dst_row(dst_conn, t)
     dst = None
     if row and row[1].strip() in KINDS:
@@ -82,10 +82,7 @@ def comparison_state(src_conn, dst_conn, t: Target) -> _State:
         dst = Target(t.dst, t.dst, KINDS[code], row[0], None, False, False, [], code)
     st = _State(t, src_def, row, dst, None)
     if dst is not None and not st.foreign:
-        st.dst_def = scripter.definition_script(dst_conn, dst)
-        if t.kind == "表":
-            st.src_def = scripter.比較定義(src_conn, t, st.src_def)
-            st.dst_def = scripter.比較定義(dst_conn, dst, st.dst_def)
+        st.dst_def = scripter.definition_script(dst_conn, dst, migration=True)
     return st
 
 

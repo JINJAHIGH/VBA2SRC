@@ -124,7 +124,7 @@ def run(
                     log("WARN", f"{t.dst.display()}：反映に失敗したため入替を飛ばします")
                     status = "skip"
                 elif step.op == "抽出":
-                    text = scripter.script_for(conn_for("src", cfg_src, t.src.db), t)
+                    text = scripter.script_for(conn_for("src", cfg_src, t.src.db), t, migration=True)
                     path = scripter.write_extract(folder, t, text)
                     log("INFO", f"{t.src.display()}：抽出しました（{path}）")
                     status = "ok"

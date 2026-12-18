@@ -87,7 +87,11 @@ ORDER BY ic.index_id, ic.is_included_column, ic.key_ordinal, ic.index_column_id
 """
 
 
-def _column_sql(r) -> str:
+def _constraint(name, auto_names):
+    return "" if name in auto_names else f"CONSTRAINT {quote(name)} "
+
+
+def _column_sql(r, auto_names) -> str:
     if r.comp_def is not None:
         return f"{quote(r.name)} AS {r.comp_def}" + (" PERSISTED" if r.is_persisted else "")
     parts = [quote(r.name), _type_sql(r)]
@@ -97,7 +101,7 @@ def _column_sql(r) -> str:
         parts.append(f"IDENTITY({r.seed},{r.inc})")
     parts.append("NULL" if r.is_nullable else "NOT NULL")
     if r.df_name:
-        parts.append(f"CONSTRAINT {quote(r.df_name)} DEFAULT {r.df_def}")
+        parts.append(f"{_constraint(r.df_name, auto_names)}DEFAULT {r.df_def}")
     return " ".join(parts)
 
 
@@ -105,7 +109,8 @@ def _key_list(cols) -> str:
     return ", ".join(quote(n) + (" DESC" if desc else "") for n, desc in cols)
 
 
-def table_ddl(conn, t: Target) -> str:
+def table_ddl(conn, t: Target, *, migration=False) -> str:
+    auto_names = _auto_constraints(conn, t) if migration else set()
     cur = conn.cursor()
     cols = cur.execute(_COLUMNS, t.object_id).fetchall()
     keys: dict[int, list] = {}
@@ -114,7 +119,7 @@ def table_ddl(conn, t: Target) -> str:
         (incl if r.is_included_column else keys).setdefault(r.index_id, []).append(
             (r.name, r.is_descending_key)
         )
-    body = ["    " + _column_sql(r) for r in cols]
+    body = ["    " + _column_sql(r, auto_names) for r in cols]
     total = cur.execute("SELECT COUNT(*) FROM sys.columns WHERE object_id = ?", t.object_id).fetchone()[0]
     if len(body) != total:
         raise ScriptError(f"{t.src.display()}：列の定義を組み立てられません")
@@ -128,7 +133,7 @@ def table_ddl(conn, t: Target) -> str:
         key = _key_list(keys.get(ix.index_id, []))
         if ix.is_primary_key or ix.is_unique_constraint:
             what = "PRIMARY KEY" if ix.is_primary_key else "UNIQUE"
-            body.append(f"    CONSTRAINT {quote(ix.name)} {what} {kind} ({key})")
+            body.append(f"    {_constraint(ix.name, auto_names)}{what} {kind} ({key})")
             continue
         s = f"CREATE {'UNIQUE ' if ix.is_unique else ''}{kind} INDEX {quote(ix.name)} ON {tbl} ({key})"
         if ix.index_id in incl:
@@ -170,11 +175,11 @@ def grant_sql(p: Permission, obj_two_part: str) -> str:
     return f"{verb} {p.permission} ON {obj_two_part}{cols} TO {quote(p.grantee)}{tail};"
 
 
-def definition_script(conn, t: Target) -> str:
+def definition_script(conn, t: Target, *, migration=False) -> str:
     """定義の部分（モジュールなら先頭の SET 文つき）。USE と権限は含めない。"""
     text = ""
     if t.kind == "表":
-        defn = table_ddl(conn, t)
+        defn = table_ddl(conn, t, migration=migration)
     else:
         defn = module_definition(conn, t)
         r = (
@@ -199,21 +204,17 @@ def SQL保存(path, text):
     path.write_text(改行統一(text), encoding="utf-8-sig", newline="\r\n")
 
 
-def 比較定義(接続, 対象, 正規化):
-    if 対象.kind == "表":
-        # 自動採番された制約名だけを比較から除く。表示・移行用のDDLは変更しない。
-        for 行 in (
-            接続.cursor()
-            .execute(
-                "SELECT name FROM sys.key_constraints WHERE parent_object_id=? AND is_system_named=1 "
-                "UNION ALL SELECT name FROM sys.default_constraints WHERE parent_object_id=? AND is_system_named=1",
-                対象.object_id,
-                対象.object_id,
-            )
-            .fetchall()
-        ):
-            正規化 = 正規化.replace(f"CONSTRAINT {quote(行[0])} ", "")
-    return 正規化
+def _auto_constraints(conn, t):
+    """移行先で再採番する制約名。明示された名前や式中の文字列はそのまま残す。"""
+    return {
+        row[0]
+        for row in conn.cursor().execute(
+            "SELECT name FROM sys.key_constraints WHERE parent_object_id=? AND is_system_named=1 "
+            "UNION ALL SELECT name FROM sys.default_constraints WHERE parent_object_id=? AND is_system_named=1",
+            t.object_id,
+            t.object_id,
+        )
+    }
 
 
 def grants_script(perms: list[Permission], obj_two_part: str) -> str:
@@ -222,9 +223,9 @@ def grants_script(perms: list[Permission], obj_two_part: str) -> str:
     return "\n".join(grant_sql(p, obj_two_part) for p in perms) + "\nGO\n"
 
 
-def script_for(conn, t: Target) -> str:
+def script_for(conn, t: Target, *, migration=False) -> str:
     """移行の抽出と退避に使う定義のみのスクリプト。"""
-    return f"USE {quote(t.dst.db)};\nGO\n" + definition_script(conn, t)
+    return f"USE {quote(t.dst.db)};\nGO\n" + definition_script(conn, t, migration=migration)
 
 
 def write_extract(folder: Path, t: Target, text: str) -> Path:
