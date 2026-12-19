@@ -124,7 +124,22 @@ def 配布状況(フォルダ, 中断=None):
 def ランチャー本文(実行先):
     # UTF-8への切り替えを先に行い、空白、Unicode、%を含む共有パスをそのまま渡す。
     パス = str(実行先).replace("%", "%%")
-    return f'@echo off\r\nsetlocal DisableDelayedExpansion\r\nchcp 65001 >nul\r\nstart "" "{パス}"\r\n'
+    演出 = (Path(__file__).parent / "assets/launcher.ps1").read_text(encoding="utf-8")
+    # CMD一つで配布できるよう演出を末尾に収録し、自分のパスは環境変数で渡す。
+    本文 = (
+        '@echo off\nsetlocal DisableDelayedExpansion\nchcp 65001 >nul\n'
+        'if /i "%~1"=="--no-animation" goto launch\n'
+        'set "VBA2SRC_LAUNCHER=%~f0"\n'
+        f'set "VBA2SRC_TARGET={パス}"\n'
+        '"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" '
+        '-NoLogo -NoProfile -NonInteractive -Command '
+        '"try { $s = [IO.File]::ReadAllText($env:VBA2SRC_LAUNCHER, [Text.Encoding]::UTF8); '
+        "& ([scriptblock]::Create(($s -split '(?m)^# VBA2SRC-INTRO\\r?$', 2)[1])) } catch { exit 1 }\" 2>nul\n"
+        'if not errorlevel 1 exit /b 0\n'
+        f':launch\nstart "" "{パス}"\nexit /b %errorlevel%\n'
+        '# VBA2SRC-INTRO\n' + 演出
+    )
+    return 本文.replace("\n", "\r\n")
 
 
 def 配布する(元, リリース先, 配布先):
@@ -163,6 +178,12 @@ def 配布する(元, リリース先, 配布先):
 
 
 def メイン(処理, *引数):
+    if 処理 == "launcher":
+        実行先 = Path(引数[0]).absolute()
+        ランチャー = 実行先.parent / ランチャー名
+        ランチャー.write_bytes(ランチャー本文(実行先).encode("utf-8"))
+        print(f"ランチャー：{ランチャー}")
+        return
     リリース先, 配布先 = リリース設定を読む()
     if リリース先 is None or 配布先 is None:
         raise ValueError("リリースモードでは、リリース先フォルダと配布用フォルダを設定してください。")

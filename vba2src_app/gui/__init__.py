@@ -14,6 +14,7 @@ def GUIを起動(ページ="extract", パス一覧=(), 比較フォルダ=None, 
     from PySide6.QtWidgets import QApplication
 
     from .instance import 起動受付
+    from .launcher import 起動完了を通知
     from .style import 基本スタイル
     from .window import メイン画面
 
@@ -37,6 +38,7 @@ def GUIを起動(ページ="extract", パス一覧=(), 比較フォルダ=None, 
         画面.ページを準備(番号)
     画面.show()
     起動内容を反映(画面, ページ, パス一覧, 比較フォルダ, モード, 実行)
+    QTimer.singleShot(0, 起動完了を通知)
     QTimer.singleShot(0, 画面.更新.リリース日時を取得)
     アプリ.aboutToQuit.connect(画面.更新.中断する)
     if 画面.設定の問題:

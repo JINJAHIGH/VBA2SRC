@@ -244,6 +244,7 @@ try {
     $配布先 = Join-Path $script:ルート 'dist'
     $実行ファイル = Join-Path $配布先 'VBA2SRC.exe'
     外部コマンドを実行 $実行ファイル @('--version') 'EXE起動確認' 88 96
+    外部コマンドを実行 $Pythonコマンド ($Python引数 + @('-m', 'vba2src_app.release', 'launcher', $実行ファイル)) 'ランチャーの作成' 96 96
     if ($モード -eq '0') {
         外部コマンドを実行 $Pythonコマンド ($Python引数 + @('-m', 'vba2src_app.release', 'publish', $実行ファイル)) 'リリースの配置' 96 100
     }
