@@ -1,8 +1,11 @@
 # Embedded in VBA2SRC_START.cmd. Windows PowerShell 5.1 / .NET Framework.
 # A failed or unavailable animation must never prevent the app from starting.
+param([switch]$Preview)
+
 $ErrorActionPreference = 'Stop'
 $ready = $null
 $launch = $null
+$previewFailed = $false
 try {
     $eventName = 'Local\VBA2SRC-Ready-' + [Guid]::NewGuid().ToString('N')
     $ready = [Threading.EventWaitHandle]::new($false, [Threading.EventResetMode]::ManualReset, $eventName)
@@ -207,15 +210,24 @@ public static class VBA2SRCIntro
 }
 '@
     $launch = [VBA2SRCIntro+Launch]::new()
-    $launch.Start($env:VBA2SRC_TARGET, $eventName)
+    # Preview keeps Waiting true without creating an EXE process; Esc ends playback.
+    if (-not $Preview) { $launch.Start($env:VBA2SRC_TARGET, $eventName) }
     [VBA2SRCIntro]::Play($launch, $ready)
 } catch {
     # Even a drawing failure must leave the launch worker running.
+    if ($Preview) {
+        $previewFailed = $true
+        [Console]::Error.WriteLine($_.Exception.Message)
+    }
 } finally {
     if ($null -ne $launch) { $launch.WaitForStart() }
     $started = $null -ne $launch -and $launch.Started
     if ($null -ne $launch) { $launch.Dispose() }
     if ($null -ne $ready) { $ready.Dispose() }
+}
+if ($Preview) {
+    if ($previewFailed) { exit 1 }
+    exit 0
 }
 if (-not $started) { exit 1 }
 exit 0
