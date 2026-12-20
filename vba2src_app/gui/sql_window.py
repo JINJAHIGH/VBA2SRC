@@ -166,8 +166,10 @@ class チェック選択欄(QComboBox):
         self.選択変更.emit()
 
     def eventFilter(self, obj, event):
-        if obj is self.lineEdit() and event.type() == QEvent.MouseButtonPress:
-            self.showPopup()
+        if obj is self.lineEdit() and event.type() == QEvent.MouseButtonRelease and event.button() == Qt.LeftButton:
+            # 押下時に開くと、同じクリックのリリースが新しいポップアップへ届いて閉じてしまう。
+            if self.lineEdit().rect().contains(event.position().toPoint()):
+                self.showPopup()
             return True
         if obj is self.view().viewport() and event.type() in (QEvent.MouseButtonPress, QEvent.MouseButtonRelease):
             if event.type() == QEvent.MouseButtonRelease:
@@ -334,9 +336,12 @@ class SQL画面:
         self.権限 = チェック選択欄(inspection.権限一覧, ["自動"], 自動排他=True)
         self.権限.setMinimumWidth(220)
         self.権限.setToolTip(
-            "自動：プロシージャ・スカラー関数はEXECUTE、テーブル値関数はSELECT・EXECUTE、"
-            "テーブル・ビューはSELECT・INSERT・UPDATE・VIEW DEFINITION。"
-            "サーバーが対応しない権限はエラーとして通知し、変更を取り消します。"
+            "<p><b>権限の選択</b><br>チェックで複数選択できます。「自動」は単独で選択します。</p>"
+            "<p><b>自動で指定する権限</b></p>"
+            "<p>プロシージャ・スカラー関数<br><b>EXECUTE</b></p>"
+            "<p>テーブル値関数<br><b>SELECT / EXECUTE</b></p>"
+            "<p>テーブル・ビュー<br><b>SELECT / INSERT / UPDATE / VIEW DEFINITION</b></p>"
+            "<p>サーバーが対応しない権限はエラーとして通知し、<br>対象オブジェクトの変更を取り消します。</p>"
         )
         self.ロール行, ロール枠 = パネル(余白=0)
         横並び(ロール枠, ラベル("ロール名"), self.付与先)
@@ -348,8 +353,9 @@ class SQL画面:
             self.権限操作,
             self.権限,
             self.権限試行,
-            ボタン("権限を設定", self.権限変更, 強調=True, 説明="指定した付与先に選択した権限操作を実行します。"),
+            None,
             ボタン("現在の権限を確認", self.現在権限を確認, 説明="対象の権限を読み取り、変更前に表示します。権限の変更は行いません。"),
+            ボタン("権限を設定", self.権限変更, 強調=True, 説明="指定した付与先に選択した権限操作を実行します。"),
         )
         self.移行入力, 入力枠 = パネル(余白=0)
         枠.addWidget(self.移行入力)

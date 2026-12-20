@@ -63,12 +63,6 @@ class SQL設定欄(QWidget):
         入力.addRow("色", 色欄)
         self.信頼 = チェックボックス("サーバー証明書を信頼する")
         入力.addRow("", self.信頼)
-        説明 = ラベル(
-            "接続先は個人設定に保存されます。SQLパスワードはWindowsユーザーごとに暗号化して出力します。別のPCやユーザーで読み込んだ場合は再入力してください。",
-            "muted",
-        )
-        説明.setWordWrap(True)
-        枠.addWidget(説明)
         枠.addWidget(ラベル("db.スキーマ候補", "section"))
         self.候補 = QPlainTextEdit()
         self.候補.setPlaceholderText("DB.スキーマを1行に1件入力（空欄で既定値）")
