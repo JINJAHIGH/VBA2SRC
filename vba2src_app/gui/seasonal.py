@@ -110,16 +110,24 @@ class 雪のレイヤー(QWidget):
                     筆.save()
                     筆.translate(x, y)
                     筆.rotate(粒.位相 * 30 + 管理.経過 * 8)
-                    筆.setPen(QPen(QColor(242 if 暗い else 176, 249 if 暗い else 208, 255 if 暗い else 233, alpha), 1.5,
+                    筆.setPen(QPen(QColor(242 if 暗い else 176, 249 if 暗い else 208, 255 if 暗い else 233, alpha), max(1.0, r * .115),
                                   Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+                    # 六角形の芯と三段の枝。枝は外向きに開き、星形ではなく樹枝状にする。
                     for i in range(6):
                         angle = i * pi / 3
                         tip = QPointF(cos(angle) * r, sin(angle) * r)
                         筆.drawLine(QPointF(), tip)
-                        root = tip * .58
-                        for side in (-1, 1):
-                            a = angle + side * pi / 3
-                            筆.drawLine(root, root - QPointF(cos(a) * r * .3, sin(a) * r * .3))
+                        next_angle = angle + pi / 3
+                        筆.drawLine(tip * .23, QPointF(cos(next_angle), sin(next_angle)) * (r * .23))
+                        for fraction, length in ((.38, .26), (.61, .22), (.81, .13)):
+                            root = tip * fraction
+                            for side in (-1, 1):
+                                a = angle + side * pi / 3
+                                branch = QPointF(cos(a), sin(a)) * (r * length)
+                                筆.drawLine(root, root + branch)
+                                if r >= 10 and fraction == .38:
+                                    joint = root + branch * .6
+                                    筆.drawLine(joint, joint + tip * .10)
                     筆.restore()
                 else:
                     筆.setPen(Qt.PenStyle.NoPen)
@@ -200,7 +208,7 @@ class 季節エフェクト(QObject):
         大きさ = r.uniform(2.2, 4.5)
         結晶 = r.random() < .11
         return 雪粒(r.random(), r.random() if 初期 else r.uniform(-.08, -.01),
-                    大きさ * (2.5 if 結晶 else 1), 14 + 大きさ * 7 + r.uniform(0, 9),
+                    (r.uniform(8, 13) if 結晶 else 大きさ), 14 + 大きさ * 7 + r.uniform(0, 9),
                     r.uniform(3, 13), r.uniform(0, 2 * pi), r.uniform(.7, 1), 結晶)
 
     def 範囲(self, widget):
@@ -217,7 +225,7 @@ class 季節エフェクト(QObject):
         if old is not None:
             old.x, old.y, old.幅 = rect.x(), rect.y(), rect.width()
             return old
-        count = min(180, max(15, rect.width() // 5))
+        count = min(480, max(25, rect.width() // 2))
         if key == "floor":
             # 長さの違う緩やかな起伏を重ね、小刻みなギザギザを作らない。
             位相 = [self.乱数.uniform(0, 2 * pi) for _ in range(3)]
@@ -225,11 +233,16 @@ class 季節エフェクト(QObject):
                     + .08 * sin(i / (count - 1) * 22 + 位相[1])
                     + .025 * sin(i / (count - 1) * 47 + 位相[2]) for i in range(count)]
         else:
-            # 離れた小さな雪の塊にし、幅いっぱいの白い棚や下線にしない。
-            山 = [(self.乱数.uniform(.1, .9), min(.22, self.乱数.uniform(10, 30) / max(1, rect.width())),
-                   self.乱数.uniform(.5, 1)) for _ in range(min(5, max(1, rect.width() // 80)))]
-            輪郭 = [min(1, sum(max(0, 1 - abs(i / (count - 1) - x) / width) ** .7 * height
-                               for x, width, height in 山)) for i in range(count)]
+            # 楕円の上半分を大小重ね、尖った山ではなく丸い雪の塊を作る。
+            塊 = []
+            for _ in range(min(6, max(1, rect.width() // 110))):
+                center = self.乱数.uniform(.12, .88)
+                radius = min(.28, self.乱数.uniform(25, 55) / max(1, rect.width()))
+                height = self.乱数.uniform(.6, 1)
+                塊.append((center, radius, height))
+                塊.append((center + radius * .65, radius * .65, height * .7))
+            輪郭 = [max(height * max(0, 1 - ((i / (count - 1) - x) / width) ** 2) ** .5
+                         for x, width, height in 塊) for i in range(count)]
         if key != "floor":
             輪郭[0] = 輪郭[-1] = 0
         # アニメーションOFFで初めて開いても、静止した冬の装飾が分かる程度の薄い雪。
@@ -299,7 +312,7 @@ class 季節エフェクト(QObject):
             if 積雪対象 and not 内部 and name not in 前面名 and rect.width() >= 30 and rect.top() >= 8:
                 if len(場所) < 積雪箇所上限 - 1:
                     key = id(widget)
-                    top = QRect(rect.left() + 4, rect.top() - 2, max(1, rect.width() - 8), 1)
+                    top = QRect(rect.left() + 4, rect.top() - 1, max(1, rect.width() - 8), 1)
                     height = 2.6 if isinstance(widget, QLabel) else 部品積雪上限
                     if isinstance(widget, QLabel):
                         幅 = min(top.width(), 110, widget.fontMetrics().horizontalAdvance(widget.text()) + 6)
@@ -373,10 +386,10 @@ class 季節エフェクト(QObject):
                                           int(着地.幅) + 3, int(着地.上限) + 3))
             if 着地 or 粒.y > 1.02:
                 self.粒子[i] = self.粒を作る()
-        # 表に見えない奥行きの雪も含め、十数秒で部品の上に積もる。
+        # 表に見えない奥行きの雪も含め、約4秒で部品の上に積もる。
         for bank in self.積もり.values():
             if bank.量 < 1:
-                bank.増やす(dt / 16)
+                bank.増やす(dt / 4)
                 変更領域 |= QRegion(QRect(int(bank.x), int(bank.y - bank.上限) - 1,
                                            int(bank.幅) + 2, int(bank.上限) + 3))
         self.レイヤー.update(変更領域.intersected(self.背景領域))
