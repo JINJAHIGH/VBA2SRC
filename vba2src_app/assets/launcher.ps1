@@ -299,9 +299,10 @@ public static class VBA2SRCIntro
     {
         if (ready.WaitOne(0) || !launch.Waiting) return;
         if (Console.IsOutputRedirected || Console.IsInputRedirected) return;
-        int width = Console.WindowWidth - 1;
-        int rows = Console.WindowHeight - 2;
-        if (width < 58 || rows < 16) return;
+        // 100 x 30 cells preserve the ocean's 5:3 aspect at the default cell ratio.
+        // Leave one column for wrapping and two rows for the hint and bottom edge.
+        const int fittedColumns = 101, fittedRows = 32;
+        int originalColumns = Console.WindowWidth, originalRows = Console.WindowHeight;
         IntPtr output = GetStdHandle(-11);
         uint mode;
         if (!GetConsoleMode(output, out mode) || !SetConsoleMode(output, mode | 4)) return;
@@ -311,6 +312,18 @@ public static class VBA2SRCIntro
         try
         {
             Console.OutputEncoding = new UTF8Encoding(false);
+            // CSI 8 resizes both modern Windows Terminal and the console host.
+            // Unlike buffer-only APIs, it requests the actual visible window size.
+            Console.Write(Esc + "8;" + fittedRows + ";" + fittedColumns + "t");
+            // Terminal resize notifications arrive asynchronously. Never delay a ready app.
+            for (int attempt = 0; attempt < 20; attempt++)
+            {
+                if (Console.WindowWidth == fittedColumns && Console.WindowHeight == fittedRows) break;
+                if (ready.WaitOne(10) || !launch.Waiting) return;
+            }
+            if (ready.WaitOne(0) || !launch.Waiting) return;
+            int width = Console.WindowWidth - 1, rows = Console.WindowHeight - 2;
+            if (width < 58 || rows < 16) return;
             // Alternate screen preserves the caller's terminal contents and cursor position.
             Console.Write(Esc + "?1049h");
             alternate = true;
@@ -321,7 +334,15 @@ public static class VBA2SRCIntro
             while (!ready.WaitOne(0) && launch.Waiting)
             {
                 if (Console.KeyAvailable && Console.ReadKey(true).Key == ConsoleKey.Escape) break;
-                if (Console.WindowWidth <= width || Console.WindowHeight < rows + 2) break;
+                int newWidth = Console.WindowWidth - 1, newRows = Console.WindowHeight - 2;
+                if (newWidth < 58 || newRows < 16) break;
+                if (newWidth != width || newRows != rows)
+                {
+                    // Also handle a late resize response or the user resizing the window.
+                    width = newWidth; rows = newRows;
+                    renderer = new Renderer(width, rows);
+                    Console.Write(Esc + "48;2;3;10;24m" + Esc + "2J");
+                }
                 Console.Write(renderer.Draw(clock.Elapsed.TotalSeconds));
                 // Original 15 fps film clock; skip late frames without slowing the water.
                 double next = (Math.Floor(clock.Elapsed.TotalSeconds * 15) + 1) / 15;
@@ -335,6 +356,10 @@ public static class VBA2SRCIntro
             {
                 if (alternate) Console.Write(Esc + "0m" + Esc + "?1049l");
                 Console.CursorVisible = cursor;
+                // Restore a caller's terminal, but respect any subsequent manual resize.
+                if (Console.WindowWidth == fittedColumns && Console.WindowHeight == fittedRows
+                    && (originalColumns != fittedColumns || originalRows != fittedRows))
+                    Console.Write(Esc + "8;" + originalRows + ";" + originalColumns + "t");
             }
             finally
             {
