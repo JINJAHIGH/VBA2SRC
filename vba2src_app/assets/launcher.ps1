@@ -217,12 +217,11 @@ public static class VBA2SRCIntro
 
     public sealed class Renderer
     {
-        readonly int columns, rows, width, height, left, top, labelX, labelY;
+        readonly int width, height, left, top, labelX, labelY;
         readonly int logoLeft, logoTop, logoWidth, logoHeight;
         Cell[] previous;
         public Renderer(int columns, int rows)
         {
-            this.columns = columns; this.rows = rows;
             // Original viewport: 3:4 source pixels, 5:3 overall, 1:2 terminal cells.
             width = Math.Min(columns, (int)Math.Round(rows / .3, MidpointRounding.AwayFromZero));
             height = Math.Min(rows, Math.Max(1, (int)Math.Round(width * .3, MidpointRounding.AwayFromZero)));
@@ -236,8 +235,9 @@ public static class VBA2SRCIntro
         }
         bool LabelCell(int x, int y)
         {
-            return x >= labelX && ((y == labelY && x < labelX + 7)
-                || (y == labelY + 2 && x < labelX + 23));
+            return (y == top + height - 1 && x >= left && x < left + 9)
+                || (x >= labelX && ((y == labelY && x < labelX + 7)
+                || (y == labelY + 2 && x < labelX + 23)));
         }
         int PaintLogo(int color, int x, int y, float opacity)
         {
@@ -254,7 +254,7 @@ public static class VBA2SRCIntro
              .Append(Esc).Append("0;1;38;2;234;176;109;48;2;3;10;24mVBA2SRC")
              .Append(Esc).Append(labelY + 3).Append(';').Append(labelX + 1).Append('H')
              .Append(Esc).Append("38;2;250;239;211mVBA2SRC\u3092\u8d77\u52d5\u3057\u3066\u3044\u307e\u3059")
-             .Append(Esc).Append(rows + 1).Append(';').Append(Math.Max(1, columns - 8)).Append('H')
+             .Append(Esc).Append(top + height).Append(';').Append(left + 1).Append('H')
              .Append(Esc).Append("0;38;2;116;159;163;48;2;3;10;24mEsc: skip").Append(Esc).Append("0m");
         }
         public string Draw(double seconds)
@@ -300,8 +300,8 @@ public static class VBA2SRCIntro
         if (ready.WaitOne(0) || !launch.Waiting) return;
         if (Console.IsOutputRedirected || Console.IsInputRedirected) return;
         // 100 x 30 cells preserve the ocean's 5:3 aspect at the default cell ratio.
-        // Leave one column for wrapping and two rows for the hint and bottom edge.
-        const int fittedColumns = 101, fittedRows = 32;
+        // Fill the entire window; the hint is overlaid inside the ocean.
+        const int fittedColumns = 100, fittedRows = 30;
         int originalColumns = Console.WindowWidth, originalRows = Console.WindowHeight;
         IntPtr output = GetStdHandle(-11);
         uint mode;
@@ -322,11 +322,13 @@ public static class VBA2SRCIntro
                 if (ready.WaitOne(10) || !launch.Waiting) return;
             }
             if (ready.WaitOne(0) || !launch.Waiting) return;
-            int width = Console.WindowWidth - 1, rows = Console.WindowHeight - 2;
+            int width = Console.WindowWidth, rows = Console.WindowHeight;
             if (width < 58 || rows < 16) return;
             // Alternate screen preserves the caller's terminal contents and cursor position.
             Console.Write(Esc + "?1049h");
             alternate = true;
+            // Drawing the bottom-right cell must not wrap and scroll the whole scene.
+            Console.Write(Esc + "?7l");
             Console.CursorVisible = false;
             Console.Write(Esc + "48;2;3;10;24m" + Esc + "2J");
             Stopwatch clock = Stopwatch.StartNew();
@@ -334,7 +336,7 @@ public static class VBA2SRCIntro
             while (!ready.WaitOne(0) && launch.Waiting)
             {
                 if (Console.KeyAvailable && Console.ReadKey(true).Key == ConsoleKey.Escape) break;
-                int newWidth = Console.WindowWidth - 1, newRows = Console.WindowHeight - 2;
+                int newWidth = Console.WindowWidth, newRows = Console.WindowHeight;
                 if (newWidth < 58 || newRows < 16) break;
                 if (newWidth != width || newRows != rows)
                 {
@@ -354,7 +356,8 @@ public static class VBA2SRCIntro
         {
             try
             {
-                if (alternate) Console.Write(Esc + "0m" + Esc + "?1049l");
+                if (alternate)
+                    Console.Write(Esc + "0m" + Esc + ((mode & 2) != 0 ? "?7h" : "?7l") + Esc + "?1049l");
                 Console.CursorVisible = cursor;
                 // Restore a caller's terminal, but respect any subsequent manual resize.
                 if (Console.WindowWidth == fittedColumns && Console.WindowHeight == fittedRows
