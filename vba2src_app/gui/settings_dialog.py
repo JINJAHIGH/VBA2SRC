@@ -14,7 +14,6 @@ from PySide6.QtWidgets import (
     QFontComboBox,
     QFormLayout,
     QLineEdit,
-    QMessageBox,
     QSpinBox,
     QVBoxLayout,
 )
@@ -120,7 +119,7 @@ class 設定画面(QDialog):
                            ("SQL定義HTML名", "SQL定義・HTML"),
                            ("SQL比較フォルダ名", "SQL比較・フォルダ"),
                            ("SQL比較HTML名", "SQL比較・HTML"),
-                           ("権限ログ名", "SQL権限・ログ"),
+                           ("権限ログ名", "SQL権限・Markdown"),
                            ("移行フォルダ名", "SQL移行・フォルダ"),
                            ("移行Excel名", "SQL移行・Excel"),
                            ("移行ひな形名", "SQL移行・ひな形"),
@@ -130,6 +129,8 @@ class 設定画面(QDialog):
             field = QLineEdit()
             field.setPlaceholderText(既定名[key])
             field.setAccessibleName(label)
+            if key == "権限ログ名":
+                field.setToolTip("権限設定の証跡をMarkdown形式（.md）で保存します。")
             form.addRow(label, field)
             self.names[key] = field
         hint = ラベル("任意の文字に {filename} ファイル名、{stem} 拡張子なし、{ext} 拡張子、{user} ユーザー名、"
@@ -212,7 +213,7 @@ class 設定画面(QDialog):
         初期化ボタン = ボタン("既定値", self.初期化)
         初期化ボタン.setObjectName("resetDefaults")
         for 欄 in (self.保存先, *self.names.values(), self.履歴日数, self.履歴件数,
-                  self.SQL.名前, self.SQL.住所, self.SQL.利用者, self.SQL.秘密, self.SQL.候補):
+                  self.SQL.名前, self.SQL.住所, self.SQL.利用者, self.SQL.秘密, self.SQL.候補, self.SQL.ロール候補):
             実行キー(欄, self.保存)
         横並び(配置, 初期化ボタン, None,
              ボタン("キャンセル", self.reject), ボタン("保存", self.保存, 強調=True))
@@ -220,7 +221,7 @@ class 設定画面(QDialog):
         self.設定を表示(設定)
         self.外観.currentIndexChanged.connect(lambda: self.即時反映(外観=self.外観.currentData()))
         self.pin.toggled.connect(lambda 固定: self.即時反映(サイドバー固定=固定))
-        self.通知 = 画面通知(self, self.ログを選ぶ, 履歴=親.画面通知.履歴)
+        self.通知 = 画面通知(self, self.ログを選ぶ, 履歴=親.画面通知.履歴, 分類="設定")
         self.情報通知 = self.通知
         情報, 情報欄 = パネル(余白=26)
         情報欄.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -291,7 +292,7 @@ class 設定画面(QDialog):
         self.自動更新確認.setChecked(設定.自動更新確認)
 
     def 設定を表示(self, 設定):
-        self.SQL.表示(設定.SQL接続, 設定.SQLスキーマ候補)
+        self.SQL.表示(設定.SQL接続, 設定.SQLスキーマ候補, 設定.SQL権限ロール候補)
         self.更新設定を表示(設定)
         with QSignalBlocker(self.pin):
             self.pin.setChecked(設定.サイドバー固定)
@@ -395,8 +396,9 @@ class 設定画面(QDialog):
             self.保護設定.初期化()
 
     def 確認(self, 題名, 本文):
-        ボタン = QMessageBox.StandardButton
-        return QMessageBox.question(self, 題名, 本文, ボタン.Yes | ボタン.No, ボタン.No) == ボタン.Yes
+        from .confirmation import 実行確認
+
+        return 実行確認(self, 題名, 本文)
 
     def 入力値(self):
         (画面書体, 画面サイズ), (コード書体, コードサイズ) = (
@@ -407,6 +409,7 @@ class 設定画面(QDialog):
         return GUI設定(
             SQL接続=self.SQL.値(),
             SQLスキーマ候補=self.SQL.スキーマ一覧(),
+            SQL権限ロール候補=self.SQL.ロール一覧(),
             自動更新確認=self.自動更新確認.isChecked(), 表の差分のみ=self.表のみ.isChecked(), コードの差分のみ=self.コードのみ.isChecked(),
             サイドバー固定=self.pin.isChecked(),
             履歴を保存=self.履歴を保存.isChecked(), 履歴日数=self.履歴日数.value(), 履歴件数=self.履歴件数.value(),

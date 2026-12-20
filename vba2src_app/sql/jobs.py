@@ -25,7 +25,7 @@ def _quiet(kind: str, msg: str) -> None:
 
 def parse_rows(raw: list, log: Log) -> tuple[list[TargetRow], int]:
     """画面の行（[移行元, 移行先, 前方一致]）を TargetRow にする。空の行は飛ばす。
-    名前の誤りは ERROR で 1 行ずつ出し、(正しい行, 誤りの行の数) を返す。行の番号は画面の表のまま。"""
+    名前の誤りは ERROR で 1 行ずつ出し、(正しい行, 誤りの行の数) を返す。行の番号は画面のテーブルのまま。"""
     out: list[TargetRow] = []
     filled = 0
     for n, r in enumerate(raw or [], 1):
@@ -68,7 +68,7 @@ class Conns:
 
 
 def resolve_ordered(conns: Conns, rows: list[TargetRow], log: Log, order: bool) -> tuple[list[Target], int]:
-    """行をオブジェクトに解決し、表→関数→ビュー→プロシージャ→トリガーの順に並べる。order のときだけ依存
+    """行をオブジェクトに解決し、テーブル→関数→ビュー→プロシージャ→トリガーの順に並べる。order のときだけ依存
     （sys.sql_expression_dependencies）も読んで依存の順にする。順番が効くのはスクリプト反映だけなので、
     ほかでは読まない（読む権限が無い環境もある）。解決できない行は ERROR で出す。(対象, 誤りの数) を返す。"""
     targets, errors = catalog.resolve(lambda d: conns.get("src", d), rows)
@@ -84,10 +84,10 @@ def resolve_ordered(conns: Conns, rows: list[TargetRow], log: Log, order: bool) 
         try:
             deps.update(catalog.load_dependencies(conns.get("src", database), ids))
         except pyodbc.Error as e:
-            # 依存の表（sys.sql_expression_dependencies）を読む権限が無い環境がある。順番は便宜なので、止めずに入力の順で流す
+            # 依存のテーブル（sys.sql_expression_dependencies）を読む権限が無い環境がある。順番は便宜なので、止めずに入力の順で流す
             log(
                 "WARN",
-                f"{database}：依存関係を読めないため、この DB のオブジェクトは種類の順（表→関数→ビュー→プロシージャ→トリガー）と入力の順で流します：{catalog._driver_message(e)}",
+                f"{database}：依存関係を読めないため、この DB のオブジェクトは種類の順（テーブル→関数→ビュー→プロシージャ→トリガー）と入力の順で流します：{catalog._driver_message(e)}",
             )
     ordered, cycle = catalog.order_by_dependencies(targets, deps)
     if cycle:
@@ -129,13 +129,13 @@ def _inspect(item, conns, t, limit, cancel):
     if t.has_trigger:
         warnings.append("トリガーあり")
     exists = state.dst is not None
-    if t.kind == "表":
+    if t.kind in ("テーブル", "表"):
         if t.has_identity:
             warnings.append("IDENTITYあり")
         if runner.large_tables([t], limit):
             warnings.append("大容量テーブル")
         if exists and not state.definition_same:
-            warnings.append("既存の表定義は変更できません")
+            warnings.append("既存のテーブル定義は変更できません")
         types = swap.column_types(sconn.cursor(), t.src)
         if exists and types != swap.column_types(dconn.cursor(), t.dst):
             warnings.append("列の構成・型・照合順序が異なるためデータ比較不可")
@@ -189,7 +189,7 @@ def preview(
 @dataclass
 class StartResult:
     summary: runner.Summary | None = None
-    large: tuple[int, int] | None = None  # (表の数, 上限)。実行の前に確かめ直す
+    large: tuple[int, int] | None = None  # (テーブルの数, 上限)。実行の前に確かめ直す
 
 
 def _op_names(ops: runner.Ops) -> str:
@@ -221,7 +221,7 @@ def start(
 ) -> StartResult:
     if dst.production:
         raise ValueError("本番サーバーは移行先に指定できません。")
-    # 大きい表の確かめ直し（confirm_large）は 2 回目なので、名前の誤りや計画の WARN は 1 回目に出してある
+    # 大きいテーブルの確かめ直し（confirm_large）は 2 回目なので、名前の誤りや計画の WARN は 1 回目に出してある
     early = _quiet if confirm_large else log
     rows, rejected = parse_rows(raw_rows, early)
     if not rows:

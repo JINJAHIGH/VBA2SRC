@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QFileDialog, QMessageBox, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFileDialog, QVBoxLayout, QWidget
 
 from ..batch import 抽出項目
 from ..comparison_store import 比較日時を取得, 比較記録
@@ -135,9 +135,10 @@ class テキスト比較(一括画面):
             return
         既存 = [p for p in 一覧 if p.exists()]
         if 既存:
+            from .confirmation import 実行確認
+
             名前 = "\n".join(p.name for p in 既存)
-            if QMessageBox.question(self, "上書きの確認", f"次のファイルを上書きしますか？\n{名前}",
-                                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            if not 実行確認(self, "上書きの確認", f"次のファイルを上書きしますか？\n{名前}", 実行名="上書きする"):
                 return
 
         def 保存():

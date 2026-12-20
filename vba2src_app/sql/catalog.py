@@ -8,10 +8,10 @@ import pyodbc
 from .names import ObjName, like_prefix, parse_name
 from .rows import TargetRow
 
-Kind = str  # "表"・"ビュー"・"プロシージャ"・"関数"・"トリガー"
+Kind = str  # "テーブル"・"ビュー"・"プロシージャ"・"関数"・"トリガー"
 
 KINDS = {
-    "U": "表",
+    "U": "テーブル",
     "V": "ビュー",
     "P": "プロシージャ",
     "FN": "関数",
@@ -19,7 +19,7 @@ KINDS = {
     "TF": "関数",
     "TR": "トリガー",
 }
-_RANK = {"表": 0, "関数": 1, "ビュー": 2, "プロシージャ": 3, "トリガー": 4}
+_RANK = {"テーブル": 0, "表": 0, "関数": 1, "ビュー": 2, "プロシージャ": 3, "トリガー": 4}
 
 # (db 名, object_id)。object_id は DB ごとに振られるので DB 名と組にする。
 Key = tuple[str, int]
@@ -66,10 +66,10 @@ def _build(conn, r) -> Target:
         n,
         kind,
         oid,
-        int(rows or 0) if kind == "表" else None,
+        int(rows or 0) if kind in ("テーブル", "表") else None,
         bool(ident),
         bool(trig),
-        _columns(conn, oid) if kind == "表" else [],
+        _columns(conn, oid) if kind in ("テーブル", "表") else [],
         typ.strip(),
     )
 
@@ -158,7 +158,7 @@ def load_dependencies(conn: pyodbc.Connection, object_ids: list[int]) -> dict[Ke
 
 
 def order_by_dependencies(targets: list[Target], deps: dict[Key, set[Key]]) -> tuple[list[Target], bool]:
-    """依存されるものを先に。同じ深さは 表→関数→ビュー→プロシージャ→トリガー、さらに元の順。
+    """依存されるものを先に。同じ深さは テーブル→関数→ビュー→プロシージャ→トリガー、さらに元の順。
     循環なら元の順のまま返し、2 つ目が True。"""
     keys = [(t.src.db, t.object_id) for t in targets]
     inset = set(keys)

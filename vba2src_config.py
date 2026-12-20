@@ -31,7 +31,7 @@ SQL定義フォルダ名 = "SQL定義_{YYYYMMDD}_{HHmmss}"
 SQL定義HTML名 = "SQL定義_{YYYYMMDD}_{HHmmss}.html"
 SQL比較フォルダ名 = "SQL比較_{YYYYMMDD}_{HHmmss}"
 SQL比較HTML名 = "SQL比較_{YYYYMMDD}_{HHmmss}.html"
-権限ログ名 = "権限設定_{YYYYMMDD}_{HHmmss}.txt"
+権限ログ名 = "権限設定_{YYYYMMDD}_{HHmmss}.md"
 移行フォルダ名 = "{YYYYMMDD}_{HHmmss}"
 移行Excel名 = "移行対象_{YYYYMMDD}.xlsx"
 移行ひな形名 = "移行ひな形.xlsx"
@@ -49,4 +49,4 @@ SQLサーバー = {
 }
 SQL大容量行数 = 1000000
 SQLスキーマ候補 = ["SampleDB.dbo", "SalesDB.sales", "ReportDB.dbo"]
-SQL優先ロール = ["SampleReader", "SampleEditor"]
+SQL権限ロール候補 = ["SampleReader", "SampleEditor"]

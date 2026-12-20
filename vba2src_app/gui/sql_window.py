@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from threading import Event
 
-from PySide6.QtCore import Qt, QThread, QUrl, Signal
+from PySide6.QtCore import QEvent, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -15,9 +15,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
     QHeaderView,
-    QInputDialog,
     QLineEdit,
-    QMessageBox,
     QPlainTextEdit,
     QProgressBar,
     QRadioButton,
@@ -36,6 +34,7 @@ from ..sql.config import SQL候補, SQL設定, 接続一覧
 from ..sql.logfile import LogFile
 from .animated_widgets import タブウィジェット, チェックボックス
 from .color_picker import 接続色
+from .confirmation import 実行確認
 from .migration_results import 移行比較欄
 from .recent import Recent
 from .sql_results import 権限比較欄, 結果画面
@@ -127,6 +126,83 @@ def 選択欄(候補, 初期=0):
     return 欄
 
 
+class チェック選択欄(QComboBox):
+    選択変更 = Signal()
+
+    def __init__(self, 候補, 選択=(), 自動排他=False):
+        super().__init__()
+        self.自動排他 = 自動排他
+        self.setEditable(True)
+        self.lineEdit().setReadOnly(True)
+        self.addItems(list(候補))
+        for i in range(self.count()):
+            self.model().item(i).setCheckable(True)
+        self.model().itemChanged.connect(self.チェック変更)
+        self.view().viewport().installEventFilter(self)
+        self.view().installEventFilter(self)
+        self.lineEdit().installEventFilter(self)
+        self.currentIndexChanged.connect(self.概要更新)
+        self.選択する(選択)
+
+    def 選択値(self):
+        return [self.itemText(i) for i in range(self.count()) if self.model().item(i).checkState() == Qt.Checked]
+
+    def 選択する(self, 値):
+        値 = {x.casefold() for x in 値}
+        self.model().blockSignals(True)
+        for i in range(self.count()):
+            self.model().item(i).setCheckState(Qt.Checked if self.itemText(i).casefold() in 値 else Qt.Unchecked)
+        self.model().blockSignals(False)
+        self.概要更新()
+
+    def 概要更新(self, *_):
+        self.lineEdit().setText(", ".join(self.選択値()) or "選択してください")
+
+    def チェック変更(self, item):
+        値 = self.選択値()
+        if self.自動排他 and item.checkState() == Qt.Checked:
+            値 = ["自動"] if item.text() == "自動" else [x for x in 値 if x != "自動"]
+        self.選択する(値)
+        self.選択変更.emit()
+
+    def eventFilter(self, obj, event):
+        if obj is self.lineEdit() and event.type() == QEvent.MouseButtonPress:
+            self.showPopup()
+            return True
+        if obj is self.view().viewport() and event.type() in (QEvent.MouseButtonPress, QEvent.MouseButtonRelease):
+            if event.type() == QEvent.MouseButtonRelease:
+                index = self.view().indexAt(event.position().toPoint())
+                if index.isValid():
+                    item = self.model().item(index.row())
+                    item.setCheckState(Qt.Unchecked if item.checkState() == Qt.Checked else Qt.Checked)
+            return True
+        if obj is self.view() and event.type() == QEvent.KeyPress and event.key() in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter):
+            index = self.view().currentIndex()
+            if index.isValid():
+                item = self.model().item(index.row())
+                item.setCheckState(Qt.Unchecked if item.checkState() == Qt.Checked else Qt.Checked)
+            return True
+        return super().eventFilter(obj, event)
+
+    def wheelEvent(self, event):
+        event.ignore()
+
+
+class ロール入力(QLineEdit):
+    選択要求 = Signal()
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        if event.reason() in (Qt.MouseFocusReason, Qt.TabFocusReason, Qt.BacktabFocusReason):
+            QTimer.singleShot(0, self.選択要求.emit)
+
+    def mousePressEvent(self, event):
+        既に = self.hasFocus()
+        super().mousePressEvent(event)
+        if 既に and event.button() == Qt.LeftButton:
+            self.選択要求.emit()
+
+
 def 一覧表(項目, 編集=False):
     表 = QTableWidget(0, len(項目))
     表.setHorizontalHeaderLabels(項目)
@@ -171,6 +247,7 @@ class SQL画面:
             比較先 if 比較先 is not None else self.画面,
             lambda: 親.設定を開く(ログ=True) if 親 else self.ログを開く(),
             履歴=親.画面通知.履歴 if 親 else None,
+            分類="比較" if 比較先 is not None else "SQL",
         )
         self.操作, 上 = パネル(余白=0)
         配置.addWidget(self.操作)
@@ -242,28 +319,37 @@ class SQL画面:
         self.権限ログ = []
         self.権限条件 = self.権限ログ元 = ""
         self.未保存 = False
-        self.ログ出力 = ボタン("ログ出力", self.権限ログを保存, 説明="権限変更の記録をテキストに保存します。")
+        self.監査結果 = []
+        self.確認のみ = False
+        self.ログ出力 = ボタン("ログ出力", self.権限ログを保存, 説明="実行者・日時・サーバーと権限変更をMarkdownに保存します。")
         self.ログ出力.setEnabled(False)
         横並び(self.タブ欄[2], None, self.ログ出力, ボタン("クリア", self.権限クリア, 説明="権限の入力・結果・画面のログを消します。"))
-        self.既定ロール = ", ".join(SQL候補("SQL優先ロール"))
-        self.付与先 = QLineEdit(self.既定ロール)
+        self.既定ロール = ", ".join(self.ロール候補())
+        self.付与先 = ロール入力(self.既定ロール)
+        self.ロール選択中 = False
+        self.付与先.選択要求.connect(self.ロール選択)
         self.付与先.setAccessibleName("ロール名")
         self.付与先.setPlaceholderText("ロール名（複数はカンマ区切り）")
         self.権限操作 = 選択欄(inspection.操作一覧)
-        self.権限 = 選択欄(inspection.権限一覧)
+        self.権限 = チェック選択欄(inspection.権限一覧, ["自動"], 自動排他=True)
+        self.権限.setMinimumWidth(220)
         self.権限.setToolTip(
-            "自動はEXECUTEまたはSELECT。標準一括は表とビューにINSERT・DELETE・UPDATEも設定します。"
+            "自動：プロシージャ・スカラー関数はEXECUTE、テーブル値関数はSELECT・EXECUTE、"
+            "テーブル・ビューはSELECT・INSERT・UPDATE・VIEW DEFINITION。"
+            "サーバーが対応しない権限はエラーとして通知し、変更を取り消します。"
         )
+        self.ロール行, ロール枠 = パネル(余白=0)
+        横並び(ロール枠, ラベル("ロール名"), self.付与先)
+        枠.insertWidget(2, self.ロール行)
         self.権限試行 = チェックボックス("dry-run")
         self.権限試行.setChecked(True)
         横並び(
             self.タブ欄[2],
-            ラベル("ロール名"),
-            self.付与先,
             self.権限操作,
             self.権限,
             self.権限試行,
             ボタン("権限を設定", self.権限変更, 強調=True, 説明="指定した付与先に選択した権限操作を実行します。"),
+            ボタン("現在の権限を確認", self.現在権限を確認, 説明="対象の権限を読み取り、変更前に表示します。権限の変更は行いません。"),
         )
         self.移行入力, 入力枠 = パネル(余白=0)
         枠.addWidget(self.移行入力)
@@ -284,6 +370,8 @@ class SQL画面:
         self.専用 = 結果画面(self)
         配置.addWidget(self.専用, 1)
         self.権限比較 = 権限比較欄()
+        self.付与先.textChanged.connect(lambda text: self.権限比較.ロールを設定(text))
+        self.権限比較.ロールを設定(self.付与先.text())
         配置.addWidget(self.権限比較, 1)
         self.余白 = QWidget()
         配置.addWidget(self.余白, 1)
@@ -308,6 +396,42 @@ class SQL画面:
             self.タブ.tabBar().hide()
             self.タブ.hide()
             配置.setContentsMargins(0, 6, 0, 0)
+
+    def ロール候補(self):
+        候補 = self.親.設定.SQL権限ロール候補 if self.親 else None
+        return SQL候補("SQL権限ロール候補") if 候補 is None else 候補
+
+    def ロール選択(self):
+        if self.ロール選択中 or self.処理中:
+            return
+        self.ロール選択中 = True
+        d = QDialog(self.画面)
+        d.setWindowTitle("権限ロールを選択")
+        d.setMinimumWidth(420)
+        枠 = QVBoxLayout(d)
+        候補 = self.ロール候補()
+        自由 = QLineEdit(self.付与先.text())
+        自由.setAccessibleName("権限ロールの自由入力")
+        選択 = チェック選択欄(候補, [x.strip() for x in 自由.text().split(",") if x.strip()])
+        選択.setAccessibleName("権限ロール候補")
+        for w in (ラベル("権限ロール候補（複数選択）"), 選択, ラベル("自由入力（カンマ区切り）"), 自由):
+            枠.addWidget(w)
+
+        def 選択を反映():
+            登録 = {x.casefold() for x in 候補}
+            自由分 = [x.strip() for x in 自由.text().split(",") if x.strip() and x.strip().casefold() not in 登録]
+            自由.setText(", ".join(選択.選択値() + 自由分))
+
+        選択.選択変更.connect(選択を反映)
+        自由.textChanged.connect(lambda text: 選択.選択する([x.strip() for x in text.split(",") if x.strip()]))
+        ok = ボタン("適用", d.accept, 強調=True)
+        横並び(枠, None, ボタン("キャンセル", d.reject), ok)
+        try:
+            if d.exec():
+                self.付与先.setText(", ".join(dict.fromkeys(x.strip() for x in 自由.text().split(",") if x.strip())))
+        finally:
+            d.deleteLater()
+            self.ロール選択中 = False
 
     def 接続欄を作る(self, 枠, 見出し, 欄, 注意, 初期):
         見出し.setFixedWidth(max(65, 見出し.fontMetrics().horizontalAdvance("比較対象") + 5))
@@ -408,11 +532,11 @@ class SQL画面:
         self.対象表.itemChanged.connect(self.結果を消す)
         横並び(
             入力枠,
-            ボタン("行追加", lambda: self.行を追加(), 説明="表の末尾に入力行を追加します。"),
-            ボタン("削除", self.削除, 説明="選択した行を入力表から外します。"),
-            ボタン("全削除", self.全消去, 説明="入力表のすべての行を消します。"),
+            ボタン("行追加", lambda: self.行を追加(), 説明="一覧の末尾に入力行を追加します。"),
+            ボタン("削除", self.削除, 説明="選択した行を入力一覧から外します。"),
+            ボタン("全削除", self.全消去, 説明="入力一覧のすべての行を消します。"),
             None,
-            ボタン("Excel読込", lambda: self.Excel("Excel読込"), 説明="入力表をExcelの移行対象一覧で置き換えます。"),
+            ボタン("Excel読込", lambda: self.Excel("Excel読込"), 説明="入力一覧をExcelの移行対象一覧で置き換えます。"),
             ボタン("書き出し", lambda: self.Excel("書き出し"), 説明="入力した移行対象をExcelに保存します。"),
             ボタン("ひな形", lambda: self.Excel("ひな形"), 説明="移行対象を記入するExcelのひな形を保存します。"),
         )
@@ -433,12 +557,12 @@ class SQL画面:
         def チェック(名前, 説明):
             return 項目(チェックボックス(名前), 名前, 説明)
 
-        self.抽出 = チェック("抽出", "移行元の定義をSQLファイルに保存します。\n表のレコードは含みません。")
-        self.反映 = チェック("反映", "移行先に定義を反映します。\n既存の表の構造は変更しません。")
-        self.入替 = チェック("データ入替", "選んだ方式で移行元の表からデータを転送します。\n確認画面の表示上限は転送に影響しません。")
+        self.抽出 = チェック("抽出", "移行元の定義をSQLファイルに保存します。\nテーブルのレコードは含みません。")
+        self.反映 = チェック("反映", "移行先に定義を反映します。\n既存のテーブルの構造は変更しません。")
+        self.入替 = チェック("データ入替", "選んだ方式で移行元のテーブルからデータを転送します。\n確認画面の表示上限は転送に影響しません。")
         self.方式 = 項目(
             選択欄([m.value for m in swap.Mode]), "データ入替の方式",
-            "● 追記\n全行を追加します。重複エラー時は表単位で取り消します。\n\n"
+            "● 追記\n全行を追加します。重複エラー時はテーブル単位で取り消します。\n\n"
             "● 追記（重複スキップ）\n移行先に同じ主キーがある行を飛ばします。\n\n"
             "● 追記・更新（UPSERT）\n同じ主キーの行を更新し、新しい行を追加します。\n\n"
             "● 全件入替\n移行先の全行を削除してから登録します。",
@@ -456,7 +580,7 @@ class SQL画面:
         選択行.addStretch()
         横並び(
             入力枠, None, self.再表示,
-            ボタン("対象の確認", lambda: self.移行(True), 説明="定義とデータを比較します。明細は表ごとに100行まで表示します。"),
+            ボタン("対象の確認", lambda: self.移行(True), 説明="定義とデータを比較します。明細はテーブルごとに100行まで表示します。"),
             ボタン("実行", lambda: self.移行(False), 強調=True, 説明="保存先を選び、チェックした操作を順に実行します。"),
         )
 
@@ -503,6 +627,7 @@ class SQL画面:
         self.接続行.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         self.切替欄.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         self.ログ欄.setVisible(番号 == 3)
+        self.ロール行.setVisible(番号 == 2)
         self.警告を更新()
         self.結果を消す()
         self.表示切替(False)
@@ -726,48 +851,28 @@ class SQL画面:
         if 試行:
             if not 先.production:
                 return True
-            return (
-                QMessageBox.question(
-                    self.画面,
-                    "本番での試行",
-                    案内 + "\n本番でdry-runを実行しますか？",
-                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                    QMessageBox.StandardButton.No,
-                )
-                == QMessageBox.StandardButton.Yes
-            )
+            return 実行確認(self.画面, "本番での試行", 案内, 実行名="試行する", 注意="本番サーバーで実行します。変更はロールバックされます。")
         if 先.production:
-            名前, 了承 = QInputDialog.getText(
-                self.画面, "本番への反映", 案内 + "\n本番を変更します。サーバーアドレスを入力してください。"
-            )
-            return 了承 and 名前 == 先.server
-        return (
-            QMessageBox.question(
-                self.画面,
-                "変更の確認",
-                案内 + "\n変更を確定しますか？",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No,
-            )
-            == QMessageBox.StandardButton.Yes
-        )
+            return 実行確認(self.画面, "本番への反映", 案内, 実行名="本番に反映", 照合=先.server, 注意="本番の権限・データを変更します。対象を確認してください。")
+        return 実行確認(self.画面, "変更の確認", 案内, 実行名="変更を反映", 注意="dry-runはオフです。変更は実際に確定されます。")
 
     def 権限クリア(self):
-        if self.未保存 and QMessageBox.question(
+        if self.未保存 and not 実行確認(
             self.画面, "権限設定のクリア", "未保存の権限ログがあります。保存せずにクリアしますか？",
-            QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
-        ) != QMessageBox.Yes:
+            実行名="クリアする", 注意="保存していない操作記録は失われます。",
+        ):
             return
         self.権限比較.表示([], "")
         self.余白.show()
         self.権限条件 = self.権限ログ元 = ""
         self.設定欄.verticalScrollBar().setValue(0)
         self.権限ログ.clear()
+        self.監査結果.clear()
         self.ログ出力.setEnabled(False)
         self.未保存 = False
         self.付与先.setText(self.既定ロール)
         self.権限操作.setCurrentIndex(0)
-        self.権限.setCurrentIndex(0)
+        self.権限.選択する(["自動"])
         self.権限試行.setChecked(True)
         self.入力.clear()
         self.元.setCurrentIndex(next((i for i, s in enumerate(self.接続先) if not s.production), 0))
@@ -777,34 +882,32 @@ class SQL画面:
 
     def 権限ログを保存(self):
         設定 = self.親.設定 if self.親 else GUI設定()
-        名前 = 出力ファイル名(self.権限ログ元, 設定.権限ログ名, ".txt")
+        名前 = str(Path(出力ファイル名(self.権限ログ元, 設定.権限ログ名, ".md")).with_suffix(".md"))
         先, _ = QFileDialog.getSaveFileName(
-            self.画面, "権限ログを保存", str(Path(設定.保存先 or self.保存先) / 名前), "テキスト (*.txt)"
+            self.画面, "権限ログを保存", str(Path(設定.保存先 or self.保存先) / 名前), "Markdown (*.md)"
         )
         if not 先:
             return
         try:
-            本文 = "\n".join(self.権限ログ).strip() + "\n"
+            本文 = inspection.権限監査Markdown(self.監査結果, self.権限ログ)
             Path(先).write_text(本文.replace("\r\n", "\n"), encoding="utf-8-sig", newline="\r\n")
         except OSError as e:
             return self.記録("ERROR", f"権限ログを保存できません。{e}")
         self.未保存 = False
         self.通知.表示(f"権限ログを保存しました。 {先}", "INFO")
+        if 設定.保存先:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(先).parent)))
 
     def 権限完了(self, 結果, 中止):
+        self.監査結果.extend(結果)
         self.権限比較.表示(結果, self.権限条件)
         self.余白.setVisible(not 結果)
-        for 行 in 結果:
-            後 = "変更後（試行・未反映）" if 行.判定 == "ROLLBACK" else "変更後"
-            self.権限ログ.append(f"\n{行.名前}　{行.判定}　{行.詳細}")
-            for 名, 表 in (("変更前", 行.変更前), (後, 行.変更後)):
-                self.権限ログ.extend((名, "未取得" if 表 is None else snapshot.本文(表)))
         self.未保存 = True
         self.ログ出力.setEnabled(True)
         失敗 = sum(r.判定 == "エラー" for r in 結果)
         状態 = "中止" if 中止 else "完了" if 結果 else "失敗"
-        文 = f"権限設定{状態}　{len(結果)} 件（エラー {失敗} 件）"
-        if self.権限試行.isChecked():
+        文 = f"{'権限確認' if self.確認のみ else '権限設定'}{状態}　{len(結果)} 件（エラー {失敗} 件）"
+        if not self.確認のみ and self.権限試行.isChecked():
             文 += "　dry-run・未反映"
         self.権限ログ.append(文)
         self.記録("INFO", 文)
@@ -819,29 +922,34 @@ class SQL画面:
         元 = self.接続先[self.元.currentIndex()]
         行 = self.対象()
         相手 = self.付与先.text().strip()
-        操作, 権限 = self.権限操作.currentText(), self.権限.currentText()
+        操作, 権限 = self.権限操作.currentText(), ", ".join(self.権限.選択値())
         試行 = self.権限試行.isChecked()
         先 = self.保存先 / "out"
         if not 行 or not 相手:
             return self.記録("WARN", "オブジェクト名と権限の付与先を入力してください。")
-        if 権限 == "標準一括" and not 試行:
-            if (
-                QMessageBox.question(
-                    self.画面,
-                    "標準権限",
-                    "表・ビューはSELECT、INSERT、DELETE、UPDATEの4権限が対象です。続けますか？",
-                    QMessageBox.Yes | QMessageBox.No,
-                    QMessageBox.No,
-                )
-                != QMessageBox.Yes
-            ):
-                return
-        if self.確認(元, f"{len(行)}件  {操作}  {権限}  /  {相手}", 試行):
+        if not 権限:
+            return self.記録("WARN", "権限を1つ以上選択してください。")
+        確認内容 = f"操作：{操作}\n権限：{権限}\n権限ロール：{相手}\n\n対象オブジェクト（{len(行)}件）\n" + "\n".join(行)
+        if self.確認(元, 確認内容, 試行):
+            self.確認のみ = False
             self.権限ログ元 = 行[0]
             試行表示 = "dry-run" if 試行 else "反映"
             self.権限条件 = f"{元.表示名}　{操作} {権限}　{相手}　{試行表示}"
             self.権限ログ.append(f"\n{datetime.now():%Y/%m/%d %H:%M:%S}　{self.権限条件}")
             self.開始(lambda log, c, p: inspection.権限を設定(元, 行, 相手, 操作, 権限, 試行, 先, log, c, p))
+
+    def 現在権限を確認(self):
+        if self.処理中:
+            return
+        行 = self.対象()
+        if not 行:
+            return self.記録("WARN", "オブジェクト名を入力してください。")
+        元 = self.元.currentData()
+        相手 = self.付与先.text().strip()
+        self.確認のみ = True
+        self.権限ログ元 = 行[0]
+        self.権限条件 = f"{元.表示名}　現在の権限（読み取りのみ）"
+        self.開始(lambda log, c, p: inspection.現在の権限(元, 行, 相手, log, c, p))
 
     def 移行(self, 確認のみ):
         if self.処理中:
@@ -977,15 +1085,10 @@ class SQL画面:
         if isinstance(値, jobs.StartResult):
             if 値.large:
                 数, 上限 = 値.large
-                if (
-                    QMessageBox.question(
-                        self.画面,
-                        "大容量テーブル",
-                        f"{上限:,}行を超える表が{数}件あります。続けますか？",
-                        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                        QMessageBox.StandardButton.No,
-                    )
-                    == QMessageBox.StandardButton.Yes
+                if 実行確認(
+                    self.画面, "大容量テーブル",
+                    f"{上限:,}行を超えるテーブルが{数}件あります。続けますか？",
+                    実行名="処理を続ける", 注意="データ量に応じて時間がかかる場合があります。",
                 ):
                     self.開始(self.再開)
             return

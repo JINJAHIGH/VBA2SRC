@@ -4,7 +4,7 @@ import csv
 import io
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import QRectF, Qt, QUrl
 from PySide6.QtGui import (
     QColor,
     QDesktopServices,
@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QHeaderView,
     QListWidget,
+    QListWidgetItem,
     QMenu,
     QSplitter,
     QTableWidget,
@@ -38,7 +39,7 @@ from .comparison_filter import 一覧操作
 from .comparison_list import 差分状態役割, 比較ツリー
 from .diff_view import 差分ビュー
 from .find_dialog import 一致範囲, 比較検索
-from .icon_button import icon, 丸アイコンボタン
+from .icon_button import draw_icon, icon, 丸アイコンボタン
 from .output_dialog import OutputButton
 from .widgets import パネル, ボタン, ラベル, 横並び
 
@@ -131,20 +132,28 @@ class 権限比較欄(QWidget):
         self.説明 = ラベル("", "muted")
         self.説明.setTextFormat(Qt.PlainText)
         self.説明.setWordWrap(True)
-        配置.addWidget(self.説明)
+        # エラー詳細は通知とオブジェクトのツールチップへ集約する。
+        self.説明.hide()
+        self.指定ロール = チェックボックス("指定ロールのみ表示")
+        self.指定ロール.setChecked(True)
+        self.指定ロール.toggled.connect(self.一覧更新)
+        self.対象ロール = set()
+        配置.addWidget(self.指定ロール)
         分割 = QSplitter()
         配置.addWidget(分割, 1)
         self.一覧 = QListWidget()
         self.一覧.currentRowChanged.connect(self.描画)
         分割.addWidget(self.一覧)
         self.表 = []
+        self.表枠 = []
         for 名前 in ("変更前", "変更後"):
             枠, 中 = パネル(余白=0)
             表 = SQL表()
             見出し = ラベル(名前, "section")
-            横並び(中, 見出し, None, ボタン("コピー", lambda _, t=表: t.コピー(True, True), 説明="選択セルまたは表全体を見出し付きでコピーします。"))
+            横並び(中, 見出し, None, ボタン("コピー", lambda _, t=表: t.コピー(True, True), 説明="選択セルまたはテーブル全体を見出し付きでコピーします。"))
             中.addWidget(表)
             self.表.append((見出し, 表))
+            self.表枠.append(枠)
             分割.addWidget(枠)
         分割.setSizes([210, 420, 420])
         for 方向 in ("verticalScrollBar", "horizontalScrollBar"):
@@ -156,11 +165,7 @@ class 権限比較欄(QWidget):
     def 表示(self, 結果, 条件):
         self.結果 = 結果
         self.条件 = 条件
-        self.一覧.clear()
-        self.一覧.addItems([f"{r.判定}　{r.名前}" for r in 結果])
-        for i in range(self.一覧.count()):
-            item = self.一覧.item(i)
-            item.setToolTip(item.text())
+        self.一覧更新()
         self.setVisible(bool(結果))
         if 結果:
             self.一覧.setCurrentRow(0)
@@ -169,24 +174,73 @@ class 権限比較欄(QWidget):
             for _, 表 in self.表:
                 表.setRowCount(0)
 
+    def ロールを設定(self, text):
+        self.対象ロール = {x.strip().casefold() for x in text.split(",") if x.strip()}
+        if hasattr(self, "結果"):
+            self.一覧更新()
+
+    def 対象データ(self, 行):
+        def 対象(値):
+            return [r for r in (値 or []) if not self.指定ロール.isChecked() or str(r.get("ロール名", "")).casefold() in self.対象ロール]
+        return [対象(行.変更前), 対象(行.変更後)]
+
+    def 一覧更新(self, *_):
+        if not hasattr(self, "結果"):
+            return
+        現在 = self.一覧.currentRow()
+        self.一覧.clear()
+        self.差分有無 = []
+        for 行 in self.結果:
+            前, 後 = self.対象データ(行)
+            変更 = 行.変更後 is not None and {r.get("ロール名"): r for r in 前} != {r.get("ロール名"): r for r in 後}
+            self.差分有無.append(変更)
+            状態 = 行.判定 if 行.判定 in ("エラー", "中止", "確認済み") else ("差分あり" if 変更 else "差分なし")
+            item = QListWidgetItem(行.名前)
+            item.setIcon(権限状態アイコン(行.判定))
+            item.setToolTip(f"{行.名前}\n{行.判定} / {状態}\n{行.詳細}")
+            item.setData(Qt.AccessibleTextRole, f"{行.名前} {行.判定} {状態}")
+            self.一覧.addItem(item)
+        if self.結果:
+            self.一覧.setCurrentRow(min(max(0, 現在), len(self.結果) - 1))
+
     def 描画(self, i):
-        if i < 0:
+        if i < 0 or i >= len(self.結果):
             return
         行 = self.結果[i]
-        self.説明.setText(f"{self.条件}　{行.名前}　{行.判定}　{行.詳細}")
-        値 = [行.変更前 or [], 行.変更後 or []]
+        値 = self.対象データ(行)
         列 = report.見出し("権限.json", 値[0] + 値[1])
         表を揃える(列, 値)
         for n, (見出し, 表) in enumerate(self.表):
             名前 = ("変更前", "変更後（試行・未反映）" if 行.判定 == "ROLLBACK" else "変更後")[n]
             取得済み = (行.変更前, 行.変更後)[n] is not None
             見出し.setText(名前 if 取得済み else 名前 + "（未取得）")
+            if n == 1 and 行.判定 == "確認済み":
+                見出し.setText("変更後（読み取りのみ）")
+            self.表枠[n].setEnabled(n == 0 or 行.判定 != "確認済み")
+            self.表枠[n].setStyleSheet(
+                "QWidget { background-color: palette(midlight); }"
+                if n == 1 and 行.判定 == "確認済み" else ""
+            )
             色 = QColor(20, 176, 110, 55) if n else QColor(230, 80, 77, 55)
             表.設定(列, 値[n] if 取得済み else [], 値[1 - n] if 行.変更後 is not None else None, 色)
         for i in range(len(列)):
             幅 = max(表.columnWidth(i) for _, 表 in self.表)
             for _, 表 in self.表:
                 表.setColumnWidth(i, 幅)
+
+
+def 権限状態アイコン(状態):
+    絵 = QPixmap(40, 40)
+    絵.setDevicePixelRatio(2)
+    絵.fill(Qt.transparent)
+    p = QPainter(絵)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setPen(Qt.NoPen)
+    p.setBrush(QColor("#dc3545" if 状態 == "エラー" else "#b57912" if 状態 == "中止" else "#13874b"))
+    p.drawEllipse(QRectF(0, 0, 20, 20))
+    draw_icon(p, "xmark" if 状態 == "エラー" else "minus" if 状態 == "中止" else "check", "#ffffff", QRectF(4, 4, 12, 12))
+    p.end()
+    return QIcon(絵)
 
 
 class 結果画面(QWidget):
@@ -265,7 +319,7 @@ class 結果画面(QWidget):
             名前.setTextFormat(Qt.PlainText)
             名前.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard)
             名前.setWordWrap(True)
-            横並び(中, 名前, ボタン("コピー", lambda _, n=i: self.コピー(n), 説明="選択セルをコピーします。未選択なら表全体をコピーします。")).setStretch(0, 1)
+            横並び(中, 名前, ボタン("コピー", lambda _, n=i: self.コピー(n), 説明="選択セルをコピーします。未選択ならテーブル全体をコピーします。")).setStretch(0, 1)
             表 = SQL表()
             中.addWidget(表)
             左右.addWidget(枠)

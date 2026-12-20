@@ -28,7 +28,14 @@ class Server:
 
 def SQL候補(名前):
     木 = 設定を読む()
+    if 名前 == "SQL優先ロール":
+        名前 = "SQL権限ロール候補"
     候補 = リテラル定義(木, 名前) if 木 else []
+    if not 候補 and 名前 == "SQL権限ロール候補":
+        # 旧設定ファイルも読み込めるようにし、新しい名前の定義を優先する。
+        候補 = リテラル定義(木, "SQL優先ロール") if 木 else []
+        if not 候補:
+            return ["SampleReader", "SampleEditor"]
     値 = ast.literal_eval(候補[0]) if 候補 else []
     return list(dict.fromkeys(x.strip() for x in 値 if isinstance(x, str) and x.strip()))
 

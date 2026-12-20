@@ -89,7 +89,7 @@ def comparison_state(src_conn, dst_conn, t: Target) -> _State:
 @dataclass(frozen=True)
 class Comparison:
     diff: str  # "新規"・"同じ"・"違う"
-    definition_differs: bool  # 移行先に同じ種類であり、定義が違う（表なら反映しない）
+    definition_differs: bool  # 移行先に同じ種類であり、定義が違う（テーブルなら反映しない）
 
 
 def compare(src_conn, dst_conn, t: Target) -> Comparison:
@@ -139,10 +139,10 @@ def _apply(src_conn, dst_conn, t, folder, dry_run, name, msgs, cancel=None) -> O
     if st.dst is not None:
         path = _write_backup(folder, t, scripter.script_for(dst_conn, st.dst))
         msgs.append(("INFO", f"{name}：退避しました（{path}）"))
-        if t.kind == "表" and not definition_same:
+        if t.kind in ("テーブル", "表") and not definition_same:
             dst_conn.rollback()
             return Outcome(
-                "error", msgs + [("ERROR", f"{name}：表の定義が違うため反映しません（作り直しはしません）")]
+                "error", msgs + [("ERROR", f"{name}：テーブルの定義が違うため反映しません（作り直しはしません）")]
             )
     if definition_same:
         dst_conn.rollback()

@@ -51,15 +51,15 @@ def plan_steps(
             steps.append(Step("反映", t))
         if not ops.swap:
             continue
-        if t.kind != "表":
+        if t.kind not in ("テーブル", "表"):
             warns.append(("WARN", f"{t.src.display()}：{t.kind}のため入替を飛ばします"))
         elif src is not None and _same_server(src, dst) and t.src == t.dst:
-            warns.append(("WARN", f"{t.dst.display()}：移行元と移行先が同じ表です"))
+            warns.append(("WARN", f"{t.dst.display()}：移行元と移行先が同じテーブルです"))
         elif ops.dry_run and dst.production and (t.has_identity or t.has_trigger):
             warns.append(
                 (
                     "WARN",
-                    f"{t.dst.display()}：本番では IDENTITY・トリガーのある表の入替は dry-run で流しません"
+                    f"{t.dst.display()}：本番では IDENTITY・トリガーのあるテーブルの入替は dry-run で流しません"
                     "（IDENTITY の現在値が戻らず、トリガーの外への処理も消えないため）",
                 )
             )
@@ -72,7 +72,7 @@ def plan_steps(
 
 
 def large_tables(targets: list[Target], limit: int) -> list[Target]:
-    return [t for t in targets if t.kind == "表" and (t.rows or 0) > limit]
+    return [t for t in targets if t.kind in ("テーブル", "表") and (t.rows or 0) > limit]
 
 
 def _run_folder(out_dir: Path, base=None) -> Path:

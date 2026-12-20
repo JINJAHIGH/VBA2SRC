@@ -32,7 +32,7 @@ def 既定名を読む():
         "SQL定義HTML名": "SQL定義_{YYYYMMDD}_{HHmmss}.html",
         "SQL比較フォルダ名": "SQL比較_{YYYYMMDD}_{HHmmss}",
         "SQL比較HTML名": "SQL比較_{YYYYMMDD}_{HHmmss}.html",
-        "権限ログ名": "権限設定_{YYYYMMDD}_{HHmmss}.txt",
+        "権限ログ名": "権限設定_{YYYYMMDD}_{HHmmss}.md",
         "移行フォルダ名": "{YYYYMMDD}_{HHmmss}",
         "移行Excel名": "移行対象_{YYYYMMDD}.xlsx",
         "移行ひな形名": "移行ひな形.xlsx",
@@ -104,6 +104,7 @@ class GUI設定:
     アクセントカラー: str = "#0065ce"
     SQL接続: list | None = None
     SQLスキーマ候補: list | None = None
+    SQL権限ロール候補: list | None = None
 
 
 def 設定を読む():
@@ -126,6 +127,8 @@ def 設定を診断():
 
 
 def 設定を変換(値, base):
+    if "SQL権限ロール候補" not in 値 and "SQL優先ロール" in 値:
+        値 = {**値, "SQL権限ロール候補": 値["SQL優先ロール"]}
     既定値 = asdict(base)
     for 名前, 既定 in 既定値.items():
         設定値 = 値.get(名前)
@@ -145,6 +148,13 @@ def 設定を変換(値, base):
     候補 = 値.get("SQLスキーマ候補")
     if isinstance(候補, list) and all(isinstance(x,str) for x in 候補):
         既定値["SQLスキーマ候補"] = [x.strip() for x in 候補 if x.strip()] or None
+    候補 = 値.get("SQL権限ロール候補", base.SQL権限ロール候補)
+    if isinstance(候補, list) and all(isinstance(x, str) for x in 候補):
+        既定値["SQL権限ロール候補"] = list(dict.fromkeys(x.strip() for x in 候補 if x.strip()))
+    elif 候補 is None:
+        既定値["SQL権限ロール候補"] = None
+    else:
+        既定値["SQL権限ロール候補"] = base.SQL権限ロール候補
     if isinstance(値.get("SQL接続"), list):
         from .sql.config import 接続一覧
         try:
@@ -211,6 +221,9 @@ def 個人設定を書き出す(path, settings, startup=None, include_passwords=
     if not values["SQLスキーマ候補"]:
         from .sql.config import SQL候補
         values["SQLスキーマ候補"] = SQL候補("SQLスキーマ候補")
+    if values["SQL権限ロール候補"] is None:
+        from .sql.config import SQL候補
+        values["SQL権限ロール候補"] = SQL候補("SQL権限ロール候補")
     if values["SQL接続"] is None:
 
         from .sql.config import SQL設定
@@ -238,7 +251,7 @@ def 個人設定を読み込む(path, current, *, with_history=False):
             接続一覧(values["SQL接続"])
         except (TypeError, ValueError, KeyError, AttributeError):
             raise ValueError("SQL接続の設定が不正です。") from None
-    if not isinstance(values, dict) or not values.keys() & asdict(current).keys():
+    if not isinstance(values, dict) or not values.keys() & (asdict(current).keys() | {"SQL優先ロール"}):
         raise ValueError("読み込める設定項目がありません。")
     result = 設定を変換(values, current), values.get("自動起動")
     return (*result, data.get("history")) if with_history else result

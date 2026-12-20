@@ -1,4 +1,4 @@
-"""表のデータを bcp とグローバル一時表で入れ替える。1 表の入替を 1 トランザクションで行う。"""
+"""テーブルのデータを bcp とグローバル一時テーブルで入れ替える。1 テーブルの入替を 1 トランザクションで行う。"""
 
 import os
 import re
@@ -107,12 +107,12 @@ def _table_missing(cur, t: Target) -> bool:
 
 def _missing_outcome(t: Target, dry_run: bool) -> Outcome:
     d = t.dst.display()
-    if dry_run:  # 反映も dry-run なら、表はまだ作られていない
+    if dry_run:  # 反映も dry-run なら、テーブルはまだ作られていない
         return Outcome(
             "skip",
-            [("WARN", f"{d}：移行先に表がありません（反映が dry-run のときは入替を確かめられません）")],
+            [("WARN", f"{d}：移行先にテーブルがありません（反映が dry-run のときは入替を確かめられません）")],
         )
-    return Outcome("error", [("ERROR", f"{d}：移行先に表がありません")])
+    return Outcome("error", [("ERROR", f"{d}：移行先にテーブルがありません")])
 
 
 def _mismatch(src: Server, cur, t: Target, dst_names: list[str]) -> str | None:
@@ -146,7 +146,7 @@ def _drop_temp(conn, name: str) -> None:
 
 
 def _transfer(cur, table, temp, cols, keys, mode, cancel):
-    """一時表から移行先へ書き込む。確定前に移行先の期待件数と照合する。"""
+    """一時テーブルから移行先へ書き込む。確定前に移行先の期待件数と照合する。"""
     before = _count(cur, table)
     source = _count(cur, temp)
     insert_cols = [name for name, computed, version, _ in cols if not computed and not version]
@@ -246,7 +246,7 @@ def swap_table(
         _check(cancel)
 
         cur.execute(f"SELECT TOP 0 * INTO {temp} FROM {t.dst.three_part()}")
-        conn.commit()  # 一時表の作成を先に確定し、別接続の bcp が待たされないようにする
+        conn.commit()  # 一時テーブルの作成を先に確定し、別接続の bcp が待たされないようにする
         bcp.run(bcp.in_cmd(dst, temp, data), cancel)
         _check(cancel)
 
@@ -266,7 +266,7 @@ def swap_table(
     except bcp.BcpNotFound:
         _rollback(conn)
         return err(f"{d}：bcp が見つかりません（SQL Server のコマンドラインツールを入れてください）")
-    except Exception as e:  # noqa: BLE001 - どんな失敗でもその表だけ戻して次へ
+    except Exception as e:  # noqa: BLE001 - どんな失敗でもそのテーブルだけ戻して次へ
         _rollback(conn)
         return err(f"{d}：入替に失敗しました（ROLLBACK しました）：{e}")
     finally:
@@ -280,7 +280,7 @@ def swap_table(
 
 
 def check_table(src: Server, dst: Server, t: Target) -> Outcome:
-    """本番の dry-run で、IDENTITY・トリガーのある表の入替の代わりに行う確認。列（名前・数・順番・型）と件数だけを見る。
+    """本番の dry-run で、IDENTITY・トリガーのあるテーブルの入替の代わりに行う確認。列（名前・数・順番・型）と件数だけを見る。
     bcp も DML も退避もしない。"""
     d = t.dst.display()
     conn = sconn = None
@@ -305,7 +305,7 @@ def check_table(src: Server, dst: Server, t: Target) -> Outcome:
                 )
             ],
         )
-    except Exception as e:  # noqa: BLE001 - その表だけ誤りにして次へ
+    except Exception as e:  # noqa: BLE001 - そのテーブルだけ誤りにして次へ
         return Outcome("error", [("ERROR", f"{d}：確認に失敗しました：{e}")])
     finally:
         for c in (sconn, conn):

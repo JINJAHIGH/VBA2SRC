@@ -9,7 +9,6 @@ from PySide6.QtWidgets import (
     QComboBox,
     QFormLayout,
     QLineEdit,
-    QMessageBox,
     QPlainTextEdit,
     QVBoxLayout,
     QWidget,
@@ -18,6 +17,7 @@ from PySide6.QtWidgets import (
 from ..sql.config import SQL候補, SQL設定, Server, 保護, 接続一覧
 from .animated_widgets import チェックボックス
 from .color_picker import 接続色, 色を表示, 色候補
+from .confirmation import 実行確認
 from .widgets import パネル, ヘルプボタン, ボタン, ラベル, 横並び
 
 
@@ -74,6 +74,11 @@ class SQL設定欄(QWidget):
         self.候補.setPlaceholderText("DB.スキーマを1行に1件入力（空欄で既定値）")
         self.候補.setFixedHeight(90)
         枠.addWidget(self.候補)
+        枠.addWidget(ラベル("権限ロール候補", "section"))
+        self.ロール候補 = QPlainTextEdit()
+        self.ロール候補.setPlaceholderText("権限ロール名を1行に1件入力")
+        self.ロール候補.setFixedHeight(90)
+        枠.addWidget(self.ロール候補)
         枠.addStretch()
         self.認証.currentIndexChanged.connect(self.認証を変更)
         self.一覧.currentIndexChanged.connect(self.選ぶ)
@@ -100,8 +105,12 @@ class SQL設定欄(QWidget):
             list(dict.fromkeys(x.strip() for x in self.候補.toPlainText().splitlines() if x.strip())) or None
         )
 
-    def 表示(self, 値, 候補=None):
+    def ロール一覧(self):
+        return list(dict.fromkeys(x.strip() for x in self.ロール候補.toPlainText().splitlines() if x.strip()))
+
+    def 表示(self, 値, 候補=None, ロール候補=None):
         self.候補.setPlainText("\n".join(候補 or SQL候補("SQLスキーマ候補")))
+        self.ロール候補.setPlainText("\n".join(SQL候補("SQL権限ロール候補") if ロール候補 is None else ロール候補))
         self.番号 = -1
         self.行 = [dict(x) for x in 値] if 値 else [asdict(s) for s in SQL設定()[0]]
         self.元 = [dict(x) for x in self.行]
@@ -173,8 +182,7 @@ class SQL設定欄(QWidget):
         i = self.番号
         説明 = (f"表示名　{self.名前.text()}\nアドレス　{self.住所.text()}\n"
               f"認証方法　{self.認証.currentText()}\n本番サーバー　{'はい' if self.本番.isChecked() else 'いいえ'}")
-        if QMessageBox.question(self, "接続設定の削除", f"この接続設定を削除しますか？\n\n{説明}",
-                                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+        if not 実行確認(self, "接続設定の削除", f"この接続設定を削除しますか？\n\n{説明}", 実行名="削除する"):
             return
         self.番号 = -1
         self.行.pop(i)

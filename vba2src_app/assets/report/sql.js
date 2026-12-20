@@ -34,7 +34,7 @@
       button(tabs,f,()=>render(index,f)).classList.toggle('active',name===f);
     const body = obj.ファイル[name];
     if(Array.isArray(body))
-      button(tabs,raw?'表で表示':'JSONで表示',()=>render(index,name,!raw));
+      button(tabs,raw?'テーブルで表示':'JSONで表示',()=>render(index,name,!raw));
     const pane = add(host,'div');
     if(Array.isArray(body) && !raw) {
       const cols = [...new Set(body.flatMap(r=>Object.keys(r)))];

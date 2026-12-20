@@ -1,4 +1,4 @@
-"""オブジェクトの定義・表の DDL・権限を T-SQL の文字列にする。接続は移行元の DB に向けたものを渡す。"""
+"""オブジェクトの定義・テーブルの DDL・権限を T-SQL の文字列にする。接続は移行元の DB に向けたものを渡す。"""
 
 import re
 from dataclasses import dataclass
@@ -178,7 +178,7 @@ def grant_sql(p: Permission, obj_two_part: str) -> str:
 def definition_script(conn, t: Target, *, migration=False) -> str:
     """定義の部分（モジュールなら先頭の SET 文つき）。USE と権限は含めない。"""
     text = ""
-    if t.kind == "表":
+    if t.kind in ("テーブル", "表"):
         defn = table_ddl(conn, t, migration=migration)
     else:
         defn = module_definition(conn, t)

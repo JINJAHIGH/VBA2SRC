@@ -12,7 +12,6 @@ from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
     QComboBox,
-    QDialog,
     QFileDialog,
     QMainWindow,
     QMenu,
@@ -87,7 +86,7 @@ class メイン画面(QMainWindow):
         self.ナビボタン = QButtonGroup(self)
         pages = (("ファイル抽出", "file-lines"), ("比較", "clone"),
                  ("検索", "magnifying-glass"), ("Git", "code-branch"), ("SQL", "database"))
-        for 番号 in (0, 1, 4, 2, 3):
+        for 番号 in (0, 4, 1, 2, 3):
             名前, symbol = pages[番号]
             選択 = 本体.追加(名前, symbol, lambda _, i=番号: self.画面を切り替える(i), beta=番号 >= 2)
             選択.setCheckable(True)
@@ -286,17 +285,10 @@ class メイン画面(QMainWindow):
         self.状態を表示("抽出する準備ができました。")
 
     def confirm(self, message, first, second):
-        dialog = QDialog(self)
-        dialog.setWindowTitle("抽出の確認")
-        layout = QVBoxLayout(dialog)
-        layout.setContentsMargins(24, 20, 24, 20)
-        layout.setSpacing(18)
-        layout.addWidget(ラベル(message))
-        primary = ボタン(second, dialog.accept, 強調=True)
-        横並び(layout, None, ボタン(first, lambda: dialog.done(2)), primary)
-        result = dialog.exec()
-        dialog.deleteLater()
-        return result
+        from .confirmation import 画面内確認
+
+        return 画面内確認(self, "抽出の確認", message,
+                       選択肢=[("キャンセル", 0, False), (first, 2, False), (second, 1, True)]).exec()
 
     def 抽出を開始(self):
         from .extraction import scan
@@ -513,9 +505,9 @@ class メイン画面(QMainWindow):
         if self.完了情報 is not None and not self.処理中:
             優先度 = {"INFO": 0, "WARNING": 1, "ERROR": 2}
             if self.完了通知 is None or 優先度.get(水準, 0) >= 優先度.get(self.完了通知[1], 0):
-                self.完了通知 = (本文, 水準)
+                self.完了通知 = (本文, 水準, 分類)
         elif 通知 or 水準 in ("ERROR", "WARNING"):
-            self.画面通知.表示(本文, 水準)
+            self.画面通知.表示(本文, 水準, 分類=分類)
 
     def 処理を開始(self, メッセージ, 処理, 完了処理, *, 分類=None, on_error=None):
         if self.処理中:
@@ -581,7 +573,8 @@ class メイン画面(QMainWindow):
                 if not self.処理中 and self.完了通知 is None and not self.statusBar().currentMessage():
                     self.状態を表示("処理が完了しました。")
                 if self.完了通知 is not None:
-                    self.画面通知.表示(*self.完了通知)
+                    本文, 水準, 通知分類 = self.完了通知
+                    self.画面通知.表示(本文, 水準, 分類=通知分類)
                 self.完了通知 = None
                 self.完了情報 = None
             if self.終了予約 and not self.処理中:

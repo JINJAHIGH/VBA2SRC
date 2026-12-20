@@ -64,7 +64,7 @@ def _rows(cursor, table, types, keys, cancel, *, new_table=False):
     binary = " + ".join(parts) or "0x"
     group = f"CONVERT(binary(2), HASHBYTES('SHA2_256', {binary}))"
     if new_table:
-        # 移行先に表がなければ、すべて追加なので全件の整列は不要。
+        # 移行先にテーブルがなければ、すべて追加なので全件の整列は不要。
         group = f"TOP ({DETAIL_LIMIT + 1}) 0"
     order = "" if new_table else " ORDER BY 1"
     cursor.execute(f"SELECT {', '.join([group, *values.values()])} FROM {table.two_part()}{order}")

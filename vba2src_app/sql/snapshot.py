@@ -19,16 +19,16 @@ from .rows import TargetRow
     "FN": "スカラー値関数",
     "TR": "トリガー",
 }
-標準権限 = {
-    "P": ["EXECUTE"],
-    "FN": ["EXECUTE"],
-    "IF": ["SELECT"],
-    "TF": ["SELECT"],
-    "U": ["SELECT", "INSERT", "DELETE", "UPDATE"],
-    "V": ["SELECT", "INSERT", "DELETE", "UPDATE"],
+適用権限 = {
+    "P": ["EXECUTE", "VIEW DEFINITION"],
+    "FN": ["EXECUTE", "VIEW DEFINITION"],
+    "IF": ["SELECT", "VIEW DEFINITION"],
+    "TF": ["SELECT", "VIEW DEFINITION"],
+    "U": ["SELECT", "INSERT", "DELETE", "UPDATE", "VIEW DEFINITION"],
+    "V": ["SELECT", "INSERT", "DELETE", "UPDATE", "VIEW DEFINITION"],
 }
 項目 = ["項目名", "型", "桁数", "整数桁", "小数部", "既定値", "計算式", "NULL許可", "PK"]
-権限項目 = ["ロール名", "タイプ", "EXECUTE", "SELECT", "INSERT", "DELETE", "UPDATE"]
+権限項目 = ["ロール名", "タイプ", "EXECUTE", "SELECT", "INSERT", "DELETE", "UPDATE", "VIEW DEFINITION"]
 
 
 def 一括変換(本文, スキーマ=None, 環境=None):
@@ -115,7 +115,7 @@ def 権限表(接続, 対象, 種別):
     ]
     権限 = scripter.permissions(接続, 対象)
     結果 = []
-    優先 = SQL候補("SQL優先ロール")
+    優先 = SQL候補("SQL権限ロール候補")
     一覧 = set(ロール) | {p.grantee for p in 権限}
     for 名前 in [x for x in 優先 if x in 一覧] + sorted(一覧.difference(優先)):
         値 = {"ロール名": 名前, "タイプ": 種類名[種別]}
@@ -125,7 +125,7 @@ def 権限表(接続, 対象, 種別):
                 if p.grantee == 名前 and p.permission == 操作:
                     印 = {"GRANT": "〇", "DENY": "拒否", "GRANT_WITH_GRANT_OPTION": "〇（付与可）"}[p.state]
                     状態.append(印 + (" " + ",".join(p.columns) if p.columns else ""))
-            値[操作] = " / ".join(状態) or ("×" if 操作 in 標準権限.get(種別, []) else "-")
+            値[操作] = " / ".join(状態) or ("×" if 操作 in 適用権限.get(種別, []) else "-")
         他 = [
             scripter.grant_sql(p, 対象.src.two_part())
             for p in 権限

@@ -9,7 +9,6 @@ from PySide6.QtWidgets import (
     QDialog,
     QFrame,
     QMenu,
-    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QSizePolicy,
@@ -233,12 +232,9 @@ class コメント一覧行(QFrame):
 
 
 def 削除確認(親):
-    message = QMessageBox(QMessageBox.Icon.Question, "コメントを削除", "このコメントを削除しますか？", parent=親)
-    delete = message.addButton("削除", QMessageBox.ButtonRole.DestructiveRole)
-    cancel = message.addButton("キャンセル", QMessageBox.ButtonRole.RejectRole)
-    message.setDefaultButton(cancel)
-    message.exec()
-    return message.clickedButton() is delete
+    from .confirmation import 実行確認
+
+    return 実行確認(親, "コメントを削除", "このコメントを削除しますか？", 実行名="削除する")
 
 
 class コメント画面(QDialog):

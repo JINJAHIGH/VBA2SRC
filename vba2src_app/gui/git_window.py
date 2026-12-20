@@ -1120,21 +1120,18 @@ class Git画面:
         self.処理する("アップロード前に差分を調べています…", 検証, 完了)
 
     def 取り込みを確認(self, 計画):
+        from .confirmation import 実行確認
+
         保存先 = 計画.指定.保存先
         文 = f"{保存先}\n\n{計画.件数を表示()}\n\n差分をローカルリポジトリに反映しますか？"
-        確認 = QMessageBox(QMessageBox.Icon.Warning, "アップロードの差分を確認", 文,
-                         QMessageBox.StandardButton.Cancel, self.画面)
-        確認.setTextFormat(Qt.TextFormat.PlainText)
-        確認.setDetailedText("\n".join(
+        明細 = "\n".join(
             f"{状態}  {パス.as_posix() if パス.parts else 保存先.name}{末尾}"
             for 状態, 一覧, 末尾 in (("追加", 計画.追加, ""), ("変更", 計画.更新, ""), ("削除", 計画.削除, ""),
                                ("追加", 計画.作成フォルダ, "/"), ("削除", 計画.削除フォルダ, "/"))
             for パス in 一覧
-        ))
-        反映 = 確認.addButton("反映する", QMessageBox.ButtonRole.AcceptRole)
-        確認.setDefaultButton(QMessageBox.StandardButton.Cancel)
-        確認.exec()
-        return 確認.clickedButton() == 反映
+        )
+        return 実行確認(self.画面, "アップロードの差分を確認", 文 + "\n\n" + 明細,
+                    実行名="反映する", 注意="表示した追加・変更・削除をローカルリポジトリへ反映します。")
 
     def タブを切り替える(self, 番号):
         self.ドロップ表示.hide()
@@ -1191,11 +1188,9 @@ class Git画面:
         self.差分を開く(変更, 表示名, 範囲=範囲, プレビュー=True)
 
     def 確認する(self, タイトル, 本文):
-        確認 = QMessageBox(QMessageBox.Icon.Question, タイトル, 本文,
-                         QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, self.画面)
-        確認.setTextFormat(Qt.TextFormat.PlainText)
-        確認.setDefaultButton(QMessageBox.StandardButton.No)
-        return 確認.exec() == QMessageBox.StandardButton.Yes
+        from .confirmation import 実行確認
+
+        return 実行確認(self.画面, タイトル, 本文)
 
     def 比較の選択肢を表示(self, 状態):
         選択 = self.比較先.currentData()

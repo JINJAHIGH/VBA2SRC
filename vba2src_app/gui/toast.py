@@ -17,7 +17,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtWidgets import QFrame, QGraphicsOpacityEffect, QHBoxLayout, QVBoxLayout
 
-from .icon_button import icon, アイコンラベル
+from .icon_button import icon, アイコンラベル, 丸アイコンボタン
 from .motion import 動きを開始, 画面の動き
 from .path_click import PathClick
 from .widgets import スクロール欄, パネル, ボタン, ラベル, 横並び
@@ -28,13 +28,20 @@ from .widgets import スクロール欄, パネル, ボタン, ラベル, 横並
 
 class 通知履歴(QObject):
     変更 = Signal()
+    消去 = Signal()
 
     def __init__(self, 親):
         super().__init__(親)
-        self.記録 = deque(maxlen=10)
+        self.記録 = deque(maxlen=100)
 
-    def 追加(self, 本文, 水準):
-        self.記録.appendleft((datetime.now().strftime("%H:%M:%S"), 水準, 本文))
+    def 追加(self, 本文, 水準, 分類="アプリ"):
+        分類 = {"抽出": "ファイル抽出"}.get(分類, 分類 or "アプリ")
+        self.記録.appendleft((datetime.now().strftime("%m/%d %H:%M"), 水準, 本文, 分類))
+        self.変更.emit()
+
+    def すべてクリア(self):
+        self.記録.clear()
+        self.消去.emit()
         self.変更.emit()
 
 
@@ -43,9 +50,12 @@ class 通知一覧(QFrame):
         super().__init__(親)
         self.setObjectName("notificationDrawer")
         self.履歴 = 履歴
+        self.展開済み = set()
         枠 = QVBoxLayout(self)
         枠.setContentsMargins(15, 14, 15, 14)
-        横並び(枠, ラベル("通知履歴", "section"), None, ボタン("閉じる", self.hide))
+        self.クリア = ボタン("すべてクリア", self.全消去)
+        self.閉じる = 丸アイコンボタン("xmark", "通知履歴を閉じる", self.hide)
+        横並び(枠, ラベル("通知", "section"), None, self.クリア, self.閉じる)
         内容, self.一覧 = パネル(余白=0)
         self.欄 = スクロール欄(内容)
         枠.addWidget(self.欄)
@@ -54,8 +64,10 @@ class 通知一覧(QFrame):
         self.動き.setEasingCurve(QEasingCurve.OutCubic)
         self.hide()
         履歴.変更.connect(self.再描画)
+        履歴.消去.connect(self.展開済み.clear)
 
     def 再描画(self):
+        self.クリア.setEnabled(bool(self.履歴.記録))
         if self.isHidden():
             return
         while self.一覧.count():
@@ -65,22 +77,53 @@ class 通知一覧(QFrame):
                 item.widget().deleteLater()
         if not self.履歴.記録:
             self.一覧.addWidget(ラベル("通知はありません。", "muted"))
-        for 時刻, 水準, 本文 in self.履歴.記録:
-            見出し, 印 = 通知種別[水準]
-            枠, 行 = パネル(余白=12, 種類="toast")
-            マーク = アイコンラベル(印)
+        グループ = {}
+        for 記録 in self.履歴.記録:
+            グループ.setdefault(記録[3], []).append(記録)
+        アイコン = {"ファイル抽出": "file-lines", "比較": "clone", "検索": "magnifying-glass",
+                   "SQL": "database", "Git": "code-branch", "設定": "gear", "アプリ": "bell"}
+        for 分類, 記録一覧 in グループ.items():
+            グループ枠, グループ欄 = パネル(余白=0)
+            グループ枠.setObjectName("notificationGroup")
+            マーク = アイコンラベル(アイコン.get(分類, "bell"))
             マーク.setFixedSize(18, 18)
-            マーク.setObjectName("toastMark")
-            マーク.setProperty("level", 水準)
-            横並び(行, マーク, ラベル(見出し, "toastTitle"), None, ラベル(時刻, "muted"))
-            内容 = ラベル(本文, "toastBody")
-            内容.setWordWrap(True)
-            内容.setTextInteractionFlags(Qt.TextSelectableByMouse)
-            行.addWidget(内容)
-            self.一覧.addWidget(枠)
+            横並び(グループ欄, マーク, ラベル(分類, "section"), None, ラベル(str(len(記録一覧)), "muted"))
+            表示する = 記録一覧 if 分類 in self.展開済み else 記録一覧[:1]
+            for 時刻, 水準, 本文, _ in 表示する:
+                self.カードを追加(グループ欄, 時刻, 水準, 本文)
+            if len(記録一覧) > 1:
+                切替 = ボタン("折りたたむ" if 分類 in self.展開済み else f"＋{len(記録一覧) - 1}件の通知",
+                            lambda checked=False, 名前=分類: self.グループを切替(名前))
+                横並び(グループ欄, 切替, None)
+            self.一覧.addWidget(グループ枠)
         self.一覧.addStretch()
         self.欄.verticalScrollBar().setValue(0)
         self.raise_()
+
+    def グループを切替(self, 分類):
+        if 分類 in self.展開済み:
+            self.展開済み.remove(分類)
+        else:
+            self.展開済み.add(分類)
+        self.再描画()
+
+    def 全消去(self):
+        self.展開済み.clear()
+        self.履歴.すべてクリア()
+
+    def カードを追加(self, 一覧, 時刻, 水準, 本文):
+        見出し, 印 = 通知種別[水準]
+        枠, 行 = パネル(余白=12, 種類="toast")
+        マーク = アイコンラベル(印)
+        マーク.setFixedSize(18, 18)
+        マーク.setObjectName("toastMark")
+        マーク.setProperty("level", 水準)
+        横並び(行, マーク, ラベル(見出し, "toastTitle"), None, ラベル(時刻, "muted"))
+        内容 = ラベル(本文, "toastBody")
+        内容.setWordWrap(True)
+        内容.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        行.addWidget(内容)
+        一覧.addWidget(枠)
 
     def 配置(self):
         親 = self.parentWidget()
@@ -223,16 +266,18 @@ class 通知カード(QFrame):
 
 
 class 画面通知(QObject):
-    def __init__(self, 画面, ログへ, *, ステータスバー=None, 履歴=None):
+    def __init__(self, 画面, ログへ, *, ステータスバー=None, 履歴=None, 分類="アプリ"):
         super().__init__(画面)
         self.画面 = 画面
         self.ログへ = ログへ
         self.ステータスバー = ステータスバー
         self.カード = []
+        self.分類 = 分類
         self.履歴 = 履歴 if 履歴 is not None else 通知履歴(self)
+        self.履歴.消去.connect(self.すべて消す)
         画面.installEventFilter(self)
 
-    def 表示(self, 本文, 水準, *, 操作=None, 秒=None):
+    def 表示(self, 本文, 水準, *, 操作=None, 秒=None, 分類=None):
         if 水準 not in ("ERROR", "WARNING", "UPDATE"):
             水準 = "INFO"
         if 水準 == "UPDATE":
@@ -246,7 +291,11 @@ class 画面通知(QObject):
         self.カード.append(カード)
         self.配置する()
         カード.表示する()
-        self.履歴.追加(本文, 水準)
+        self.履歴.追加(本文, 水準, 分類 or self.分類)
+
+    def すべて消す(self):
+        for card in tuple(self.カード):
+            self.取り除く(card)
 
     def 更新通知を消す(self):
         for card in tuple(self.カード):
@@ -275,6 +324,8 @@ class 画面通知(QObject):
             下端 = カード.基準.y() - 8
 
     def eventFilter(self, 部品, イベント):
+        if not hasattr(self, "カード"):
+            return False
         if イベント.type() in (QEvent.Type.Resize, QEvent.Type.Show):
             self.配置する()
             for カード in self.カード:
