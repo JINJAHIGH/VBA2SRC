@@ -1,0 +1,380 @@
+"""操作部品を避けて背景に降らせる、上限付きの季節の雪。"""
+
+from dataclasses import dataclass
+from math import cos, pi, sin
+from random import Random
+from time import monotonic
+from weakref import WeakSet
+
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPalette, QPen, QRegion
+from PySide6.QtWidgets import (
+    QAbstractButton,
+    QAbstractScrollArea,
+    QAbstractSlider,
+    QAbstractSpinBox,
+    QApplication,
+    QComboBox,
+    QFrame,
+    QLabel,
+    QLineEdit,
+    QMenuBar,
+    QProgressBar,
+    QScrollArea,
+    QStackedWidget,
+    QStatusBar,
+    QTabBar,
+    QTabWidget,
+    QWidget,
+)
+from shiboken6 import isValid
+
+粒子上限 = 100
+積雪箇所上限 = 100
+部品積雪上限 = 5.0
+下端積雪上限 = 24.0
+
+
+@dataclass
+class 雪粒:
+    x: float
+    y: float
+    半径: float
+    速度: float
+    揺れ: float
+    位相: float
+    濃さ: float
+    結晶: bool
+
+
+@dataclass
+class 積雪:
+    x: float
+    y: float
+    幅: float
+    上限: float
+    輪郭: tuple
+    量: float = 0.0
+
+    def 増やす(self, 量):
+        self.量 = min(1.0, self.量 + max(0.0, 量))
+
+    def 雪がある(self, x):
+        if not self.x <= x <= self.x + self.幅:
+            return False
+        i = min(len(self.輪郭) - 1, round((x - self.x) / max(1, self.幅) * (len(self.輪郭) - 1)))
+        return self.輪郭[i] > .03
+
+    def パス(self):
+        path = QPainterPath()
+        点 = [QPointF(self.x + self.幅 * i / (len(self.輪郭) - 1),
+                     self.y - self.上限 * self.量 * h) for i, h in enumerate(self.輪郭)]
+        start = None
+        for i, height in enumerate(self.輪郭):
+            if height > .01 and start is None:
+                start = max(0, i - 1)
+            if start is not None and (height <= .01 or i == len(点) - 1):
+                山 = 点[start:i + 1]
+                path.moveTo(山[0].x(), self.y)
+                for a, b in zip(山, 山[1:]):
+                    path.quadTo(a, (a + b) / 2)
+                path.lineTo(山[-1])
+                path.lineTo(山[-1].x(), self.y)
+                path.closeSubpath()
+                start = None
+        return path
+
+
+class 雪のレイヤー(QWidget):
+    def __init__(self, controller):
+        super().__init__(controller.ホスト)
+        self.管理 = controller
+        self.setObjectName("seasonalSnow")
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.hide()
+
+    def paintEvent(self, event):
+        管理 = self.管理
+        if 管理.テーマ != "snow" or 管理.前面演出:
+            return
+        with QPainter(self) as 筆:
+            筆.setRenderHint(QPainter.RenderHint.Antialiasing)
+            筆.setClipRegion(管理.背景領域)
+            暗い = self.palette().color(QPalette.ColorRole.Window).lightness() < 128
+            for 粒 in 管理.粒子:
+                x, y, r = 粒.x * self.width(), 粒.y * self.height(), 粒.半径
+                alpha = round(粒.濃さ * (230 if 暗い else 220))
+                if 粒.結晶:
+                    筆.save()
+                    筆.translate(x, y)
+                    筆.rotate(粒.位相 * 30 + 管理.経過 * 8)
+                    筆.setPen(QPen(QColor(222 if 暗い else 191, 240 if 暗い else 216, 255 if 暗い else 235, alpha), 1.0,
+                                  Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+                    for i in range(6):
+                        angle = i * pi / 3
+                        tip = QPointF(cos(angle) * r, sin(angle) * r)
+                        筆.drawLine(QPointF(), tip)
+                        root = tip * .58
+                        for side in (-1, 1):
+                            a = angle + side * pi / 3
+                            筆.drawLine(root, root - QPointF(cos(a) * r * .3, sin(a) * r * .3))
+                    筆.restore()
+                else:
+                    筆.setPen(Qt.PenStyle.NoPen)
+                    筆.setBrush(QColor(148, 191, 221, round(alpha * .1)))
+                    筆.drawEllipse(QRectF(x - r - .7, y - r - .7, (r + .7) * 2, (r + .7) * 2))
+                    筆.setBrush(QColor(248, 253, 255, alpha) if 暗い else QColor(204, 223, 238, alpha))
+                    筆.drawEllipse(QRectF(x - r, y - r, r * 2, r * 2))
+            筆.setPen(QPen(QColor(166, 200, 222, 95 if 暗い else 115), .7))
+            筆.setBrush(QColor(242, 250, 255, 225) if 暗い else QColor(231, 243, 252, 240))
+            for 場所 in 管理.積もり.values():
+                if 場所.量 > .01:
+                    筆.drawPath(場所.パス())
+
+
+class 季節エフェクト(QObject):
+    """季節エフェクト(host).設定する('snow' | 'off', animated) で適用する。"""
+
+    def __init__(self, host):
+        super().__init__(host)
+        self.ホスト = host
+        self.終了中 = False
+        self.テーマ = "off"
+        self.アニメーション = True
+        self.乱数 = Random()
+        self.粒子 = []
+        self.積もり = {}
+        self.背景領域 = QRegion()
+        self.前面演出 = False
+        self.経過 = 0.0
+        self.前回 = monotonic()
+        self.ページ = WeakSet()
+        self.レイヤー = 雪のレイヤー(self)
+        self.タイマー = QTimer(self, interval=33)
+        self.タイマー.setTimerType(Qt.TimerType.CoarseTimer)
+        self.タイマー.timeout.connect(self.進める)
+        self.再配置タイマー = QTimer(self, interval=25, singleShot=True)
+        self.再配置タイマー.timeout.connect(self.配置を更新)
+        QApplication.instance().installEventFilter(self)
+        host.destroyed.connect(lambda: self.終了())
+        self.再配置タイマー.start()
+
+    def 終了(self, *_):
+        # QWidgetの破棄中は子のイベントが先に届くことがある。
+        self.終了中 = True
+        for timer in (self.タイマー, self.再配置タイマー):
+            if isValid(timer):
+                timer.stop()
+        app = QApplication.instance()
+        if app is not None and isValid(self):
+            app.removeEventFilter(self)
+
+    def 設定する(self, theme, animated=True):
+        theme = "snow" if theme == "snow" else "off"
+        変更 = self.テーマ != theme
+        self.テーマ, self.アニメーション = theme, bool(animated)
+        if 変更:
+            self.リセット()
+        self.配置を更新()
+
+    def リセット(self, *_):
+        if self.終了中 or not isValid(self.ホスト):
+            return
+        self.積もり.clear()
+        self.経過 = 0.0
+        self.粒子 = []
+        if self.テーマ == "snow":
+            数 = min(粒子上限, max(24, self.ホスト.width() * self.ホスト.height() // 13500))
+            self.粒子 = [self.粒を作る(True) for _ in range(数)]
+        self.前回 = monotonic()
+        if self.テーマ == "snow":
+            self.再配置タイマー.start()
+        self.レイヤー.update()
+
+    def 粒を作る(self, 初期=False):
+        r = self.乱数
+        大きさ = r.uniform(.9, 2.6)
+        結晶 = r.random() < .11
+        return 雪粒(r.random(), r.random() if 初期 else r.uniform(-.08, -.01),
+                    大きさ * (2.4 if 結晶 else 1), 14 + 大きさ * 11 + r.uniform(0, 9),
+                    r.uniform(3, 13), r.uniform(0, 2 * pi), r.uniform(.45, .9), 結晶)
+
+    def 範囲(self, widget):
+        point = widget.mapTo(self.ホスト, QPoint())
+        rect = QRect(point, widget.size()).intersected(self.ホスト.rect())
+        parent = widget.parentWidget()
+        while parent is not None and parent is not self.ホスト and not rect.isEmpty():
+            rect = rect.intersected(QRect(parent.mapTo(self.ホスト, QPoint()), parent.size()))
+            parent = parent.parentWidget()
+        return rect
+
+    def 場所を作る(self, key, rect, 上限):
+        old = self.積もり.get(key)
+        if old is not None:
+            old.x, old.y, old.幅 = rect.x(), rect.y(), rect.width()
+            return old
+        count = min(180, max(15, rect.width() // 5))
+        if key == "floor":
+            輪郭 = [self.乱数.uniform(.4, 1) for _ in range(count)]
+        else:
+            # 離れた小さな雪の塊にし、幅いっぱいの白い棚や下線にしない。
+            山 = [(self.乱数.uniform(.1, .9), min(.22, self.乱数.uniform(10, 30) / max(1, rect.width())),
+                   self.乱数.uniform(.5, 1)) for _ in range(min(5, max(1, rect.width() // 80)))]
+            輪郭 = [min(1, sum(max(0, 1 - abs(i / (count - 1) - x) / width) ** .7 * height
+                               for x, width, height in 山)) for i in range(count)]
+        輪郭[0] = 輪郭[-1] = 0
+        # アニメーションOFFで初めて開いても、静止した冬の装飾が分かる程度の薄い雪。
+        return 積雪(rect.x(), rect.y(), rect.width(), 上限, tuple(輪郭), 0 if self.アニメーション else .25)
+
+    def 配置を更新(self):
+        if self.終了中 or not isValid(self.ホスト):
+            return
+        if self.テーマ != "snow":
+            self.タイマー.stop()
+            self.再配置タイマー.stop()
+            self.レイヤー.hide()
+            self.積もり.clear()
+            self.背景領域 = QRegion()
+            return
+        self.レイヤー.setGeometry(self.ホスト.rect())
+        領域 = QRegion(self.ホスト.rect())
+        遮蔽 = QRegion()
+        場所 = {}
+        self.前面演出 = False
+        底 = self.ホスト.height() - 1
+        入力系 = (QAbstractButton, QComboBox, QLineEdit, QAbstractSpinBox, QAbstractSlider,
+                 QProgressBar, QLabel, QTabBar, QMenuBar, QStatusBar)
+        枠名 = {"card", "drop", "diffToolbar", "gitToolbar", "notificationGroup"}
+        前面名 = {"notificationDrawer", "toast", "helpBubble"}
+        for widget in self.ホスト.findChildren(QWidget):
+            if widget is self.レイヤー or widget.window() is not self.ホスト.window():
+                continue
+            if isinstance(widget, (QTabWidget, QStackedWidget)) and widget not in self.ページ:
+                self.ページ.add(widget)
+                widget.currentChanged.connect(self.ページ切替)
+            if not widget.isVisibleTo(self.ホスト):
+                continue
+            name = widget.objectName()
+            if name == "executionConfirmation" or widget.__class__.__name__ == "ThemeReveal":
+                self.前面演出 = True
+            rect = self.範囲(widget)
+            if rect.isEmpty():
+                continue
+            枠だけ = name in 枠名 or (isinstance(widget, QFrame)
+                                     and widget.frameShape() != QFrame.Shape.NoFrame)
+            全面 = (isinstance(widget, 入力系)
+                    or isinstance(widget, QAbstractScrollArea) and not isinstance(widget, QScrollArea)
+                    or name in 前面名 or name in ("confirmationCard", "executionConfirmation")
+                    or widget.__class__.__name__ == "ツールロゴ"
+                    or bool(widget.property("seasonalBlock")))
+            if isinstance(widget, QStatusBar):
+                底 = min(底, rect.top() - 2)
+            if 全面:
+                遮蔽 |= QRegion(rect.adjusted(-1, -1, 1, 1))
+            elif 枠だけ:
+                遮蔽 |= QRegion(rect).subtracted(QRegion(rect.adjusted(2, 2, -2, -2)))
+            if (全面 or 枠だけ) and name not in 前面名 and rect.width() >= 30 and rect.top() >= 8:
+                if len(場所) < 積雪箇所上限 - 1:
+                    key = id(widget)
+                    top = QRect(rect.left() + 4, rect.top() - 2, max(1, rect.width() - 8), 1)
+                    height = 2.6 if isinstance(widget, QLabel) else 部品積雪上限
+                    if isinstance(widget, QLabel):
+                        幅 = min(top.width(), 110, widget.fontMetrics().horizontalAdvance(widget.text()) + 6)
+                        if widget.alignment() & Qt.AlignmentFlag.AlignHCenter:
+                            top.setLeft(rect.center().x() - 幅 // 2)
+                        elif widget.alignment() & Qt.AlignmentFlag.AlignRight:
+                            top.setLeft(rect.right() - 幅 - 3)
+                        top.setWidth(max(1, 幅))
+                    場所[key] = self.場所を作る(key, top, height)
+        if self.テーマ == "snow":
+            場所["floor"] = self.場所を作る("floor", QRect(0, 底, self.ホスト.width(), 1), 下端積雪上限)
+        self.積もり = 場所
+        self.背景領域 = 領域.subtracted(遮蔽)
+        self.再生状態を更新()
+        self.レイヤー.update()
+
+    def ページ切替(self, *_):
+        if self.終了中 or not isValid(self.ホスト):
+            return
+        widget = self.sender()
+        if widget is not None and isValid(widget) and widget.isVisibleTo(self.ホスト):
+            self.リセット()
+
+    def 再生状態を更新(self):
+        if self.終了中 or not isValid(self.ホスト):
+            return
+        visible = self.テーマ == "snow" and self.ホスト.isVisible() and not self.ホスト.isMinimized()
+        visible = visible and not self.前面演出
+        self.レイヤー.setVisible(visible)
+        if visible:
+            self.レイヤー.raise_()
+        if visible and self.アニメーション:
+            if not self.タイマー.isActive():
+                self.前回 = monotonic()
+                self.タイマー.start()
+        else:
+            self.タイマー.stop()
+
+    def 進める(self):
+        now = monotonic()
+        dt, self.前回 = min(.08, max(0, now - self.前回)), now
+        self.更新(dt)
+
+    def 更新(self, dt):
+        """1フレーム進める。停止中の状態を変えず、復帰時の時間飛びを避ける。"""
+        if (self.終了中 or not isValid(self.ホスト)
+                or self.テーマ != "snow" or not self.アニメーション or self.前面演出
+                or not self.ホスト.isVisible() or self.ホスト.isMinimized()):
+            return
+        dt = min(.08, max(0, dt))
+        self.経過 += dt
+        w, h = max(1, self.ホスト.width()), max(1, self.ホスト.height())
+        風 = sin(self.経過 * .19) * 4.5 + sin(self.経過 * .53) * 2
+        棚 = sorted(self.積もり.values(), key=lambda a: a.y)
+        変更領域 = QRegion()
+        for i, 粒 in enumerate(self.粒子):
+            前y = 粒.y * h
+            前x = 粒.x * w
+            r = int(粒.半径 + 3)
+            変更領域 |= QRegion(QRect(round(前x) - r, round(前y) - r, r * 2 + 1, r * 2 + 1))
+            粒.x = (粒.x + (風 + sin(self.経過 * .7 + 粒.位相) * 粒.揺れ) * dt / w) % 1
+            粒.y += 粒.速度 * dt / h
+            x, y = 粒.x * w, 粒.y * h
+            変更領域 |= QRegion(QRect(round(x) - r, round(y) - r, r * 2 + 1, r * 2 + 1))
+            着地 = next((s for s in 棚 if 前y <= s.y <= y and s.雪がある(x)
+                         and (s.上限 == 下端積雪上限 or 粒.濃さ > .7)
+                         and self.背景領域.contains(QPoint(round(x), round(s.y - 1)))), None)
+            if 着地:
+                着地.増やす(.022 if 着地.上限 == 下端積雪上限 else .075)
+                変更領域 |= QRegion(QRect(int(着地.x) - 1, int(着地.y - 着地.上限) - 1,
+                                          int(着地.幅) + 3, int(着地.上限) + 3))
+            if 着地 or 粒.y > 1.02:
+                self.粒子[i] = self.粒を作る()
+        # 画面下部には背景の奥で落ちた雪も届く。部品の上より多く、ゆっくり積もる。
+        if "floor" in self.積もり:
+            floor = self.積もり["floor"]
+            floor.増やす(dt / 180)
+            変更領域 |= QRegion(QRect(0, int(floor.y - floor.上限) - 1, w, int(floor.上限) + 3))
+        self.レイヤー.update(変更領域.intersected(self.背景領域))
+
+    def eventFilter(self, widget, event):
+        if getattr(self, "終了中", True) or not isValid(self.ホスト) or self.テーマ != "snow":
+            return False
+        kind = event.type()
+        if kind not in (QEvent.Type.Show, QEvent.Type.Hide, QEvent.Type.Resize, QEvent.Type.Move,
+                        QEvent.Type.LayoutRequest, QEvent.Type.ChildAdded, QEvent.Type.ChildRemoved,
+                        QEvent.Type.FontChange, QEvent.Type.StyleChange, QEvent.Type.PaletteChange,
+                        QEvent.Type.WindowStateChange, QEvent.Type.Wheel):
+            return False
+        if not isinstance(widget, QWidget) or widget is self.レイヤー:
+            return False
+        if widget is self.ホスト:
+            if kind in (QEvent.Type.Hide, QEvent.Type.WindowStateChange):
+                self.再生状態を更新()
+        elif widget.window() is not self.ホスト.window():
+            return False
+        if not self.再配置タイマー.isActive():
+            self.再配置タイマー.start()
+        return False

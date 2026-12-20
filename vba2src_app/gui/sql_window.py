@@ -4,8 +4,8 @@ from datetime import datetime
 from pathlib import Path
 from threading import Event
 
-from PySide6.QtCore import QEvent, Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtCore import QEvent, QRectF, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPalette, QPen
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -15,12 +15,14 @@ from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
     QHeaderView,
+    QItemDelegate,
     QLineEdit,
     QPlainTextEdit,
     QProgressBar,
     QRadioButton,
     QSizePolicy,
     QSplitter,
+    QStyle,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -35,6 +37,7 @@ from ..sql.logfile import LogFile
 from .animated_widgets import タブウィジェット, チェックボックス
 from .color_picker import 接続色
 from .confirmation import 実行確認
+from .icon_button import draw_icon
 from .migration_results import 移行比較欄
 from .recent import Recent
 from .sql_results import 権限比較欄, 結果画面
@@ -126,14 +129,44 @@ def 選択欄(候補, 初期=0):
     return 欄
 
 
+class チェック選択描画(QItemDelegate):
+    """Windowsの標準配色に依存せず、選択状態を見える色で描く。"""
+
+    def sizeHint(self, オプション, インデックス):
+        大きさ = super().sizeHint(オプション, インデックス)
+        大きさ.setHeight(max(大きさ.height(), オプション.fontMetrics.height() + 12))
+        return 大きさ
+
+    def drawCheck(self, 筆, オプション, 枠, 状態):
+        if not 枠.isValid():
+            return
+        筆.save()
+        筆.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if not オプション.state & QStyle.StateFlag.State_Enabled:
+            筆.setOpacity(0.5)
+        強調 = オプション.palette.color(QPalette.ColorRole.Accent)
+        選択中 = 状態 != Qt.CheckState.Unchecked
+        領域 = QRectF(枠).adjusted(.5, .5, -.5, -.5)
+        筆.setPen(QPen(強調, 1))
+        筆.setBrush(強調 if 選択中 else オプション.palette.color(QPalette.ColorRole.Base))
+        筆.drawRoundedRect(領域, 3, 3)
+        if 選択中:
+            印 = "minus" if 状態 == Qt.CheckState.PartiallyChecked else "check"
+            文字 = QColor("#181c22") if 強調.lightness() > 154 else QColor("#ffffff")
+            draw_icon(筆, 印, 文字, 領域.adjusted(2, 2, -2, -2))
+        筆.restore()
+
+
 class チェック選択欄(QComboBox):
     選択変更 = Signal()
 
     def __init__(self, 候補, 選択=(), 自動排他=False):
         super().__init__()
         self.自動排他 = 自動排他
+        self.選択反映中 = False
         self.setEditable(True)
         self.lineEdit().setReadOnly(True)
+        self.setItemDelegate(チェック選択描画(self))
         self.addItems(list(候補))
         for i in range(self.count()):
             self.model().item(i).setCheckable(True)
@@ -149,16 +182,21 @@ class チェック選択欄(QComboBox):
 
     def 選択する(self, 値):
         値 = {x.casefold() for x in 値}
-        self.model().blockSignals(True)
-        for i in range(self.count()):
-            self.model().item(i).setCheckState(Qt.Checked if self.itemText(i).casefold() in 値 else Qt.Unchecked)
-        self.model().blockSignals(False)
+        self.選択反映中 = True
+        try:
+            # dataChangedは一覧の再描画に必要。再入する選択処理だけを止める。
+            for i in range(self.count()):
+                self.model().item(i).setCheckState(Qt.Checked if self.itemText(i).casefold() in 値 else Qt.Unchecked)
+        finally:
+            self.選択反映中 = False
         self.概要更新()
 
     def 概要更新(self, *_):
         self.lineEdit().setText(", ".join(self.選択値()) or "選択してください")
 
     def チェック変更(self, item):
+        if self.選択反映中:
+            return
         値 = self.選択値()
         if self.自動排他 and item.checkState() == Qt.Checked:
             値 = ["自動"] if item.text() == "自動" else [x for x in 値 if x != "自動"]

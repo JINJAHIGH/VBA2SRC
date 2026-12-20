@@ -26,6 +26,7 @@ from ..preferences import (
     個人設定を書き出す,
     個人設定を読み込む,
     個人設定名,
+    季節テーマ一覧,
     既定名,
     設定を保存,
 )
@@ -157,6 +158,12 @@ class 設定画面(QDialog):
         for key, name in テーマ一覧.items():
             self.外観.addItem(name, key)
         横並び(外観欄, ラベル("テーマ"), self.外観, None)
+        self.季節テーマ = QComboBox()
+        self.季節テーマ.setAccessibleName("季節テーマ")
+        self.季節テーマ.setMinimumWidth(190)
+        for key, name in 季節テーマ一覧.items():
+            self.季節テーマ.addItem(name, key)
+        横並び(外観欄, ラベル("季節テーマ"), self.季節テーマ, None)
         self.色ボタン = 色候補((("ブルー", "#0065ce"), ("バイオレット", "#7952dc"), ("ピンク", "#d33d91"),
                             ("レッド", "#ce3747"), ("オレンジ", "#e07819"), ("グリーン", "#16824d"),
                             ("ティール", "#00858c")), self.色を選ぶ)
@@ -220,6 +227,7 @@ class 設定画面(QDialog):
         タブ.currentChanged.connect(lambda i: 初期化ボタン.setVisible(0 <= i < 6))
         self.設定を表示(設定)
         self.外観.currentIndexChanged.connect(lambda: self.即時反映(外観=self.外観.currentData()))
+        self.季節テーマ.currentIndexChanged.connect(lambda: self.即時反映(季節テーマ=self.季節テーマ.currentData()))
         self.pin.toggled.connect(lambda 固定: self.即時反映(サイドバー固定=固定))
         self.通知 = 画面通知(self, self.ログを選ぶ, 履歴=親.画面通知.履歴, 分類="設定")
         self.情報通知 = self.通知
@@ -305,6 +313,7 @@ class 設定画面(QDialog):
         self.保存先.setText(設定.保存先)
         self.show_output(設定)
         self.テーマ表示(設定.外観)
+        self.季節テーマ表示(設定.季節テーマ)
         self.フォントを表示(設定)
         self.色を表示(設定.アクセントカラー)
 
@@ -325,6 +334,10 @@ class 設定画面(QDialog):
         with QSignalBlocker(self.外観):
             self.外観.setCurrentIndex(self.外観.findData(theme))
 
+    def 季節テーマ表示(self, theme):
+        with QSignalBlocker(self.季節テーマ):
+            self.季節テーマ.setCurrentIndex(self.季節テーマ.findData(theme))
+
     def 即時反映(self, **変更):
         設定 = replace(self.保存済み, **変更)
         if 設定 == self.保存済み:
@@ -339,6 +352,8 @@ class 設定画面(QDialog):
                     self.pin.setChecked(self.保存済み.サイドバー固定)
             if "外観" in 変更:
                 self.テーマ表示(self.保存済み.外観)
+            if "季節テーマ" in 変更:
+                self.季節テーマ表示(self.保存済み.季節テーマ)
             self.エラーを表示(f"外観を保存できませんでした。{例外}")
             return
         self.保存済み = 設定
@@ -364,7 +379,7 @@ class 設定画面(QDialog):
 
     def 初期化(self):
         tab = self.タブ.tabText(self.タブ.currentIndex())
-        注意 = " 固定、テーマ、アクセントカラーはすぐに反映されます。" if tab == "外観" else ""
+        注意 = " 固定、テーマ、季節テーマ、アクセントカラーはすぐに反映されます。" if tab == "外観" else ""
         if not self.確認("既定値に戻す", f"「{tab}」の設定を既定値に戻しますか？{注意}"):
             return
         self.案内.clear()
@@ -383,6 +398,7 @@ class 設定画面(QDialog):
             self.フォントを初期化()
             self.色を選ぶ(defaults.アクセントカラー)
             self.外観.setCurrentIndex(self.外観.findData(defaults.外観))
+            self.季節テーマ.setCurrentIndex(self.季節テーマ.findData(defaults.季節テーマ))
         elif tab == "履歴":
             self.show_history(defaults)
         elif tab == "SQL":
@@ -413,7 +429,7 @@ class 設定画面(QDialog):
             自動更新確認=self.自動更新確認.isChecked(), 表の差分のみ=self.表のみ.isChecked(), コードの差分のみ=self.コードのみ.isChecked(),
             サイドバー固定=self.pin.isChecked(),
             履歴を保存=self.履歴を保存.isChecked(), 履歴日数=self.履歴日数.value(), 履歴件数=self.履歴件数.value(),
-            保存先=パス入力値(self.保存先), 外観=self.外観.currentData(),
+            保存先=パス入力値(self.保存先), 外観=self.外観.currentData(), 季節テーマ=self.季節テーマ.currentData(),
             画面フォント=画面書体, 画面サイズ=画面サイズ,
             コードフォント=コード書体, コードサイズ=コードサイズ,
             VBA候補=self.保護設定.設定値(),

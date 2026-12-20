@@ -33,6 +33,7 @@ from .log_view import ログの別窓, 実行ログ
 from .motion import 画面の動き
 from .output_dialog import OutputButton, run_export
 from .path_click import PathClick
+from .seasonal import 季節エフェクト
 from .sidebar import ThemeReveal, サイドバー
 from .style import ダーク判定, 外観を適用
 from .toast import 画面通知
@@ -71,6 +72,7 @@ class メイン画面(QMainWindow):
         self.ページ = QStackedWidget()
         本体 = サイドバー(self.ページ, self.外観を切り替える)
         self.サイドバー = 本体
+        本体.logo.setProperty("seasonalBlock", True)
         本体.apply_pin(self.設定.サイドバー固定)
         本体.pinChanged.connect(self.save_pin)
         本体.外観を表示(ダーク判定(self.設定), theme=self.設定.外観)
@@ -131,6 +133,8 @@ class メイン画面(QMainWindow):
         self.ページ準備タイマー.timeout.connect(self.次のページを準備)
         from .navigation import 画面履歴
         self.画面履歴 = 画面履歴(self)
+        self.季節 = 季節エフェクト(self)
+        self.季節.設定する(self.設定.季節テーマ, self.設定.アニメーション)
 
     def 画面を切り替える(self, 番号):
         self.ページ準備タイマー.stop()
@@ -803,6 +807,7 @@ class メイン画面(QMainWindow):
             self.theme_reveal.start(snapshot, self.サイドバー.外観)
 
     def 各画面の配色を更新(self, 設定, reveal=False):
+        self.季節.設定する(設定.季節テーマ, 設定.アニメーション)
         self.サイドバー.外観を表示(ダーク判定(設定), animate=reveal, theme=設定.外観)
         self.サイドバー.外観.setAccessibleDescription("現在は" + preferences.テーマ一覧[設定.外観])
         self.進捗.setVisible(self.処理中 and 設定.アニメーション)

@@ -59,6 +59,7 @@ def 既定名を読む():
 
 既定名 = 既定名を読む()
 テーマ一覧 = {"auto": "自動（端末）", "light": "ライトモード", "dark": "ダークモード", "xp": "Windows XP", "win7": "Windows 7"}
+季節テーマ一覧 = {"off": "オフ", "snow": "雪"}
 
 
 @dataclass
@@ -70,6 +71,7 @@ class GUI設定:
     コードサイズ: int = 10
     VBA候補: list[str] | None = None
     外観: str = "light"
+    季節テーマ: str = "off"
     サイドバー固定: bool = True
     履歴を保存: bool = True
     履歴日数: int = 7
@@ -143,6 +145,8 @@ def 設定を変換(値, base):
         既定値["コードサイズ"] = base.コードサイズ
     if 既定値["外観"] not in テーマ一覧:
         既定値["外観"] = base.外観
+    if 既定値["季節テーマ"] not in 季節テーマ一覧:
+        既定値["季節テーマ"] = base.季節テーマ
     if not re.fullmatch(r"#[0-9a-fA-F]{6}", 既定値["アクセントカラー"]):
         既定値["アクセントカラー"] = base.アクセントカラー
     候補 = 値.get("SQLスキーマ候補")
