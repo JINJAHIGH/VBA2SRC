@@ -1,7 +1,10 @@
-# Embedded in VBA2SRC_START.cmd. Windows PowerShell 5.1 / .NET Framework.
-# A failed or unavailable animation must never prevent the app from starting.
+# ── 4. PowerShell：起動待ちアニメーション ─────────────────────────
+# この部分はCMDの末尾に収録され、Windows PowerShell 5.1で実行する。
+# 描画処理は移植・変更済み。変更内容と利用条件は同梱のVBA2SRC_START.NOTICE.txtを参照。
+# Preview指定時は描画だけを確認し、通常起動時はEXEの画面表示を待つ。
 param([switch]$Preview)
 
+# ── 4-1. 終了処理に使う状態と、起動完了を受け取るイベント ───────────
 $ErrorActionPreference = 'Stop'
 $ready = $null
 $launch = $null
@@ -9,6 +12,7 @@ $previewFailed = $false
 try {
     $eventName = 'Local\VBA2SRC-Ready-' + [Guid]::NewGuid().ToString('N')
     $ready = [Threading.EventWaitHandle]::new($false, [Threading.EventResetMode]::ManualReset, $eventName)
+    # 計算量の多い描画とEXEの非同期起動を、以下のC#コードで処理する。
     Add-Type -TypeDefinition @'
 using System;
 using System.Diagnostics;
@@ -18,11 +22,13 @@ using System.Threading;
 
 public static class VBA2SRCIntro
 {
+    // ── 5. 端末制御：カーソル・色・ウィンドウサイズの操作 ────────────
     const string Esc = "\x1b[";
     [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int id);
     [DllImport("kernel32.dll")] static extern bool GetConsoleMode(IntPtr handle, out uint mode);
     [DllImport("kernel32.dll")] static extern bool SetConsoleMode(IntPtr handle, uint mode);
 
+    // ── 6. 本体の起動：描画を止めずにEXEを立ち上げる ───────────────
     public sealed class Launch : IDisposable
     {
         Process process;
@@ -42,11 +48,12 @@ public static class VBA2SRCIntro
                 catch { }
                 finally { finished = true; }
             });
-            // CreateProcess itself can wait on antivirus or a slow network share.
-            // Keep that wait off the thread which paints the terminal.
+            // セキュリティ検査や共有フォルダの応答で起動要求自体が待たされるため、
+            // 描画用とは別のスレッドで開始する。完了通知までは再生を続ける。
             worker.Start();
         }
 
+        // 起動要求が終わる前、または本体が実行中なら、描画側は待機を続けられる。
         public bool Waiting { get { return !finished || (process != null && !process.HasExited); } }
         public bool Started { get { return finished && process != null; } }
         public void WaitForStart() { if (worker != null) worker.Join(); }
@@ -57,7 +64,8 @@ public static class VBA2SRCIntro
         }
     }
 
-    // The application's folded document and code brackets, without the square tile.
+    // ── 7. 描画素材：簡略化した書類ロゴと色の計算 ──────────────────
+    // #をロゴの塗り部分として扱い、周囲の四角いタイルは描かない。
     static readonly string[] Logo = {
         "  #######       ",
         "  ########      ",
@@ -79,8 +87,7 @@ public static class VBA2SRCIntro
         "   ##########   "
     };
 
-    // Adapted from OpenAI Codex rust-v0.179.0 recap/ocean.rs and display.rs.
-    // Apache-2.0; complete license, notice and modification statement below.
+    // 背景は320×144画素で計算し、表示時に端末の文字セルへ縮小する。
     const int OceanWidth = 320, OceanHeight = 144;
     static readonly char[] Quadrants = {
         ' ', '\u2598', '\u259d', '\u2580', '\u2596', '\u258c', '\u259e', '\u259b',
@@ -90,13 +97,15 @@ public static class VBA2SRCIntro
     static float Cos(float x) { return (float)Math.Cos(x); }
     static float Exp(float x) { return (float)Math.Exp(x); }
     static float Clamp(float x) { return Math.Max(0f, Math.Min(1f, x)); }
-    // Rust float-to-u8 casts saturate rather than wrapping above 255.
+    // 色成分は0～255に収め、明るい部分がオーバーフローで暗転するのを防ぐ。
     static byte Channel(float x) { return (byte)Math.Max(0f, Math.Min(255f, x)); }
     static float Random(ref uint seed)
     {
+        // 同じ初期値から粒子を配置し、時刻を進めても位置関係が飛ばないようにする。
         seed = unchecked(seed * 1664525u + 1013904223u);
         return (float)seed / (float)uint.MaxValue;
     }
+    // 粒子の中心ほど濃く、輪郭ほど薄くなる円形の光を重ねる。
     static void Glow(byte[] pixels, float x, float y, float radius, float alpha)
     {
         for (int row = (int)Math.Floor(y - radius); row <= (int)(y + radius); row++)
@@ -113,11 +122,12 @@ public static class VBA2SRCIntro
             }
     }
 
-    // Farewell's complete ocean renderer, including its seeded drifting motes.
+    // ── 8. 背景：水面の波、差し込む光、漂う粒子 ────────────────────
     public static byte[] Ocean(double seconds)
     {
         float t = (float)seconds;
         byte[] pixels = new byte[OceanWidth * OceanHeight * 3];
+        // 深さによる減衰と複数の波を組み合わせ、各画素の明るさを決める。
         for (int row = 0; row < OceanHeight; row++)
         {
             float y = row, ambient = Exp(-y / 81f);
@@ -137,6 +147,7 @@ public static class VBA2SRCIntro
                 pixels[p + 2] = Channel(26f + 93f * light + ambient * 13f);
             }
         }
+        // 奥行きごとに速さ・半径・濃さを変えた138個の粒子を流す。
         uint seed = 61317;
         for (int i = 0; i < 138; i++)
         {
@@ -145,6 +156,7 @@ public static class VBA2SRCIntro
             float y = (Random(ref seed) * 144f + t * depth * 2f) % 144f;
             Glow(pixels, x, y, .7f + depth, .18f + .5f * depth);
         }
+        // 左側を暗くして起動案内を読みやすくする。570成分は190画素分。
         for (int row = 0; row < OceanHeight; row++)
             for (int i = 0; i < 570; i++)
             {
@@ -154,6 +166,8 @@ public static class VBA2SRCIntro
         return pixels;
     }
 
+    // ── 9. 文字への変換：1文字を2×2領域として表現する ──────────────
+    // 対応する背景画素の平均色を使い、小さい表示でも明るさを保つ。
     static int Average(byte[] pixels, int x, int y, int width, int height)
     {
         int x0 = x * OceanWidth / width, y0 = y * OceanHeight / height;
@@ -177,6 +191,7 @@ public static class VBA2SRCIntro
     static int Lightness(int color) { return 2 * (color >> 16) + 5 * ((color >> 8) & 255) + (color & 255); }
     static Cell Quadrant(int[] colors)
     {
+        // 4色を前景色・背景色の2色に分け、色の誤差が最小になる文字を選ぶ。
         Cell cell = new Cell { Mask = 0, Ink = 0x030a18, Paper = colors[0] };
         if (colors[0] == colors[1] && colors[0] == colors[2] && colors[0] == colors[3]) return cell;
         int best = int.MaxValue;
@@ -215,6 +230,7 @@ public static class VBA2SRCIntro
          .Append(';').Append(color & 255).Append('m');
     }
 
+    // ── 10. 画面の合成：配置・固定文字・差分更新 ───────────────────
     public sealed class Renderer
     {
         readonly int width, height, left, top, labelX, labelY;
@@ -222,12 +238,12 @@ public static class VBA2SRCIntro
         Cell[] previous;
         public Renderer(int columns, int rows)
         {
-            // Original viewport: 3:4 source pixels, 5:3 overall, 1:2 terminal cells.
+            // 端末の文字幅:高さを1:2とし、背景全体の縦横比5:3を維持する。
             width = Math.Min(columns, (int)Math.Round(rows / .3, MidpointRounding.AwayFromZero));
             height = Math.Min(rows, Math.Max(1, (int)Math.Round(width * .3, MidpointRounding.AwayFromZero)));
             left = (columns - width) / 2; top = (rows - height) / 2;
             labelX = left + width / 16; labelY = top + (height - 3) / 2;
-            // Smaller VBA2SRC mark, centered at the source blossom's (236, 72).
+            // 小さいロゴを背景右側の中心（元画像の236,72）に置く。
             logoHeight = Math.Max(9, (int)Math.Round(height * 2 * .346));
             logoWidth = (int)Math.Round(logoHeight * (16.0 / 18) * 2);
             logoLeft = (int)Math.Round(width * 2 * .7375) - logoWidth / 2;
@@ -235,6 +251,7 @@ public static class VBA2SRCIntro
         }
         bool LabelCell(int x, int y)
         {
+            // 左下の操作案内と中央左の起動案内は、背景の更新から除外する。
             return (y == top + height - 1 && x >= left && x < left + 9)
                 || (x >= labelX && ((y == labelY && x < labelX + 7)
                 || (y == labelY + 2 && x < labelX + 23)));
@@ -248,6 +265,7 @@ public static class VBA2SRCIntro
             return (Channel(r + (247 - r) * opacity) << 16)
                  | (Channel(g + (238 - g) * opacity) << 8) | Channel(b + (211 - b) * opacity);
         }
+        // 固定文字は最初のフレームだけ描く。サイズ変更時は新しい配置で描き直す。
         void Labels(StringBuilder b)
         {
             b.Append(Esc).Append(labelY + 1).Append(';').Append(labelX + 1).Append('H')
@@ -279,6 +297,7 @@ public static class VBA2SRCIntro
                     }
                     int p = row * width + col;
                     Cell cell = current[p] = Quadrant(colors);
+                    // 前回と同じセルは送信せず、描画量とちらつきを抑える。
                     if (previous != null && previous[p].Same(cell)) { positioned = false; continue; }
                     if (!positioned) b.Append(Esc).Append(top + row + 1).Append(';').Append(left + col + 1).Append('H');
                     if (cell.Mask != 0 && foreground != cell.Ink) { Ink(b, cell.Ink, false); foreground = cell.Ink; }
@@ -295,12 +314,12 @@ public static class VBA2SRCIntro
     public static string Frame(int width, int rows, double seconds) { return new Renderer(width, rows).Draw(seconds); }
 
 
+    // ── 11. 再生制御：サイズ調整 → 描画 → 端末の復元 ──────────────
     public static void Play(Launch launch, EventWaitHandle ready)
     {
         if (ready.WaitOne(0) || !launch.Waiting) return;
         if (Console.IsOutputRedirected || Console.IsInputRedirected) return;
-        // 100 x 30 cells preserve the ocean's 5:3 aspect at the default cell ratio.
-        // Fill the entire window; the hint is overlaid inside the ocean.
+        // 100列×30行の全体を使い、操作案内も背景内に収める。
         const int fittedColumns = 100, fittedRows = 30;
         int originalColumns = Console.WindowWidth, originalRows = Console.WindowHeight;
         IntPtr output = GetStdHandle(-11);
@@ -312,10 +331,9 @@ public static class VBA2SRCIntro
         try
         {
             Console.OutputEncoding = new UTF8Encoding(false);
-            // CSI 8 resizes both modern Windows Terminal and the console host.
-            // Unlike buffer-only APIs, it requests the actual visible window size.
+            // 端末へ実際のウィンドウサイズの変更を要求する。
             Console.Write(Esc + "8;" + fittedRows + ";" + fittedColumns + "t");
-            // Terminal resize notifications arrive asynchronously. Never delay a ready app.
+            // サイズ反映を最大200ms待つ。本体が起動した場合は直ちに中断する。
             for (int attempt = 0; attempt < 20; attempt++)
             {
                 if (Console.WindowWidth == fittedColumns && Console.WindowHeight == fittedRows) break;
@@ -324,10 +342,10 @@ public static class VBA2SRCIntro
             if (ready.WaitOne(0) || !launch.Waiting) return;
             int width = Console.WindowWidth, rows = Console.WindowHeight;
             if (width < 58 || rows < 16) return;
-            // Alternate screen preserves the caller's terminal contents and cursor position.
+            // 一時画面へ切り替え、元の端末内容とカーソル位置を保護する。
             Console.Write(Esc + "?1049h");
             alternate = true;
-            // Drawing the bottom-right cell must not wrap and scroll the whole scene.
+            // 折り返しを止め、右下の1文字で画面全体がスクロールするのを防ぐ。
             Console.Write(Esc + "?7l");
             Console.CursorVisible = false;
             Console.Write(Esc + "48;2;3;10;24m" + Esc + "2J");
@@ -340,13 +358,13 @@ public static class VBA2SRCIntro
                 if (newWidth < 58 || newRows < 16) break;
                 if (newWidth != width || newRows != rows)
                 {
-                    // Also handle a late resize response or the user resizing the window.
+                    // 遅れて届いたサイズ変更や、手動リサイズにも配置を合わせる。
                     width = newWidth; rows = newRows;
                     renderer = new Renderer(width, rows);
                     Console.Write(Esc + "48;2;3;10;24m" + Esc + "2J");
                 }
                 Console.Write(renderer.Draw(clock.Elapsed.TotalSeconds));
-                // Original 15 fps film clock; skip late frames without slowing the water.
+                // 約15fpsで更新する。描画が遅れても時刻から計算して動きを保つ。
                 double next = (Math.Floor(clock.Elapsed.TotalSeconds * 15) + 1) / 15;
                 int wait = Math.Max(1, (int)Math.Ceiling((next - clock.Elapsed.TotalSeconds) * 1000));
                 if (ready.WaitOne(wait)) break;
@@ -359,7 +377,7 @@ public static class VBA2SRCIntro
                 if (alternate)
                     Console.Write(Esc + "0m" + Esc + ((mode & 2) != 0 ? "?7h" : "?7l") + Esc + "?1049l");
                 Console.CursorVisible = cursor;
-                // Restore a caller's terminal, but respect any subsequent manual resize.
+                // 元のサイズへ戻す。ただし、再生中に手動で変えたサイズは維持する。
                 if (Console.WindowWidth == fittedColumns && Console.WindowHeight == fittedRows
                     && (originalColumns != fittedColumns || originalRows != fittedRows))
                     Console.Write(Esc + "8;" + originalRows + ";" + originalColumns + "t");
@@ -373,248 +391,29 @@ public static class VBA2SRCIntro
     }
 }
 '@
+    # ── 12. 起動と再生の開始 ─────────────────────────────────────
     $launch = [VBA2SRCIntro+Launch]::new()
-    # Preview keeps Waiting true without creating an EXE process; Esc ends playback.
+    # プレビューではEXEを起動せず、Escが押されるまで再生する。
     if (-not $Preview) { $launch.Start($env:VBA2SRC_TARGET, $eventName) }
     [VBA2SRCIntro]::Play($launch, $ready)
 } catch {
-    # Even a drawing failure must leave the launch worker running.
+    # ── 13. 失敗時の処理と後片付け ────────────────────────────────
+    # 描画で失敗しても本体の起動要求は止めない。プレビューだけエラーを表示する。
     if ($Preview) {
         $previewFailed = $true
         [Console]::Error.WriteLine($_.Exception.Message)
     }
 } finally {
+    # 起動要求が終わってから結果を確認し、スレッドとイベントを解放する。
     if ($null -ne $launch) { $launch.WaitForStart() }
     $started = $null -ne $launch -and $launch.Started
     if ($null -ne $launch) { $launch.Dispose() }
     if ($null -ne $ready) { $ready.Dispose() }
 }
+# 通常起動では終了コード0なら起動済み。1ならCMD側が演出なしで本体を起動し直す。
 if ($Preview) {
     if ($previewFailed) { exit 1 }
     exit 0
 }
 if (-not $started) { exit 1 }
 exit 0
-
-<#
-Third-party animation attribution
-OpenAI Codex, rust-v0.179.0
-https://github.com/openai/codex/tree/rust-v0.179.0/codex-rs/tui/src/recap
-
-Modified for VBA2SRC: Farewell ocean.rs and the quadrant renderer in display.rs
-ported from Rust to C#; VBA2SRC logo, Japanese labels, differential drawing,
-continuous playback and EXE readiness control added. Original geometry, colors,
-seeded particles, quadrant selection and logo fade timing retained.
-
---- Upstream NOTICE ---
-OpenAI Codex
-Copyright 2025 OpenAI
-
-This project includes code derived from [Ratatui](https://github.com/ratatui/ratatui), licensed under the MIT license.
-Copyright (c) 2016-2022 Florian Dehau
-Copyright (c) 2023-2025 The Ratatui Developers
-
---- Apache-2.0 LICENSE ---
-                                 Apache License
-                           Version 2.0, January 2004
-                        http://www.apache.org/licenses/
-
-TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
-
-1.  Definitions.
-
-    "License" shall mean the terms and conditions for use, reproduction,
-    and distribution as defined by Sections 1 through 9 of this document.
-
-    "Licensor" shall mean the copyright owner or entity authorized by
-    the copyright owner that is granting the License.
-
-    "Legal Entity" shall mean the union of the acting entity and all
-    other entities that control, are controlled by, or are under common
-    control with that entity. For the purposes of this definition,
-    "control" means (i) the power, direct or indirect, to cause the
-    direction or management of such entity, whether by contract or
-    otherwise, or (ii) ownership of fifty percent (50%) or more of the
-    outstanding shares, or (iii) beneficial ownership of such entity.
-
-    "You" (or "Your") shall mean an individual or Legal Entity
-    exercising permissions granted by this License.
-
-    "Source" form shall mean the preferred form for making modifications,
-    including but not limited to software source code, documentation
-    source, and configuration files.
-
-    "Object" form shall mean any form resulting from mechanical
-    transformation or translation of a Source form, including but
-    not limited to compiled object code, generated documentation,
-    and conversions to other media types.
-
-    "Work" shall mean the work of authorship, whether in Source or
-    Object form, made available under the License, as indicated by a
-    copyright notice that is included in or attached to the work
-    (an example is provided in the Appendix below).
-
-    "Derivative Works" shall mean any work, whether in Source or Object
-    form, that is based on (or derived from) the Work and for which the
-    editorial revisions, annotations, elaborations, or other modifications
-    represent, as a whole, an original work of authorship. For the purposes
-    of this License, Derivative Works shall not include works that remain
-    separable from, or merely link (or bind by name) to the interfaces of,
-    the Work and Derivative Works thereof.
-
-    "Contribution" shall mean any work of authorship, including
-    the original version of the Work and any modifications or additions
-    to that Work or Derivative Works thereof, that is intentionally
-    submitted to Licensor for inclusion in the Work by the copyright owner
-    or by an individual or Legal Entity authorized to submit on behalf of
-    the copyright owner. For the purposes of this definition, "submitted"
-    means any form of electronic, verbal, or written communication sent
-    to the Licensor or its representatives, including but not limited to
-    communication on electronic mailing lists, source code control systems,
-    and issue tracking systems that are managed by, or on behalf of, the
-    Licensor for the purpose of discussing and improving the Work, but
-    excluding communication that is conspicuously marked or otherwise
-    designated in writing by the copyright owner as "Not a Contribution."
-
-    "Contributor" shall mean Licensor and any individual or Legal Entity
-    on behalf of whom a Contribution has been received by Licensor and
-    subsequently incorporated within the Work.
-
-2.  Grant of Copyright License. Subject to the terms and conditions of
-    this License, each Contributor hereby grants to You a perpetual,
-    worldwide, non-exclusive, no-charge, royalty-free, irrevocable
-    copyright license to reproduce, prepare Derivative Works of,
-    publicly display, publicly perform, sublicense, and distribute the
-    Work and such Derivative Works in Source or Object form.
-
-3.  Grant of Patent License. Subject to the terms and conditions of
-    this License, each Contributor hereby grants to You a perpetual,
-    worldwide, non-exclusive, no-charge, royalty-free, irrevocable
-    (except as stated in this section) patent license to make, have made,
-    use, offer to sell, sell, import, and otherwise transfer the Work,
-    where such license applies only to those patent claims licensable
-    by such Contributor that are necessarily infringed by their
-    Contribution(s) alone or by combination of their Contribution(s)
-    with the Work to which such Contribution(s) was submitted. If You
-    institute patent litigation against any entity (including a
-    cross-claim or counterclaim in a lawsuit) alleging that the Work
-    or a Contribution incorporated within the Work constitutes direct
-    or contributory patent infringement, then any patent licenses
-    granted to You under this License for that Work shall terminate
-    as of the date such litigation is filed.
-
-4.  Redistribution. You may reproduce and distribute copies of the
-    Work or Derivative Works thereof in any medium, with or without
-    modifications, and in Source or Object form, provided that You
-    meet the following conditions:
-
-    (a) You must give any other recipients of the Work or
-    Derivative Works a copy of this License; and
-
-    (b) You must cause any modified files to carry prominent notices
-    stating that You changed the files; and
-
-    (c) You must retain, in the Source form of any Derivative Works
-    that You distribute, all copyright, patent, trademark, and
-    attribution notices from the Source form of the Work,
-    excluding those notices that do not pertain to any part of
-    the Derivative Works; and
-
-    (d) If the Work includes a "NOTICE" text file as part of its
-    distribution, then any Derivative Works that You distribute must
-    include a readable copy of the attribution notices contained
-    within such NOTICE file, excluding those notices that do not
-    pertain to any part of the Derivative Works, in at least one
-    of the following places: within a NOTICE text file distributed
-    as part of the Derivative Works; within the Source form or
-    documentation, if provided along with the Derivative Works; or,
-    within a display generated by the Derivative Works, if and
-    wherever such third-party notices normally appear. The contents
-    of the NOTICE file are for informational purposes only and
-    do not modify the License. You may add Your own attribution
-    notices within Derivative Works that You distribute, alongside
-    or as an addendum to the NOTICE text from the Work, provided
-    that such additional attribution notices cannot be construed
-    as modifying the License.
-
-    You may add Your own copyright statement to Your modifications and
-    may provide additional or different license terms and conditions
-    for use, reproduction, or distribution of Your modifications, or
-    for any such Derivative Works as a whole, provided Your use,
-    reproduction, and distribution of the Work otherwise complies with
-    the conditions stated in this License.
-
-5.  Submission of Contributions. Unless You explicitly state otherwise,
-    any Contribution intentionally submitted for inclusion in the Work
-    by You to the Licensor shall be under the terms and conditions of
-    this License, without any additional terms or conditions.
-    Notwithstanding the above, nothing herein shall supersede or modify
-    the terms of any separate license agreement you may have executed
-    with Licensor regarding such Contributions.
-
-6.  Trademarks. This License does not grant permission to use the trade
-    names, trademarks, service marks, or product names of the Licensor,
-    except as required for reasonable and customary use in describing the
-    origin of the Work and reproducing the content of the NOTICE file.
-
-7.  Disclaimer of Warranty. Unless required by applicable law or
-    agreed to in writing, Licensor provides the Work (and each
-    Contributor provides its Contributions) on an "AS IS" BASIS,
-    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
-    implied, including, without limitation, any warranties or conditions
-    of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
-    PARTICULAR PURPOSE. You are solely responsible for determining the
-    appropriateness of using or redistributing the Work and assume any
-    risks associated with Your exercise of permissions under this License.
-
-8.  Limitation of Liability. In no event and under no legal theory,
-    whether in tort (including negligence), contract, or otherwise,
-    unless required by applicable law (such as deliberate and grossly
-    negligent acts) or agreed to in writing, shall any Contributor be
-    liable to You for damages, including any direct, indirect, special,
-    incidental, or consequential damages of any character arising as a
-    result of this License or out of the use or inability to use the
-    Work (including but not limited to damages for loss of goodwill,
-    work stoppage, computer failure or malfunction, or any and all
-    other commercial damages or losses), even if such Contributor
-    has been advised of the possibility of such damages.
-
-9.  Accepting Warranty or Additional Liability. While redistributing
-    the Work or Derivative Works thereof, You may choose to offer,
-    and charge a fee for, acceptance of support, warranty, indemnity,
-    or other liability obligations and/or rights consistent with this
-    License. However, in accepting such obligations, You may act only
-    on Your own behalf and on Your sole responsibility, not on behalf
-    of any other Contributor, and only if You agree to indemnify,
-    defend, and hold each Contributor harmless for any liability
-    incurred by, or claims asserted against, such Contributor by reason
-    of your accepting any such warranty or additional liability.
-
-END OF TERMS AND CONDITIONS
-
-APPENDIX: How to apply the Apache License to your work.
-
-      To apply the Apache License to your work, attach the following
-      boilerplate notice, with the fields enclosed by brackets "[]"
-      replaced with your own identifying information. (Don't include
-      the brackets!)  The text should be enclosed in the appropriate
-      comment syntax for the file format. We also recommend that a
-      file or class name and description of purpose be included on the
-      same "printed page" as the copyright notice for easier
-      identification within third-party archives.
-
-Copyright 2025 OpenAI
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-       http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
-
-#>

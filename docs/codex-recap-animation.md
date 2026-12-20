@@ -51,4 +51,4 @@ viewport の縦横比は `(320*3)/(144*4)=5/3`、標準セルの横/縦比は0.5
 
 公式 [LICENSE](https://github.com/openai/codex/blob/rust-v0.179.0/LICENSE) は Apache-2.0、[NOTICE](https://github.com/openai/codex/blob/rust-v0.179.0/NOTICE) は OpenAI Codex / Copyright 2025 OpenAI と Ratatui 由来の告知を含む。同タグから取得した全文は [LICENSE.txt](licenses/codex-2026-recap/LICENSE.txt) と [NOTICE.txt](licenses/codex-2026-recap/NOTICE.txt) に保存した。
 
-[Apache License 2.0 第4条](https://www.apache.org/licenses/LICENSE-2.0) に従い、移植コードを配布する際はライセンス全文、関係する著作権・帰属表記、変更した旨を同梱する。自己完結 CMD では PowerShell コメント内に全文・帰属・変更内容を収め、リポジトリにも第三者ライセンス文書を置けば追跡しやすい。変更表記には参照タグ、元ファイル、Rust から C# への移植、VBAのロゴ・文字・実行制御への変更を明示する。Apache 第6条は商標使用権を付与しないため、VBAの独自ロゴを保持する方針と整合する。
+[Apache License 2.0 第4条](https://www.apache.org/licenses/LICENSE-2.0) に従い、移植コードを配布する際はライセンス全文、関係する著作権・帰属表記、変更した旨を同梱する。1.49.8からはコードの読みやすさのため、これらを `vba2src_app/assets/launcher-notices.txt` にまとめ、ビルド・リリース時に `VBA2SRC_START.NOTICE.txt` としてCMDと同じフォルダへ配置する。CMDには変更済みである旨と同梱文書の参照だけを残す。変更内容には参照タグ、元ファイル、RustからC#への移植、VBAのロゴ・文字・実行制御への変更を記載している。アニメーション自体は引き続きCMD内に収録し、文書の読込みは起動処理に必要ない。

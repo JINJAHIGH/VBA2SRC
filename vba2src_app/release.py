@@ -14,6 +14,7 @@ from . import __version__
 from .candidate_config import リテラル定義, 設定を読む
 
 ランチャー名 = "VBA2SRC_START.cmd"
+ランチャー表記名 = "VBA2SRC_START.NOTICE.txt"
 版の書式 = r"\d+\.\d+\.\d+"
 
 
@@ -125,21 +126,46 @@ def ランチャー本文(実行先):
     # UTF-8への切り替えを先に行い、空白、Unicode、%を含む共有パスをそのまま渡す。
     パス = str(実行先).replace("%", "%%")
     演出 = (Path(__file__).parent / "assets/launcher.ps1").read_text(encoding="utf-8")
-    # CMD一つで配布できるよう演出を末尾に収録し、自分のパスは環境変数で渡す。
+    # 演出をCMD単独で実行できるよう末尾に収録し、自分のパスは環境変数で渡す。
     本文 = (
         '@echo off\nsetlocal DisableDelayedExpansion\nchcp 65001 >nul\n'
+        '\nrem ── 1. 起動方法の選択 ──────────────────────────────\n'
+        'rem --no-animation を指定した場合は、演出を使わず本体を起動する。\n'
         'if /i "%~1"=="--no-animation" goto launch\n'
+        '\nrem ── 2. アニメーションと本体を並行して起動 ──────────\n'
+        'rem このCMD自身のパスと本体のパスを、環境変数でPowerShellへ渡す。\n'
         'set "VBA2SRC_LAUNCHER=%~f0"\n'
         f'set "VBA2SRC_TARGET={パス}"\n'
+        'rem 末尾の専用マーカー以降をUTF-8で読み、PowerShellとして実行する。\n'
         '"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" '
         '-NoLogo -NoProfile -NonInteractive -Command '
         '"try { $s = [IO.File]::ReadAllText($env:VBA2SRC_LAUNCHER, [Text.Encoding]::UTF8); '
         "& ([scriptblock]::Create(($s -split '(?m)^# VBA2SRC-INTRO\\r?$', 2)[1])) } catch { exit 1 }\" 2>nul\n"
+        'rem 正常終了なら、本体の二重起動を避けてこのCMDも終了する。\n'
         'if not errorlevel 1 exit /b 0\n'
-        f':launch\nstart "" "{パス}"\nexit /b %errorlevel%\n'
+        '\nrem ── 3. 演出を省略する場合と、演出側で起動できなかった場合 ──\n'
+        f':launch\nstart "" "{パス}"\nexit /b %errorlevel%\n\n'
+        'rem ここから下はCMDとして実行しない。次のマーカー行は変更しないこと。\n'
         '# VBA2SRC-INTRO\n' + 演出
     )
     return 本文.replace("\n", "\r\n")
+
+
+def ランチャー表記を読む():
+    return (Path(__file__).parent / "assets/launcher-notices.txt").read_bytes()
+
+
+def ランチャー表記を保存(保存先, 内容):
+    # 配布用文書も一時ファイルから置換し、書込み途中の内容を公開しない。
+    一時パス = None
+    try:
+        with NamedTemporaryFile(dir=保存先.parent, suffix=".tmp", delete=False) as 一時:
+            一時パス = Path(一時.name)
+            一時.write(内容)
+        一時パス.replace(保存先)
+    finally:
+        if 一時パス:
+            一時パス.unlink(missing_ok=True)
 
 
 def 配布する(元, リリース先, 配布先):
@@ -147,6 +173,10 @@ def 配布する(元, リリース先, 配布先):
     ランチャー = 配布先 / ランチャー名
     リリース先.mkdir(parents=True, exist_ok=True)
     配布先.mkdir(parents=True, exist_ok=True)
+    表記 = 配布先 / ランチャー表記名
+    元の表記 = 表記.read_bytes() if 表記.exists() else None
+    新しい表記 = ランチャー表記を読む()
+    表記を更新済み = False
     一時EXE = 一時CMD = None
     try:
         with NamedTemporaryFile(dir=リリース先, suffix=".tmp", delete=False) as 一時:
@@ -159,6 +189,10 @@ def 配布する(元, リリース先, 配布先):
         # Windowsのrenameは既存の同名EXEを上書きしない。
         一時EXE.rename(版)
         try:
+            # 新しいCMDを公開する前に、その配布に必要な文書を揃える。
+            if 元の表記 != 新しい表記:
+                ランチャー表記を保存(表記, 新しい表記)
+                表記を更新済み = True
             for 試行 in range(5):
                 try:
                     一時CMD.replace(ランチャー)
@@ -169,6 +203,11 @@ def 配布する(元, リリース先, 配布先):
                     time.sleep(1)
         except OSError:
             版.unlink(missing_ok=True)
+            if 表記を更新済み:
+                if 元の表記 is None:
+                    表記.unlink(missing_ok=True)
+                else:
+                    ランチャー表記を保存(表記, 元の表記)
             raise
     finally:
         for パス in (一時EXE, 一時CMD):
@@ -181,8 +220,10 @@ def メイン(処理, *引数):
     if 処理 == "launcher":
         実行先 = Path(引数[0]).absolute()
         ランチャー = 実行先.parent / ランチャー名
+        ランチャー表記を保存(実行先.parent / ランチャー表記名, ランチャー表記を読む())
         ランチャー.write_bytes(ランチャー本文(実行先).encode("utf-8"))
         print(f"ランチャー：{ランチャー}")
+        print(f"同梱文書：{実行先.parent / ランチャー表記名}")
         return
     リリース先, 配布先 = リリース設定を読む()
     if リリース先 is None or 配布先 is None:
