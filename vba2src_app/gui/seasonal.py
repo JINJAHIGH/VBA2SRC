@@ -31,8 +31,8 @@ from shiboken6 import isValid
 
 粒子上限 = 100
 積雪箇所上限 = 100
-部品積雪上限 = 5.0
-下端積雪上限 = 24.0
+部品積雪上限 = 9.0
+下端積雪上限 = 30.0
 
 
 @dataclass
@@ -110,7 +110,7 @@ class 雪のレイヤー(QWidget):
                     筆.save()
                     筆.translate(x, y)
                     筆.rotate(粒.位相 * 30 + 管理.経過 * 8)
-                    筆.setPen(QPen(QColor(222 if 暗い else 191, 240 if 暗い else 216, 255 if 暗い else 235, alpha), 1.0,
+                    筆.setPen(QPen(QColor(242 if 暗い else 176, 249 if 暗い else 208, 255 if 暗い else 233, alpha), 1.5,
                                   Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
                     for i in range(6):
                         angle = i * pi / 3
@@ -123,10 +123,12 @@ class 雪のレイヤー(QWidget):
                     筆.restore()
                 else:
                     筆.setPen(Qt.PenStyle.NoPen)
-                    筆.setBrush(QColor(148, 191, 221, round(alpha * .1)))
-                    筆.drawEllipse(QRectF(x - r - .7, y - r - .7, (r + .7) * 2, (r + .7) * 2))
-                    筆.setBrush(QColor(248, 253, 255, alpha) if 暗い else QColor(204, 223, 238, alpha))
-                    筆.drawEllipse(QRectF(x - r, y - r, r * 2, r * 2))
+                    # 数段の柔らかな輪郭。ぼかし用の画像やエフェクトは生成しない。
+                    for scale, opacity in ((1.5, .10), (1.2, .18), (.95, .30), (.7, .65)):
+                        筆.setBrush(QColor(248, 253, 255, round(alpha * opacity)) if 暗い
+                                    else QColor(170, 204, 230, round(alpha * opacity)))
+                        radius = r * scale
+                        筆.drawEllipse(QRectF(x - radius, y - radius, radius * 2, radius * 2))
             筆.setPen(QPen(QColor(166, 200, 222, 95 if 暗い else 115), .7))
             筆.setBrush(QColor(242, 250, 255, 225) if 暗い else QColor(231, 243, 252, 240))
             for 場所 in 管理.積もり.values():
@@ -195,11 +197,11 @@ class 季節エフェクト(QObject):
 
     def 粒を作る(self, 初期=False):
         r = self.乱数
-        大きさ = r.uniform(.9, 2.6)
+        大きさ = r.uniform(2.2, 4.5)
         結晶 = r.random() < .11
         return 雪粒(r.random(), r.random() if 初期 else r.uniform(-.08, -.01),
-                    大きさ * (2.4 if 結晶 else 1), 14 + 大きさ * 11 + r.uniform(0, 9),
-                    r.uniform(3, 13), r.uniform(0, 2 * pi), r.uniform(.45, .9), 結晶)
+                    大きさ * (2.5 if 結晶 else 1), 14 + 大きさ * 7 + r.uniform(0, 9),
+                    r.uniform(3, 13), r.uniform(0, 2 * pi), r.uniform(.7, 1), 結晶)
 
     def 範囲(self, widget):
         point = widget.mapTo(self.ホスト, QPoint())
@@ -217,16 +219,22 @@ class 季節エフェクト(QObject):
             return old
         count = min(180, max(15, rect.width() // 5))
         if key == "floor":
-            輪郭 = [self.乱数.uniform(.4, 1) for _ in range(count)]
+            # 長さの違う緩やかな起伏を重ね、小刻みなギザギザを作らない。
+            位相 = [self.乱数.uniform(0, 2 * pi) for _ in range(3)]
+            輪郭 = [.7 + .15 * sin(i / (count - 1) * 9 + 位相[0])
+                    + .08 * sin(i / (count - 1) * 22 + 位相[1])
+                    + .025 * sin(i / (count - 1) * 47 + 位相[2]) for i in range(count)]
         else:
             # 離れた小さな雪の塊にし、幅いっぱいの白い棚や下線にしない。
             山 = [(self.乱数.uniform(.1, .9), min(.22, self.乱数.uniform(10, 30) / max(1, rect.width())),
                    self.乱数.uniform(.5, 1)) for _ in range(min(5, max(1, rect.width() // 80)))]
             輪郭 = [min(1, sum(max(0, 1 - abs(i / (count - 1) - x) / width) ** .7 * height
                                for x, width, height in 山)) for i in range(count)]
-        輪郭[0] = 輪郭[-1] = 0
+        if key != "floor":
+            輪郭[0] = 輪郭[-1] = 0
         # アニメーションOFFで初めて開いても、静止した冬の装飾が分かる程度の薄い雪。
-        return 積雪(rect.x(), rect.y(), rect.width(), 上限, tuple(輪郭), 0 if self.アニメーション else .25)
+        return 積雪(rect.x(), rect.y(), rect.width(), 上限, tuple(輪郭),
+                  1.0 if key == "floor" else (0 if self.アニメーション else .4))
 
     def 配置を更新(self):
         if self.終了中 or not isValid(self.ホスト):
@@ -248,6 +256,7 @@ class 季節エフェクト(QObject):
                  QProgressBar, QLabel, QTabBar, QMenuBar, QStatusBar)
         枠名 = {"card", "drop", "diffToolbar", "gitToolbar", "notificationGroup"}
         前面名 = {"notificationDrawer", "toast", "helpBubble"}
+        サイド端 = 0
         for widget in self.ホスト.findChildren(QWidget):
             if widget is self.レイヤー or widget.window() is not self.ホスト.window():
                 continue
@@ -257,6 +266,10 @@ class 季節エフェクト(QObject):
             if not widget.isVisibleTo(self.ホスト):
                 continue
             name = widget.objectName()
+            if name == "sidebar":
+                sidebar = self.範囲(widget)
+                サイド端 = max(サイド端, sidebar.right() + 1)
+                遮蔽 |= QRegion(QRect(0, 0, サイド端, self.ホスト.height()))
             if name == "executionConfirmation" or widget.__class__.__name__ == "ThemeReveal":
                 self.前面演出 = True
             rect = self.範囲(widget)
@@ -271,11 +284,19 @@ class 季節エフェクト(QObject):
                     or bool(widget.property("seasonalBlock")))
             if isinstance(widget, QStatusBar):
                 底 = min(底, rect.top() - 2)
-            if 全面:
+            if 全面 or 枠だけ:
                 遮蔽 |= QRegion(rect.adjusted(-1, -1, 1, 1))
-            elif 枠だけ:
-                遮蔽 |= QRegion(rect).subtracted(QRegion(rect.adjusted(2, 2, -2, -2)))
-            if (全面 or 枠だけ) and name not in 前面名 and rect.width() >= 30 and rect.top() >= 8:
+            parent = widget.parentWidget()
+            内部 = False
+            while parent is not None and parent is not self.ホスト:
+                if parent.objectName() in 枠名 | {"sidebar"}:
+                    内部 = True
+                    break
+                parent = parent.parentWidget()
+            積雪対象 = (枠だけ or isinstance(widget, (QAbstractButton, QComboBox, QLineEdit, QAbstractScrollArea)))
+            if isinstance(widget, QScrollArea) or widget.__class__.__name__ == "丸アイコンボタン":
+                積雪対象 = False
+            if 積雪対象 and not 内部 and name not in 前面名 and rect.width() >= 30 and rect.top() >= 8:
                 if len(場所) < 積雪箇所上限 - 1:
                     key = id(widget)
                     top = QRect(rect.left() + 4, rect.top() - 2, max(1, rect.width() - 8), 1)
@@ -289,7 +310,7 @@ class 季節エフェクト(QObject):
                         top.setWidth(max(1, 幅))
                     場所[key] = self.場所を作る(key, top, height)
         if self.テーマ == "snow":
-            場所["floor"] = self.場所を作る("floor", QRect(0, 底, self.ホスト.width(), 1), 下端積雪上限)
+            場所["floor"] = self.場所を作る("floor", QRect(サイド端, 底, self.ホスト.width() - サイド端, 1), 下端積雪上限)
         self.積もり = 場所
         self.背景領域 = 領域.subtracted(遮蔽)
         self.再生状態を更新()
@@ -337,7 +358,7 @@ class 季節エフェクト(QObject):
         for i, 粒 in enumerate(self.粒子):
             前y = 粒.y * h
             前x = 粒.x * w
-            r = int(粒.半径 + 3)
+            r = int(粒.半径 * 1.5 + 3)
             変更領域 |= QRegion(QRect(round(前x) - r, round(前y) - r, r * 2 + 1, r * 2 + 1))
             粒.x = (粒.x + (風 + sin(self.経過 * .7 + 粒.位相) * 粒.揺れ) * dt / w) % 1
             粒.y += 粒.速度 * dt / h
@@ -347,16 +368,17 @@ class 季節エフェクト(QObject):
                          and (s.上限 == 下端積雪上限 or 粒.濃さ > .7)
                          and self.背景領域.contains(QPoint(round(x), round(s.y - 1)))), None)
             if 着地:
-                着地.増やす(.022 if 着地.上限 == 下端積雪上限 else .075)
+                着地.増やす(.22)
                 変更領域 |= QRegion(QRect(int(着地.x) - 1, int(着地.y - 着地.上限) - 1,
                                           int(着地.幅) + 3, int(着地.上限) + 3))
             if 着地 or 粒.y > 1.02:
                 self.粒子[i] = self.粒を作る()
-        # 画面下部には背景の奥で落ちた雪も届く。部品の上より多く、ゆっくり積もる。
-        if "floor" in self.積もり:
-            floor = self.積もり["floor"]
-            floor.増やす(dt / 180)
-            変更領域 |= QRegion(QRect(0, int(floor.y - floor.上限) - 1, w, int(floor.上限) + 3))
+        # 表に見えない奥行きの雪も含め、十数秒で部品の上に積もる。
+        for bank in self.積もり.values():
+            if bank.量 < 1:
+                bank.増やす(dt / 16)
+                変更領域 |= QRegion(QRect(int(bank.x), int(bank.y - bank.上限) - 1,
+                                           int(bank.幅) + 2, int(bank.上限) + 3))
         self.レイヤー.update(変更領域.intersected(self.背景領域))
 
     def eventFilter(self, widget, event):

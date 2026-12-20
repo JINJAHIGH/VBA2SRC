@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from threading import Event
 
-from PySide6.QtCore import QEvent, QRectF, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import QEasingCurve, QEvent, QRectF, Qt, QThread, QTimer, QUrl, QVariantAnimation, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPalette, QPen
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -39,6 +39,7 @@ from .color_picker import 接続色
 from .confirmation import 実行確認
 from .icon_button import draw_icon
 from .migration_results import 移行比較欄
+from .motion import 動きを開始, 画面の動き
 from .recent import Recent
 from .sql_results import 権限比較欄, 結果画面
 from .toast import 画面通知
@@ -132,6 +133,35 @@ def 選択欄(候補, 初期=0):
 class チェック選択描画(QItemDelegate):
     """Windowsの標準配色に依存せず、選択状態を見える色で描く。"""
 
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.動き = {}
+        self.状態 = {}
+        self.行 = -1
+
+    def drawFocus(self, painter, option, rect):
+        # 現在行は選択背景で示し、Windowsの黒いフォーカス枠は描かない。
+        pass
+
+    def paint(self, painter, option, index):
+        self.行 = index.row()
+        checked = index.data(Qt.ItemDataRole.CheckStateRole) == Qt.CheckState.Checked.value
+        previous = self.状態.get(self.行, checked)
+        self.状態[self.行] = checked
+        if previous != checked and 画面の動き().有効:
+            animation = self.動き.get(self.行)
+            if animation is None:
+                animation = QVariantAnimation(self, duration=360)
+                animation.setEasingCurve(QEasingCurve.Type.InOutCubic)
+                animation.valueChanged.connect(self.parent().view().viewport().update)
+                self.動き[self.行] = animation
+            start = animation.currentValue() if animation.state() == animation.State.Running else float(previous)
+            animation.stop()
+            animation.setStartValue(start)
+            animation.setEndValue(float(checked))
+            動きを開始(animation)
+        super().paint(painter, option, index)
+
     def sizeHint(self, オプション, インデックス):
         大きさ = super().sizeHint(オプション, インデックス)
         大きさ.setHeight(max(大きさ.height(), オプション.fontMetrics.height() + 12))
@@ -146,13 +176,23 @@ class チェック選択描画(QItemDelegate):
             筆.setOpacity(0.5)
         強調 = オプション.palette.color(QPalette.ColorRole.Accent)
         選択中 = 状態 != Qt.CheckState.Unchecked
+        進み = float(選択中)
+        animation = self.動き.get(self.行)
+        if animation is not None and animation.state() == animation.State.Running and 画面の動き().有効:
+            進み = animation.currentValue()
         領域 = QRectF(枠).adjusted(.5, .5, -.5, -.5)
         筆.setPen(QPen(強調, 1))
         筆.setBrush(強調 if 選択中 else オプション.palette.color(QPalette.ColorRole.Base))
         筆.drawRoundedRect(領域, 3, 3)
-        if 選択中:
+        if 進み:
+            筆.setOpacity(筆.opacity() * (1 if 選択中 else 進み))
+            筆.setBrush(強調)
+            筆.drawRoundedRect(領域, 3, 3)
             印 = "minus" if 状態 == Qt.CheckState.PartiallyChecked else "check"
             文字 = QColor("#181c22") if 強調.lightness() > 154 else QColor("#ffffff")
+            clip = 領域.adjusted(2, 2, -2, -2)
+            clip.setWidth(clip.width() * 進み)
+            筆.setClipRect(clip, Qt.ClipOperation.IntersectClip)
             draw_icon(筆, 印, 文字, 領域.adjusted(2, 2, -2, -2))
         筆.restore()
 
@@ -373,13 +413,12 @@ class SQL画面:
         self.権限操作 = 選択欄(inspection.操作一覧)
         self.権限 = チェック選択欄(inspection.権限一覧, ["自動"], 自動排他=True)
         self.権限.setMinimumWidth(220)
-        self.権限.setToolTip(
-            "<p><b>権限の選択</b><br>チェックで複数選択できます。「自動」は単独で選択します。</p>"
-            "<p><b>自動で指定する権限</b></p>"
-            "<p>プロシージャ・スカラー関数<br><b>EXECUTE</b></p>"
-            "<p>テーブル値関数<br><b>SELECT / EXECUTE</b></p>"
-            "<p>テーブル・ビュー<br><b>SELECT / INSERT / UPDATE / VIEW DEFINITION</b></p>"
-            "<p>サーバーが対応しない権限はエラーとして通知し、<br>対象オブジェクトの変更を取り消します。</p>"
+        self.権限ヘルプ = ヘルプボタン("権限の選択",
+            "チェックで複数選択できます。「自動」は単独で選択します。\n\n"
+            "● 自動：プロシージャ・スカラー関数\nEXECUTE\n\n"
+            "● 自動：テーブル値関数\nSELECT / EXECUTE\n\n"
+            "● 自動：テーブル・ビュー\nSELECT / INSERT / UPDATE / VIEW DEFINITION\n\n"
+            "注意\nサーバーが対応しない権限はエラーとして通知し、対象オブジェクトの変更を取り消します。"
         )
         self.ロール行, ロール枠 = パネル(余白=0)
         横並び(ロール枠, ラベル("ロール名"), self.付与先)
@@ -390,6 +429,7 @@ class SQL画面:
             self.タブ欄[2],
             self.権限操作,
             self.権限,
+            self.権限ヘルプ,
             self.権限試行,
             None,
             ボタン("現在の権限を確認", self.現在権限を確認, 説明="対象の権限を読み取り、変更前に表示します。権限の変更は行いません。"),
