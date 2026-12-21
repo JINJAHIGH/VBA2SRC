@@ -22,10 +22,9 @@ def create(server, target, folder, mode, cancel, log):
             if code not in KINDS:
                 raise ValueError(f"BK未対応のオブジェクトです：{code}")
             original = Target(target.dst, target.dst, KINDS[code], row[0], None, False, False, [], code)
-            # SQL Server上のデータコピーで引き継がれない制約等も定義SQLに残す。
-            path = apply._write_backup(folder, target, scripter.script_for(conn, original))
-            conn.rollback()
             if mode == "フォルダに出力":
+                path = apply._write_backup(folder, target, scripter.script_for(conn, original))
+                conn.rollback()
                 if code == "U":
                     if server.認証 != "Windows":
                         raise ValueError("フォルダへのテーブルBKはWindows認証が必要です。")
@@ -33,6 +32,7 @@ def create(server, target, folder, mode, cancel, log):
                     bcp.run(bcp.out_cmd(server, target.dst, data), cancel)
                 log("INFO", f"{target.dst.display()}：BKを保存しました（{path}）")
                 return
+            conn.rollback()
             with closing(db.connect(server, target.src.db, autocommit=False)) as dest:
                 try:
                     cur = dest.cursor()

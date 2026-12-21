@@ -785,7 +785,7 @@ class SQL画面:
         self.BK.setChecked(True)
         self.BK方式 = 項目(選択欄(["SQL Server上に出力", "フォルダに出力"]), "BKの出力先",
             "SQL Server上：移行先サーバーに移行元名_bkyyyymmddで作成。重複時は連番。テーブルはデータも保存します。\n"
-            "テーブルの索引・制約・トリガーは複製せず、元の定義をSQLファイルに保存します。\n"
+            "テーブルはSELECT INTOでコピーします。BK用の定義SQLファイルは保存しません。\n"
             "フォルダ：移行先の定義SQLとテーブルデータを保存します。dry-run時はBKを作成しません。")
         self.BK.toggled.connect(self.BK変更)
         self.試行 = チェックボックス("dry-run")
