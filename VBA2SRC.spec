@@ -72,7 +72,10 @@ for 名前 in ("oletools", "olefile", "msoffcrypto-tool", "cryptography", "pyOpe
 # コンソールは起動時の引数に応じてruntime.pyで接続する。
 解析定義 = Analysis(["vba2src.py"], pathex=[str(生成先), SPECPATH], binaries=同梱バイナリ, datas=同梱データ,
                     hiddenimports=["_vba2src_embedded_config"],
-                    hookspath=[], runtime_hooks=[], excludes=["vba2src_config", "tkinter"], noarchive=False)
+                    # Widgets版Web EngineではQMLのPythonバインディング・プラグイン群を使わない。
+                    # Web Engineが参照するネイティブDLLは依存収集に任せる。
+                    hookspath=[], runtime_hooks=[], excludes=["vba2src_config", "tkinter", "PySide6.QtQml",
+                        "PySide6.QtQuick", "PySide6.QtQuickWidgets", "PySide6.QtWebEngineQuick"], noarchive=False)
 Pythonアーカイブ = PYZ(解析定義.pure)
 # リダイレクトされた標準入出力でも、日本語のパスをUTF-8で扱う。
 実行オプション = [("X utf8", None, "OPTION")]

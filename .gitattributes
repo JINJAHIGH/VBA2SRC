@@ -1,1 +1,3 @@
 docs/*.pdf binary
+note_editor/** text eol=lf
+vba2src_app/assets/note/** text eol=lf

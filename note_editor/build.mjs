@@ -22,5 +22,5 @@ await collect('node_modules')
 await writeFile(`${target}/THIRD_PARTY_LICENSES.txt`, licenses.join('\n\n' + '='.repeat(72) + '\n\n'))
 const sources = ['package.json', 'package-lock.json', 'build.mjs', ...(await readdir('src')).map(x => `src/${x}`)].sort()
 const hashes = {}
-for (const file of sources) hashes[file] = createHash('sha256').update(await readFile(file)).digest('hex')
+for (const file of sources) hashes[file] = createHash('sha256').update((await readFile(file, 'utf8')).replace(/\r\n/g, '\n')).digest('hex')
 await writeFile(`${target}/sources.json`, JSON.stringify(hashes, null, 2) + '\n')

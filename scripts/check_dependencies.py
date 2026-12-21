@@ -55,7 +55,7 @@ def メイン():
         資材 = ルート / "vba2src_app/assets/note"
         一覧 = json.loads((資材 / "sources.json").read_text(encoding="utf-8"))
         for 名前, 期待値 in 一覧.items():
-            if hashlib.sha256((ルート / "note_editor" / 名前).read_bytes()).hexdigest() != 期待値:
+            if hashlib.sha256((ルート / "note_editor" / 名前).read_bytes().replace(b"\r\n", b"\n")).hexdigest() != 期待値:
                 raise ValueError
         for 名前 in ("editor.js", "editor.css", "index.html", "THIRD_PARTY_LICENSES.txt"):
             if not (資材 / 名前).is_file():
