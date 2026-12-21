@@ -1,7 +1,9 @@
 """ビルド前にPython環境と依存ライブラリを検証する。"""
 
 import argparse
+import hashlib
 import importlib
+import json
 import platform
 import re
 import struct
@@ -48,6 +50,19 @@ def メイン():
     if 引数.environment_only:
         return 0
     失敗一覧 = []
+    # 同梱済みの編集画面を検証する。EXEビルド時にNode.jsや通信を要求しない。
+    try:
+        資材 = ルート / "vba2src_app/assets/note"
+        一覧 = json.loads((資材 / "sources.json").read_text(encoding="utf-8"))
+        for 名前, 期待値 in 一覧.items():
+            if hashlib.sha256((ルート / "note_editor" / 名前).read_bytes()).hexdigest() != 期待値:
+                raise ValueError
+        for 名前 in ("editor.js", "editor.css", "index.html", "THIRD_PARTY_LICENSES.txt"):
+            if not (資材 / 名前).is_file():
+                raise ValueError
+        print("Note編集画面のソースと同梱資材を確認しました。")
+    except (OSError, ValueError):
+        失敗一覧.append("Note編集画面が未ビルドです。note_editor で npm ci と npm run build を実行してください。")
     for 名前, 必要版 in sorted(要件を収集(ルート / "requirements-build.txt").items()):
         try:
             現在版 = metadata.version(名前)
@@ -63,6 +78,8 @@ def メイン():
         "msoffcrypto",
         "pyopenvba.access.database",
         "PySide6.QtWidgets",
+        "PySide6.QtWebEngineWidgets",
+        "PySide6.QtWebChannel",
         "pygments.lexers",
         "cryptography.hazmat.bindings._rust",
     ):

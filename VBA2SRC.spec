@@ -67,6 +67,7 @@ for 名前 in ("oletools", "olefile", "msoffcrypto-tool", "cryptography", "pyOpe
 同梱データ += [("vba2src_app/assets/fontawesome/app.ico", "vba2src_app/assets/fontawesome")]
 同梱データ += [("vba2src_app/assets/report/*", "vba2src_app/assets/report")]
 同梱データ += [("vba2src_app/assets/help/*.png", "vba2src_app/assets/help")]
+同梱データ += [("vba2src_app/assets/note/*", "vba2src_app/assets/note")]
 # ── 2. ウィンドウ版の単一EXE ──────────────────────────────
 # コンソールは起動時の引数に応じてruntime.pyで接続する。
 解析定義 = Analysis(["vba2src.py"], pathex=[str(生成先), SPECPATH], binaries=同梱バイナリ, datas=同梱データ,
