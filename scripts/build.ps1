@@ -1,7 +1,9 @@
 ﻿# Windows PowerShell 5.1 / PowerShell 7 対応。日本語のためUTF-8 BOMで保存する。
 [CmdletBinding()]
 param(
-    [string]$Python指定 = 'python'
+    [Alias('Python')][string]$Python指定 = 'python',
+    [ValidateSet('Release', 'Development')][string]$Mode = '',
+    [switch]$Yes
 )
 
 $ErrorActionPreference = 'Stop'
@@ -178,13 +180,15 @@ function 実行の同意を読む([string]$質問) {
     return ($回答 -eq 'y')
 }
 
-$モード = Read-Host '0 リリースモード（Enterで選択） / 1 開発モード'
+$モード = if ($Mode -eq 'Release') { '0' } elseif ($Mode -eq 'Development') { '1' } else {
+    Read-Host '0 リリースモード（Enterで選択） / 1 開発モード'
+}
 if ($モード -eq '') { $モード = '0' }
 if ($モード -notin @('0', '1')) {
     結果を表示 '中止' '0または1を指定してください。'
     exit 130
 }
-if (-not (実行の同意を読む 'ビルドを実行しますか？')) {
+if (-not $Yes -and -not (実行の同意を読む 'ビルドを実行しますか？')) {
     結果を表示 '中止' '成果物は更新していません。'
     exit 130
 }

@@ -3,6 +3,7 @@
 # 描画処理は移植・変更済み。変更内容と利用条件は同梱のVBA2SRC_START.NOTICE.txtを参照。
 # Preview指定時は描画だけを確認し、通常起動時はEXEの画面表示を待つ。
 param([switch]$Preview)
+if ($Preview -and -not $env:VBA2SRC_INTRO_MODE) { $env:VBA2SRC_INTRO_MODE = 'full' }
 
 # ── 4-1. 終了処理に使う状態と、起動完了を受け取るイベント ───────────
 $ErrorActionPreference = 'Stop'
@@ -42,6 +43,8 @@ public static class VBA2SRCIntro
                 {
                     var start = new ProcessStartInfo(target);
                     start.UseShellExecute = false;
+                    if (Environment.GetEnvironmentVariable("VBA2SRC_LAUNCH_ARGUMENT") == "--after-update")
+                        start.Arguments = "--after-update";
                     start.EnvironmentVariables["VBA2SRC_READY_EVENT"] = eventName;
                     process = Process.Start(start);
                 }
@@ -319,6 +322,18 @@ public static class VBA2SRCIntro
     {
         if (ready.WaitOne(0) || !launch.Waiting) return;
         if (Console.IsOutputRedirected || Console.IsInputRedirected) return;
+        // 旧Console Hostや端末を判定できない環境では、Unicodeタイルと全画面再描画を避ける。
+        // WT_SESSIONがないWindows Terminalもあるため、--animationで明示的に選択できる。
+        string requested = Environment.GetEnvironmentVariable("VBA2SRC_INTRO_MODE");
+        bool full = requested == "full" || (requested != "simple"
+            && !String.IsNullOrEmpty(Environment.GetEnvironmentVariable("WT_SESSION")));
+        if (!full)
+        {
+            Console.WriteLine("VBA2SRC is starting...  (Esc: skip)");
+            while (!ready.WaitOne(100) && launch.Waiting)
+                if (Console.KeyAvailable && Console.ReadKey(true).Key == ConsoleKey.Escape) break;
+            return;
+        }
         // 100列×30行の全体を使い、操作案内も背景内に収める。
         const int fittedColumns = 100, fittedRows = 30;
         int originalColumns = Console.WindowWidth, originalRows = Console.WindowHeight;
@@ -363,7 +378,8 @@ public static class VBA2SRCIntro
                     renderer = new Renderer(width, rows);
                     Console.Write(Esc + "48;2;3;10;24m" + Esc + "2J");
                 }
-                Console.Write(renderer.Draw(clock.Elapsed.TotalSeconds));
+                // 対応端末ではフレームの途中を表示しない。未対応端末は未知のCSIを無視する。
+                Console.Write(Esc + "?2026h" + renderer.Draw(clock.Elapsed.TotalSeconds) + Esc + "?2026l");
                 // 約15fpsで更新する。描画が遅れても時刻から計算して動きを保つ。
                 double next = (Math.Floor(clock.Elapsed.TotalSeconds * 15) + 1) / 15;
                 int wait = Math.Max(1, (int)Math.Ceiling((next - clock.Elapsed.TotalSeconds) * 1000));
@@ -375,7 +391,7 @@ public static class VBA2SRCIntro
             try
             {
                 if (alternate)
-                    Console.Write(Esc + "0m" + Esc + ((mode & 2) != 0 ? "?7h" : "?7l") + Esc + "?1049l");
+                    Console.Write(Esc + "?2026l" + Esc + "0m" + Esc + ((mode & 2) != 0 ? "?7h" : "?7l") + Esc + "?1049l");
                 Console.CursorVisible = cursor;
                 // 元のサイズへ戻す。ただし、再生中に手動で変えたサイズは維持する。
                 if (Console.WindowWidth == fittedColumns && Console.WindowHeight == fittedRows

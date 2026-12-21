@@ -4,6 +4,7 @@ import os
 import subprocess
 from dataclasses import replace
 from datetime import datetime
+from pathlib import Path
 from threading import Event, Thread
 
 from PySide6.QtCore import QObject, QTimer, Signal
@@ -11,7 +12,7 @@ from PySide6.QtWidgets import QApplication
 
 from ..paths import 日本時間
 from ..preferences import 設定を保存
-from ..release import リリース設定を読む, 現在版の日時, 配布状況
+from ..release import ランチャー名, リリース設定を読む, 現在版の日時, 配布状況
 
 
 class 更新確認(QObject):
@@ -165,13 +166,20 @@ class 更新確認(QObject):
 
     def 最新版を起動(self, パス):
         try:
-            # 新版の展開や共有フォルダへのアクセスをPowerShellの通信期限に含めない。
+            _, 配布先 = リリース設定を読む()
+            ランチャー = (配布先 if 配布先 is not None else Path(パス).parent) / ランチャー名
+            if not ランチャー.is_file():
+                raise OSError(f"起動用ランチャーが見つかりません。配布フォルダを確認してください。{ランチャー}")
+            # CMDの引用文字列へパスを埋め込まない。遅延展開も無効にして共有パスを保持する。
+            コマンド = str(Path(os.environ["SystemRoot"]) / "System32/cmd.exe")
             subprocess.Popen(
-                [str(パス), "--after-update"],
-                env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"},
+                f'"{コマンド}" /d /v:off /s /c ""%VBA2SRC_UPDATE_LAUNCHER%" --after-update"',
+                env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1",
+                     "VBA2SRC_UPDATE_LAUNCHER": str(ランチャー)},
+                creationflags=subprocess.CREATE_NEW_CONSOLE,
                 close_fds=True,
             )
-        except OSError as 例外:
+        except (OSError, ValueError) as 例外:
             self.画面.実行ログ.例外("設定", 例外)
             self.通知先().表示(f"新版を起動できませんでした。{例外}", "ERROR")
             return False

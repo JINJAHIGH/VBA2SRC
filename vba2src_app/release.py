@@ -129,6 +129,10 @@ def ランチャー本文(実行先):
     # 演出をCMD単独で実行できるよう末尾に収録し、自分のパスは環境変数で渡す。
     本文 = (
         '@echo off\nsetlocal DisableDelayedExpansion\nchcp 65001 >nul\n'
+        'set "VBA2SRC_LAUNCH_ARGUMENT="\n'
+        'if /i "%~1"=="--after-update" set "VBA2SRC_LAUNCH_ARGUMENT=--after-update"\n'
+        'if /i "%~1"=="--simple-animation" set "VBA2SRC_INTRO_MODE=simple"\n'
+        'if /i "%~1"=="--animation" set "VBA2SRC_INTRO_MODE=full"\n'
         '\nrem ── 1. 起動方法の選択 ──────────────────────────────\n'
         'rem --no-animation を指定した場合は、演出を使わず本体を起動する。\n'
         'if /i "%~1"=="--no-animation" goto launch\n'
@@ -144,7 +148,7 @@ def ランチャー本文(実行先):
         'rem 正常終了なら、本体の二重起動を避けてこのCMDも終了する。\n'
         'if not errorlevel 1 exit /b 0\n'
         '\nrem ── 3. 演出を省略する場合と、演出側で起動できなかった場合 ──\n'
-        f':launch\nstart "" "{パス}"\nexit /b %errorlevel%\n\n'
+        f':launch\nstart "" "{パス}" %VBA2SRC_LAUNCH_ARGUMENT%\nexit /b %errorlevel%\n\n'
         'rem ここから下はCMDとして実行しない。次のマーカー行は変更しないこと。\n'
         '# VBA2SRC-INTRO\n' + 演出
     )
