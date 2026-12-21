@@ -67,19 +67,11 @@ for 名前 in ("oletools", "olefile", "msoffcrypto-tool", "cryptography", "pyOpe
 同梱データ += [("vba2src_app/assets/fontawesome/app.ico", "vba2src_app/assets/fontawesome")]
 同梱データ += [("vba2src_app/assets/report/*", "vba2src_app/assets/report")]
 同梱データ += [("vba2src_app/assets/help/*.png", "vba2src_app/assets/help")]
-同梱データ += [("vba2src_app/assets/note/*", "vba2src_app/assets/note")]
 # ── 2. ウィンドウ版の単一EXE ──────────────────────────────
 # コンソールは起動時の引数に応じてruntime.pyで接続する。
 解析定義 = Analysis(["vba2src.py"], pathex=[str(生成先), SPECPATH], binaries=同梱バイナリ, datas=同梱データ,
                     hiddenimports=["_vba2src_embedded_config"],
-                    # Widgets版Web EngineではQMLのPythonバインディング・プラグイン群を使わない。
-                    # Web Engineが参照するネイティブDLLは依存収集に任せる。
-                    hookspath=[], runtime_hooks=[], excludes=["vba2src_config", "tkinter", "PySide6.QtQml",
-                        "PySide6.QtQuick", "PySide6.QtQuickWidgets", "PySide6.QtWebEngineQuick"], noarchive=False)
-# Release版では使わないDevToolsのデバッグ専用資材（約72MiB）を除外する。
-# 通常版DevToolsとChromium/ICU/DPI/スナップショット資材は残す。
-解析定義.datas = [項目 for 項目 in 解析定義.datas
-                  if Path(項目[0]).name != "qtwebengine_devtools_resources.debug.pak"]
+                    hookspath=[], runtime_hooks=[], excludes=["vba2src_config", "tkinter"], noarchive=False)
 Pythonアーカイブ = PYZ(解析定義.pure)
 # リダイレクトされた標準入出力でも、日本語のパスをUTF-8で扱う。
 実行オプション = [("X utf8", None, "OPTION")]

@@ -1,8 +1,0 @@
-{
-  "build.mjs": "c5142df601433c9db6cadc1d0862b2163239dfa985ea206dd28d863318521b69",
-  "package-lock.json": "abbc915ee4da401ea9f15b1b59a5f3521bd0fad23672ed807d93bc77ed323d17",
-  "package.json": "4bbb5b311332c79f17d6970613786b7be3ee976f3df1f3b4335fc1bc66bdc521",
-  "src/editor.css": "bfd75092d5df730d6e3b03588387394db18a4aabe8debef29bf47b00dd1f8a5b",
-  "src/editor.js": "a892e43f3a40020883f51a39a3540a35538fa7f80629b8d05721ac81c116e8c5",
-  "src/index.html": "1310379d9be0339ec183bdb70c90211eb3baf8eaf8e37c4d24831746a21d47d9"
-}

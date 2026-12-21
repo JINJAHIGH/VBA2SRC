@@ -4,7 +4,6 @@ olefile==0.47
 msoffcrypto-tool==6.1.0
 pyOpenVBA==6.6.0
 PySide6-Essentials==6.12.1
-PySide6-Addons==6.12.1
 shiboken6==6.12.1
 Pygments==2.21.0
 pyodbc==5.5.0
