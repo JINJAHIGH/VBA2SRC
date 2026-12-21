@@ -81,14 +81,16 @@ class メイン画面(QMainWindow):
         ナビ = 本体.ナビ
         self.一括 = [None, None]
         self.Git = None
+        self.Note = None
         self.SQL = self.SQL比較 = None
         self.ページ.addWidget(self.抽出画面())
-        for _ in range(4):
+        for _ in range(5):
             self.ページ.addWidget(QWidget())
         self.ナビボタン = QButtonGroup(self)
         pages = (("ファイル抽出", "file-lines"), ("比較", "clone"),
-                 ("検索", "magnifying-glass"), ("Git", "code-branch"), ("SQL", "database"))
-        for 番号 in (0, 4, 1, 2, 3):
+                 ("検索", "magnifying-glass"), ("Git", "code-branch"), ("SQL", "database"),
+                 ("Note", "file-lines"))
+        for 番号 in (0, 4, 1, 2, 5, 3):
             名前, symbol = pages[番号]
             選択 = 本体.追加(名前, symbol, lambda _, i=番号: self.画面を切り替える(i), beta=番号 >= 2)
             選択.setCheckable(True)
@@ -166,7 +168,12 @@ class メイン画面(QMainWindow):
         self.ページ準備を予約()
 
     def ページを準備(self, 番号):
-        if 番号 == 4 and self.SQL is None:
+        if 番号 == 5 and self.Note is None:
+            from .note import NotePage
+
+            self.Note = NotePage()
+            self.空欄を置き換える(番号, self.Note)
+        elif 番号 == 4 and self.SQL is None:
             from .sql_window import SQL画面
 
             self.SQL = SQL画面(self)
@@ -484,7 +491,7 @@ class メイン画面(QMainWindow):
 
     def 現在の処理分類(self):
         番号 = self.ナビボタン.checkedId()
-        return ("抽出", "比較", "検索", "Git", "SQL")[番号] if 0 <= 番号 < 5 else "アプリ"
+        return ("抽出", "比較", "検索", "Git", "SQL", "Note")[番号] if 0 <= 番号 < 6 else "アプリ"
 
     def 状態を表示(self, メッセージ, *, 分類=None, 水準=None, 通知=None):
         概要, 改行, 詳細 = メッセージ.partition("\n")
@@ -622,6 +629,10 @@ class メイン画面(QMainWindow):
         self.activateWindow()
 
     def 終了する(self):
+        if self.Note is not None and not self.Note.confirm_discard():
+            self.更新先 = None
+            self.終了予約 = False
+            return
         if self.SQL比較 and self.SQL比較.処理中:
             self.SQL比較.終了時 = self.終了する
             self.SQL比較.中止する()
@@ -672,6 +683,9 @@ class メイン画面(QMainWindow):
             self.状態を表示("処理が完了してからウィンドウを閉じてください。")
             イベント.ignore()
         else:
+            if self.Note is not None and not self.Note.confirm_discard():
+                イベント.ignore()
+                return
             super().closeEvent(イベント)
 
     def 設定を開く(self, *, ログ=False):
