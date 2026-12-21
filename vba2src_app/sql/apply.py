@@ -107,11 +107,11 @@ def compare_object(src_conn, dst_conn, t: Target) -> str:
     return compare(src_conn, dst_conn, t).diff
 
 
-def apply_object(src_conn, dst_conn, t: Target, folder: Path, dry_run: bool, cancel=None) -> Outcome:
+def apply_object(src_conn, dst_conn, t: Target, folder: Path, dry_run: bool, cancel=None, *, backup=True) -> Outcome:
     name = t.dst.display()
     msgs: list[tuple[str, str]] = []
     try:
-        return _apply(src_conn, dst_conn, t, folder, dry_run, name, msgs, cancel)
+        return _apply(src_conn, dst_conn, t, folder, dry_run, name, msgs, cancel, backup)
     except ScriptError as e:
         dst_conn.rollback()
         return Outcome("error", msgs + [("ERROR", str(e))])
@@ -120,7 +120,7 @@ def apply_object(src_conn, dst_conn, t: Target, folder: Path, dry_run: bool, can
         return Outcome("error", msgs + [("ERROR", f"{name}：反映に失敗しました（ROLLBACK しました）：{e}")])
 
 
-def _apply(src_conn, dst_conn, t, folder, dry_run, name, msgs, cancel=None) -> Outcome:
+def _apply(src_conn, dst_conn, t, folder, dry_run, name, msgs, cancel=None, backup=True) -> Outcome:
     st = comparison_state(src_conn, dst_conn, t)
 
     if st.foreign:
@@ -137,8 +137,9 @@ def _apply(src_conn, dst_conn, t, folder, dry_run, name, msgs, cancel=None) -> O
 
     definition_same = st.definition_same
     if st.dst is not None:
-        path = _write_backup(folder, t, scripter.script_for(dst_conn, st.dst))
-        msgs.append(("INFO", f"{name}：退避しました（{path}）"))
+        if backup and not dry_run:
+            path = _write_backup(folder, t, scripter.script_for(dst_conn, st.dst))
+            msgs.append(("INFO", f"{name}：退避しました（{path}）"))
         if t.kind in ("テーブル", "表") and not definition_same:
             dst_conn.rollback()
             return Outcome(

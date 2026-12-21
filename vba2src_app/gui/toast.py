@@ -145,7 +145,7 @@ class 通知一覧(QFrame):
 
 
 class 通知カード(QFrame):
-    def __init__(self, 一覧, 本文, 水準, 操作):
+    def __init__(self, 一覧, 本文, 水準, 操作, 全文=False):
         super().__init__(一覧.画面)
         self.一覧 = 一覧
         self.水準 = 水準
@@ -168,7 +168,7 @@ class 通知カード(QFrame):
         内容.setSpacing(3)
         内容.addWidget(ラベル(見出し, "toastTitle"))
         概要 = " ".join(本文.split())
-        説明 = ラベル(概要 if len(概要) <= 155 else 概要[:154] + "…", "toastBody")
+        説明 = ラベル(本文 if 全文 else 概要 if len(概要) <= 155 else 概要[:154] + "…", "toastBody")
         self.path_click = PathClick(説明, 本文)
         説明.setWordWrap(True)
         説明.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -277,7 +277,7 @@ class 画面通知(QObject):
         self.履歴.消去.connect(self.すべて消す)
         画面.installEventFilter(self)
 
-    def 表示(self, 本文, 水準, *, 操作=None, 秒=None, 分類=None):
+    def 表示(self, 本文, 水準, *, 操作=None, 秒=None, 分類=None, 全文=False):
         if 水準 not in ("ERROR", "WARNING", "UPDATE"):
             水準 = "INFO"
         if 水準 == "UPDATE":
@@ -285,7 +285,7 @@ class 画面通知(QObject):
         if len(self.カード) == 3:
             最古 = next((カード for カード in self.カード if カード.水準 != "ERROR"), self.カード[0])
             self.取り除く(最古)
-        カード = 通知カード(self, 本文, 水準, 操作)
+        カード = 通知カード(self, 本文, 水準, 操作, 全文)
         if 秒:
             カード.寿命.setInterval(秒 * 1000)
         self.カード.append(カード)

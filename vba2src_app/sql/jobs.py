@@ -155,8 +155,6 @@ def _inspect(item, conns, t, limit, cancel):
 def preview(
     connect, src: Server, dst: Server, raw_rows: list, limit: int, log: Log, cancel=None, progress=None
 ) -> PreviewResult:
-    if dst.production:
-        return PreviewResult(False, "本番サーバーは移行先に指定できません。")
     rows, _ = parse_rows(raw_rows, log)
     if not rows:
         return PreviewResult(False, NO_TARGETS)
@@ -219,8 +217,6 @@ def start(
     cancel,
     folder_name=None,
 ) -> StartResult:
-    if dst.production:
-        raise ValueError("本番サーバーは移行先に指定できません。")
     # 大きいテーブルの確かめ直し（confirm_large）は 2 回目なので、名前の誤りや計画の WARN は 1 回目に出してある
     early = _quiet if confirm_large else log
     rows, rejected = parse_rows(raw_rows, early)

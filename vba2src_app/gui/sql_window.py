@@ -1,11 +1,13 @@
 """SQL Serverの定義取得、比較、権限設定と移行。"""
 
+import csv
 from datetime import datetime
+from io import StringIO
 from pathlib import Path
 from threading import Event
 
 from PySide6.QtCore import QEasingCurve, QEvent, QRectF, Qt, QThread, QTimer, QUrl, QVariantAnimation, Signal
-from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPalette, QPen
+from PySide6.QtGui import QColor, QDesktopServices, QKeySequence, QPainter, QPalette, QPen
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -41,6 +43,7 @@ from .icon_button import draw_icon
 from .migration_results import 移行比較欄
 from .motion import 動きを開始, 画面の動き
 from .recent import Recent
+from .result_table import ResultWidget, copy_values
 from .sql_results import 権限比較欄, 結果画面
 from .toast import 画面通知
 from .widgets import (
@@ -283,6 +286,62 @@ class ロール入力(QLineEdit):
             self.選択要求.emit()
 
 
+class 移行対象表(ResultWidget):
+    """Excelの矩形選択・TSV貼り付けに対応する入力表。"""
+
+    def __init__(self):
+        super().__init__(1, 2)
+        self.setHorizontalHeaderLabels(["移行元", "移行先（省略可）"])
+        self.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.setSelectionBehavior(QAbstractItemView.SelectItems)
+        self.horizontalHeader().setSectionResizeMode(QHeaderView.Interactive)
+        self.horizontalHeader().setStretchLastSection(True)
+        self.setColumnWidth(0, 360)
+        self.setItem(0, 0, QTableWidgetItem(""))
+        self.setItem(0, 1, QTableWidgetItem(""))
+        self.itemChanged.connect(self.空行を追加)
+
+    def 空行を追加(self, *_):
+        last = self.rowCount() - 1
+        if last < 0 or any(self.item(last, c) and self.item(last, c).text() for c in range(2)):
+            self.insertRow(self.rowCount())
+
+    def 貼り付け(self):
+        values = list(csv.reader(StringIO(QApplication.clipboard().text()), delimiter="\t"))
+        r, c = max(0, self.currentRow()), max(0, self.currentColumn())
+        if any(len(row) + c > 2 for row in values):
+            return
+        self.blockSignals(True)
+        try:
+            self.setRowCount(max(self.rowCount(), r + len(values)))
+            for i, row in enumerate(values):
+                for j, value in enumerate(row):
+                    self.setItem(r + i, c + j, QTableWidgetItem(value))
+        finally:
+            self.blockSignals(False)
+        self.空行を追加()
+        if values and self.item(r, c):
+            self.itemChanged.emit(self.item(r, c))
+
+    def keyPressEvent(self, event):
+        if event.matches(QKeySequence.Paste):
+            self.貼り付け()
+            return
+        if event.matches(QKeySequence.Copy) or event.matches(QKeySequence.Cut):
+            indexes = self.selectedIndexes()
+            if indexes:
+                selected = {(i.row(), i.column()) for i in indexes}
+                copy_values([[self.item(r, c).text() if (r, c) in selected and self.item(r, c) else ""
+                              for c in range(min(i.column() for i in indexes), max(i.column() for i in indexes)+1)]
+                             for r in range(min(i.row() for i in indexes), max(i.row() for i in indexes)+1)])
+            if event.matches(QKeySequence.Copy):
+                return
+        elif event.key() not in (Qt.Key_Delete, Qt.Key_Backspace):
+            return super().keyPressEvent(event)
+        for index in self.selectedIndexes():
+            self.setItem(index.row(), index.column(), QTableWidgetItem(""))
+
+
 def 一覧表(項目, 編集=False):
     表 = QTableWidget(0, len(項目))
     表.setHorizontalHeaderLabels(項目)
@@ -425,16 +484,18 @@ class SQL画面:
         枠.insertWidget(2, self.ロール行)
         self.権限試行 = チェックボックス("dry-run")
         self.権限試行.setChecked(True)
+        self.権限実行 = ボタン("権限を設定", self.権限変更, 強調=True, 説明="選択した権限を設定します。dry-runでは変更を取り消します。")
         横並び(
             self.タブ欄[2],
             self.権限操作,
             self.権限,
             self.権限ヘルプ,
-            self.権限試行,
             None,
             ボタン("現在の権限を確認", self.現在権限を確認, 説明="対象の権限を読み取り、変更前に表示します。権限の変更は行いません。"),
-            ボタン("権限を設定", self.権限変更, 強調=True, 説明="指定した付与先に選択した権限操作を実行します。"),
+            self.権限実行,
         )
+        横並び(self.タブ欄[2], None, self.権限試行)
+        self.試行連動(self.権限試行, self.権限実行)
         self.移行入力, 入力枠 = パネル(余白=0)
         枠.addWidget(self.移行入力)
         self.移行欄を作る(self.タブ欄[3], 入力枠)
@@ -469,6 +530,7 @@ class SQL画面:
             親.statusBar().addPermanentWidget(self.作業欄)
         else:
             配置.addWidget(self.作業欄)
+        self.先.currentIndexChanged.connect(self.本番選択確認)
         self.タブ.currentChanged.connect(self.切替)
         if 比較先 is None:
             self.タブ.setTabVisible(1, False)
@@ -480,6 +542,69 @@ class SQL画面:
             self.タブ.tabBar().hide()
             self.タブ.hide()
             配置.setContentsMargins(0, 6, 0, 0)
+
+    def 試行連動(self, check, button):
+        def changed(on):
+            if not on and not 実行確認(self.画面, "dry-runをオフ", "変更が実際に確定される設定に切り替えますか？", 実行名="オフにする", 注意="実行すると接続先が変更されます。"):
+                check.setChecked(True)
+                return
+            button.setStyleSheet("" if on else "QPushButton { background: #c62828; color: white; } QPushButton:hover { background: #a51f1f; }")
+        check.toggled.connect(changed)
+
+    def BK警告(self, title):
+        return 実行確認(self.画面, title, "移行先のバックアップを作成しません。続けますか？", 実行名="続ける", 注意="変更前の定義・データをこの操作から復元できなくなります。")
+
+    def BK変更(self, on):
+        if not on and not self.BK警告("BK作成をオフ"):
+            self.BK.setChecked(True)
+            return
+        self.BK方式.setEnabled(on)
+
+    def 本番選択確認(self, index):
+        server = self.先.currentData()
+        if self.タブ.currentIndex() == 3 and server and server.production:
+            if not 実行確認(self.画面, "本番サーバーの選択", f"{server.表示名} / {server.server}", 実行名="本番を選択", 注意="本番サーバーを移行先に選択します。"):
+                self.先.blockSignals(True)
+                self.先.setCurrentIndex(self.直前移行先)
+                self.先.blockSignals(False)
+                self.警告を更新()
+                return
+        self.直前移行先 = self.先.currentIndex()
+
+    def 移行接続初期化(self):
+        self.元.setCurrentIndex(next((i for i in range(self.元.count()) if self.元.itemData(i).production), 0))
+        self.先.setCurrentIndex(next((i for i in range(self.先.count()) if not self.先.itemData(i).production), -1))
+        self.直前移行先 = self.先.currentIndex()
+
+    def 移行クリア(self):
+        self.全消去()
+        self.対象表.setColumnWidth(0, 360)
+        self.抽出.setChecked(True)
+        self.反映.setChecked(False)
+        self.入替.setChecked(False)
+        self.方式.setCurrentIndex(0)
+        self.試行.setChecked(True)
+        self.BK.setChecked(True)
+        self.BK方式.setCurrentIndex(0)
+        self.移行接続初期化()
+        self.移行ログ.clear()
+        self.移行集計表.setRowCount(0)
+        self.移行集計表.hide()
+        self.再開 = None
+        self.表示切替(False)
+        self.設定欄.verticalScrollBar().setValue(0)
+        self.通知を消す()
+
+    def 移行ログを保存(self):
+        設定 = self.親.設定 if self.親 else GUI設定()
+        name = f"移行ログ_{datetime.now():%Y%m%d_%H%M%S}.md"
+        path, _ = QFileDialog.getSaveFileName(self.画面, "移行ログを保存", str(Path(設定.保存先 or self.保存先) / name), "Markdown (*.md)")
+        if path:
+            try:
+                Path(path).write_text("# 移行ログ\n\n" + "\n".join("    " + line for entry in self.移行ログ for line in entry.splitlines()) + "\n", encoding="utf-8-sig")
+                self.通知.表示("移行ログを保存しました。", "INFO")
+            except OSError as e:
+                self.記録("ERROR", str(e))
 
     def ロール候補(self):
         候補 = self.親.設定.SQL権限ロール候補 if self.親 else None
@@ -572,15 +697,14 @@ class SQL画面:
             欄.clear()
             比較対象 = 欄 is self.先 and self.比較先 is not None
             for s in self.接続先:
-                if 欄 is self.先 and not 比較対象 and s.production:
-                    continue
                 i = 欄.count()
                 欄.addItem(f"{s.表示名} ({s.server})", s)
                 接続色(欄, i, s.色)
                 欄.setItemData(i, f"{s.server} / {s.認証}", Qt.ToolTipRole)
-            初期 = next((i for i in range(欄.count()) if 欄.itemData(i).production == 比較対象), 0)
+            初期 = next((i for i in range(欄.count()) if 欄.itemData(i).production == 比較対象), -1 if 欄 is self.先 and not 比較対象 else 0)
             欄.setCurrentIndex(初期)
             欄.blockSignals(False)
+        self.直前移行先 = self.先.currentIndex()
         self.先.setPlaceholderText("移行先なし")
         self.先.setEnabled(bool(self.先.count()))
 
@@ -608,10 +732,12 @@ class SQL画面:
         self.結果を消す()
 
     def 移行欄を作る(self, 枠, 入力枠):
-        self.対象表 = 一覧表(["移行元", "移行先（省略可）", "前方一致"], True)
-        self.対象表.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.移行ログ = []
+        self.移行ログ出力 = ボタン("ログ出力", self.移行ログを保存, 説明="移行の実行ログ全文をMarkdownファイルに保存します。")
+        横並び(枠, None, self.移行ログ出力, ボタン("クリア", self.移行クリア, 説明="移行ページの入力・設定・結果・ログを初期状態に戻します。"))
+        self.対象表 = 移行対象表()
         self.対象表.setFixedHeight(136)
-        self.行を追加()
+        self.対象表.setToolTip("Excelの2列をCtrl+Vで貼り付けます。行は自動追加されます。オブジェクト名は完全一致です。")
         self.対象表.model().rowsRemoved.connect(self.結果を消す)
         self.対象表.itemChanged.connect(self.結果を消す)
         横並び(
@@ -620,9 +746,6 @@ class SQL画面:
             ボタン("削除", self.削除, 説明="選択した行を入力一覧から外します。"),
             ボタン("全削除", self.全消去, 説明="入力一覧のすべての行を消します。"),
             None,
-            ボタン("Excel読込", lambda: self.Excel("Excel読込"), 説明="入力一覧をExcelの移行対象一覧で置き換えます。"),
-            ボタン("書き出し", lambda: self.Excel("書き出し"), 説明="入力した移行対象をExcelに保存します。"),
-            ボタン("ひな形", lambda: self.Excel("ひな形"), 説明="移行対象を記入するExcelのひな形を保存します。"),
         )
         入力枠.addWidget(self.対象表)
         self.戻る = ボタン("入力に戻る", lambda: self.表示切替(False), 説明="入力と移行方式を確認し、実行できます。")
@@ -641,8 +764,8 @@ class SQL画面:
         def チェック(名前, 説明):
             return 項目(チェックボックス(名前), 名前, 説明)
 
-        self.抽出 = チェック("抽出", "移行元の定義をSQLファイルに保存します。\nテーブルのレコードは含みません。")
-        self.反映 = チェック("反映", "移行先に定義を反映します。\n既存のテーブルの構造は変更しません。")
+        self.抽出 = チェック("定義抽出", "移行元の定義をSQLファイルに保存します。\nテーブルのレコードは含みません。")
+        self.反映 = チェック("定義反映", "移行先に定義を反映します。\n既存のテーブルの構造は変更しません。")
         self.入替 = チェック("データ入替", "選んだ方式で移行元のテーブルからデータを転送します。\n確認画面の表示上限は転送に影響しません。")
         self.方式 = 項目(
             選択欄([m.value for m in swap.Mode]), "データ入替の方式",
@@ -655,18 +778,30 @@ class SQL画面:
         self.方式.setToolTip("重複スキップとUPSERTには、移行先の主キーが必要です。")
         self.方式.setEnabled(False)
         self.入替.toggled.connect(self.方式.setEnabled)
-        self.試行 = チェック(
-            "dry-run", "反映・データ入替を試し、変更をロールバックします。\n\n注意\n"
-            "採番やトリガーによる外部処理、出力ファイルは元に戻りません。",
-        )
+        選択行.addStretch()
+        選択行 = 横並び(入力枠)
+        選択行.setSpacing(12)
+        self.BK = チェック("BK作成", "dry-runオフ時に移行先の全対象を変更前にバックアップします。失敗した対象は変更しません。")
+        self.BK.setChecked(True)
+        self.BK方式 = 項目(選択欄(["SQL Server上に出力", "フォルダに出力"]), "BKの出力先",
+            "SQL Server上：移行先サーバーに移行元名_bkyyyymmddで作成。重複時は連番。テーブルはデータも保存します。\n"
+            "テーブルの索引・制約・トリガーは複製せず、元の定義をSQLファイルに保存します。\n"
+            "フォルダ：移行先の定義SQLとテーブルデータを保存します。dry-run時はBKを作成しません。")
+        self.BK.toggled.connect(self.BK変更)
+        self.試行 = チェックボックス("dry-run")
+        self.試行.setToolTip("定義反映・データ入替を試し、変更をロールバックします。BKは作成しません。採番・外部処理・出力ファイルは元に戻りません。")
         self.抽出.setChecked(True)
         self.試行.setChecked(True)
         選択行.addStretch()
+        self.移行実行 = ボタン("実行", lambda: self.移行(False), 強調=True, 説明="出力先を選び、チェックした操作を順に実行します。")
         横並び(
             入力枠, None, self.再表示,
             ボタン("対象の確認", lambda: self.移行(True), 説明="定義とデータを比較します。明細はテーブルごとに100行まで表示します。"),
-            ボタン("実行", lambda: self.移行(False), 強調=True, 説明="保存先を選び、チェックした操作を順に実行します。"),
+            self.移行実行,
         )
+
+        横並び(入力枠, None, self.試行)
+        self.試行連動(self.試行, self.移行実行)
 
     def 結果欄を作る(self, 配置):
         self.集計 = ラベル("結果")
@@ -678,20 +813,9 @@ class SQL画面:
         self.分割 = QSplitter(Qt.Vertical)
         配置.addWidget(self.分割, 1)
         self.移行比較 = None
-        self.ログ欄, 枠 = パネル(余白=0)
-        self.分割.addWidget(self.ログ欄)
-        self.ログ = QPlainTextEdit(readOnly=True)
-        self.ログ.setMaximumBlockCount(3000)
-        横並び(
-            枠,
-            ラベル("実行ログ"),
-            None,
-            ボタン("ログを開く", self.ログを開く, 説明="実行ログの保存フォルダを開きます。"),
-            ボタン("コピー", lambda: QApplication.clipboard().setText(self.ログ.toPlainText()), 説明="表示中の実行ログをコピーします。"),
-            ボタン("クリア", self.ログ.clear, 説明="画面のログを消します。保存済みのログは残ります。"),
-        )
-        枠.addWidget(self.ログ)
-        self.記録("INFO", "SQLページを開きました。")
+        self.移行集計表 = 一覧表(["移行先", "操作", "結果"])
+        self.分割.addWidget(self.移行集計表)
+        self.移行集計表.hide()
 
     def 切替(self, 番号):
         self.通知を消す()
@@ -710,7 +834,8 @@ class SQL画面:
         self.カード.layout().setSpacing(4 if 番号 == 2 else 9)
         self.接続行.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         self.切替欄.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
-        self.ログ欄.setVisible(番号 == 3)
+        if 番号 == 3:
+            self.移行接続初期化()
         self.ロール行.setVisible(番号 == 2)
         self.警告を更新()
         self.結果を消す()
@@ -731,8 +856,8 @@ class SQL画面:
         self.権限比較.setVisible(i == 2 and bool(self.権限比較.結果))
         self.余白.setVisible(i == 2 and not self.権限比較.結果)
         self.作業欄.setVisible(bool(self.処理中))
-        self.設定欄.setVisible(i != 4 and not 結果)
-        self.条件.setVisible(not 結果)
+        self.設定欄.setVisible(i != 4 and (not 結果 or i == 3))
+        self.条件.setVisible(not 結果 or i == 3)
         self.再操作.setVisible(結果 and i < 2)
         if i == 4:
             self.タブ.setMinimumHeight(0)
@@ -825,7 +950,7 @@ class SQL画面:
         for 欄, 注意 in ((self.元, self.注意), (self.先, self.先注意)):
             接続 = 欄.currentData()
             if 接続 is None:
-                注意.setText("本番以外の接続先を設定してください。")
+                注意.setText("接続先を選択してください。")
                 注意.show()
                 continue
             注意.setText("本番サーバー" if 接続.production else "")
@@ -837,6 +962,8 @@ class SQL画面:
         self.試行.setChecked(True)
 
     def 結果を消す(self):
+        if hasattr(self, "移行集計表"):
+            self.移行集計表.hide()
         if self.移行比較 is not None and self.移行比較.結果:
             self.移行比較.クリア()
             self.表示切替(False)
@@ -844,57 +971,29 @@ class SQL画面:
 
     def 行を追加(self, 行=None):
         行 = 行 or rows.TargetRow("")
-        行追加(self.対象表, (行.src, 行.dst, ""))
-        目印 = self.対象表.item(self.対象表.rowCount() - 1, 2)
-        目印.setFlags(
-            Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsSelectable
-        )
-        目印.setCheckState(Qt.CheckState.Checked if 行.prefix else Qt.CheckState.Unchecked)
-        目印.setToolTip("前方一致では移行先名を指定できません。")
+        行追加(self.対象表, (行.src, 行.dst))
 
     def 全消去(self):
-        self.対象表.setRowCount(0)
+        self.対象表.setRowCount(1)
+        self.対象表.clearContents()
         self.結果を消す()
 
     def 削除(self):
         for i in sorted({a.row() for a in self.対象表.selectedIndexes()}, reverse=True):
             self.対象表.removeRow(i)
+        self.対象表.空行を追加()
         self.結果を消す()
 
     def 行一覧(self):
         表 = self.対象表
         return [
             [
-                表.item(i, 0).text().strip(),
-                表.item(i, 1).text().strip(),
-                表.item(i, 2).checkState() == Qt.CheckState.Checked,
+                表.item(i, 0).text().strip() if 表.item(i, 0) else "",
+                表.item(i, 1).text().strip() if 表.item(i, 1) else "",
+                False,
             ]
             for i in range(表.rowCount())
         ]
-
-    def Excel(self, 操作):
-        選ぶ = QFileDialog.getOpenFileName if 操作 == "Excel読込" else QFileDialog.getSaveFileName
-        設定 = self.親.設定 if self.親 else GUI設定()
-        書式 = 設定.移行ひな形名 if 操作 == "ひな形" else 設定.移行Excel名
-        初期 = 設定.保存先 if 操作 == "Excel読込" else str(Path(設定.保存先) / 出力ファイル名("移行対象", 書式, ".xlsx"))
-        名前, _ = 選ぶ(self.画面, 操作, 初期, "Excel (*.xlsx)")
-        if not 名前:
-            return
-        try:
-            パス = Path(名前)
-            if 操作 == "Excel読込":
-                一覧 = rows.read_excel(パス)
-                self.対象表.setRowCount(0)
-                for 行 in 一覧:
-                    self.行を追加(行)
-                self.結果を消す()
-            elif 操作 == "ひな形":
-                rows.write_template(パス)
-            else:
-                rows.write_excel(パス, [rows.TargetRow(*r) for r in self.行一覧() if r[0] or r[1]])
-            self.記録("INFO", f"{操作}  {パス}")
-        except Exception as 例外:
-            self.記録("ERROR", str(例外))
 
     def 記録(self, 種類, 本文):
         if self.タブ.currentIndex() == 2 and self.処理中:
@@ -902,10 +1001,10 @@ class SQL画面:
         self.記録先.write(種類, 本文)
         if self.親:
             self.親.実行ログ.書く("SQL", 本文, 種類)
-        if self.タブ.currentIndex() != 3 and 種類 in ("WARN", "ERROR"):
-            self.通知.表示(本文, "WARNING" if 種類 == "WARN" else "ERROR")
+        if 種類 in ("WARN", "ERROR"):
+            self.通知.表示(本文, "WARNING" if 種類 == "WARN" else "ERROR", 全文=種類 == "ERROR")
         if self.タブ.currentIndex() == 3:
-            self.ログ.appendPlainText(f"[{種類}] {本文}")
+            self.移行ログ.append(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] [{種類}] {本文}")
 
     def ログを開く(self):
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.記録先.folder)))
@@ -1039,13 +1138,11 @@ class SQL画面:
         if self.処理中:
             return
         元, 先 = self.元.currentData(), self.先.currentData()
-        if 先 is None or 先.production:
-            return self.記録("WARN", "本番以外の移行先を設定してください。")
+        if 元 is None or 先 is None:
+            return self.記録("WARN", "移行元と移行先を設定してください。")
         一覧 = self.行一覧()
         if not any(a or b for a, b, c in 一覧):
             return self.記録("WARN", "移行対象を入力してください。")
-        if any(b and c for a, b, c in 一覧):
-            return self.記録("WARN", "前方一致を使う行は移行先名を空欄にしてください。")
         if 確認のみ:
             return self.開始(lambda log, c, p: jobs.preview(db.connect, 元, 先, 一覧, self.上限, log, c, p))
         操作 = runner.Ops(
@@ -1054,16 +1151,20 @@ class SQL画面:
             swap=self.入替.isChecked(),
             mode=swap.Mode(self.方式.currentText()),
             dry_run=self.試行.isChecked(),
+            backup=self.BK.isChecked(),
+            backup_mode=self.BK方式.currentText(),
         )
         if not any((操作.extract, 操作.apply, 操作.swap)):
             return self.記録("WARN", "操作を選んでください。")
         if 操作.swap and (元.認証 != "Windows" or 先.認証 != "Windows"):
             return self.記録("ERROR", "bcpによる入替はWindows認証の接続先で実行してください。")
+        if not 操作.dry_run and not 操作.backup and not self.BK警告("BKなしで実行"):
+            return
         設定 = self.親.設定 if self.親 else GUI設定()
         出力 = QFileDialog.getExistingDirectory(self.画面, "移行の出力先を選択", 設定.保存先 or str(self.保存先))
         if not 出力:
             return
-        if (操作.apply or 操作.swap) and not self.確認(
+        if (操作.apply or 操作.swap or (操作.backup and not 操作.dry_run)) and not self.確認(
             先, f"移行元 {元.server}\n{jobs._op_names(操作)}", 操作.dry_run
         ):
             return
@@ -1167,6 +1268,13 @@ class SQL画面:
                 self.通知.表示(文, "WARNING" if 失敗 else "INFO")
             return
         if isinstance(値, jobs.StartResult):
+            if 値.summary:
+                summary = 値.summary
+                self.移行集計表.setRowCount(0)
+                for row in summary.results:
+                    行追加(self.移行集計表, row)
+                self.移行集計表.show()
+                self.通知.表示(f"移行{'中止' if summary.cancelled else '完了'}：成功 {summary.ok}・失敗 {summary.error}・スキップ {summary.skip}", "WARNING" if summary.error or summary.cancelled else "INFO")
             if 値.large:
                 数, 上限 = 値.large
                 if 実行確認(

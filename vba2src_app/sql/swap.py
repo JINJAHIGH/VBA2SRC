@@ -192,7 +192,7 @@ def _transfer(cur, table, temp, cols, keys, mode, cancel):
 
 
 def swap_table(
-    src: Server, dst: Server, t: Target, folder: Path, mode: Mode, dry_run: bool, cancel: threading.Event
+    src: Server, dst: Server, t: Target, folder: Path, mode: Mode, dry_run: bool, cancel: threading.Event, *, backup=True
 ) -> Outcome:
     d = t.dst.display()
     msgs: list[tuple[str, str]] = []
@@ -235,10 +235,11 @@ def swap_table(
         cur.execute("SET XACT_ABORT ON; SET NOCOUNT ON;")
         _check(cancel)
 
-        backup = Path(folder) / "backup" / f"{t.dst.file_stem()}.bcp"
-        backup.parent.mkdir(parents=True, exist_ok=True)
-        bcp.run(bcp.out_cmd(dst, t.dst, backup), cancel)
-        msgs.append(("INFO", f"{d}：退避しました（{backup}）"))
+        if backup and not dry_run:
+            backup_path = Path(folder) / "backup" / f"{t.dst.file_stem()}.bcp"
+            backup_path.parent.mkdir(parents=True, exist_ok=True)
+            bcp.run(bcp.out_cmd(dst, t.dst, backup_path), cancel)
+            msgs.append(("INFO", f"{d}：退避しました（{backup_path}）"))
         _check(cancel)
 
         data = tmpdir / "src.bcp"

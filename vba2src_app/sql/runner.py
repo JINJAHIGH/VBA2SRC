@@ -2,11 +2,11 @@
 
 import threading
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from . import apply, db, scripter, swap
+from . import apply, backup, db, scripter, swap
 from .catalog import Target
 from .config import Server
 
@@ -18,6 +18,8 @@ class Ops:
     swap: bool
     mode: swap.Mode
     dry_run: bool
+    backup: bool = True
+    backup_mode: str = "SQL Server上に出力"
 
 
 @dataclass
@@ -33,6 +35,7 @@ class Summary:
     skip: int
     total: int
     cancelled: bool
+    results: list[tuple[str, str, str]] = field(default_factory=list)
 
 
 def _same_server(a: Server, b: Server) -> bool:
@@ -111,7 +114,10 @@ def run(
     ok = error = skip = done = 0
     total = len(steps)
     failed_apply: set[int] = set()
+    backed_up = set()
+    failed_backup = set()
     cancelled = False
+    results = []
     try:
         for step in steps:
             if cancel.is_set():
@@ -120,7 +126,18 @@ def run(
             t = step.target
             progress(done, total, f"{step.op} {t.src.display()}")
             try:
-                if step.op in ("入替", "確認") and id(t) in failed_apply:
+                key = t.dst
+                if ops.backup and not ops.dry_run and key not in backed_up and key not in failed_backup:
+                    try:
+                        backup.create(cfg_dst, t, folder, ops.backup_mode, cancel, log)
+                        backed_up.add(key)
+                    except Exception:
+                        failed_backup.add(key)
+                        raise
+                if key in failed_backup:
+                    log("WARN", f"{t.dst.display()}：BKに失敗したため処理を飛ばします")
+                    status = "skip"
+                elif step.op in ("入替", "確認") and id(t) in failed_apply:
                     log("WARN", f"{t.dst.display()}：反映に失敗したため入替を飛ばします")
                     status = "skip"
                 elif step.op == "抽出":
@@ -137,11 +154,12 @@ def run(
                             folder,
                             ops.dry_run,
                             cancel,
+                            backup=False,
                         )
                     elif step.op == "確認":
                         out = swap.check_table(cfg_src, cfg_dst, t)
                     else:
-                        out = swap.swap_table(cfg_src, cfg_dst, t, folder, ops.mode, ops.dry_run, cancel)
+                        out = swap.swap_table(cfg_src, cfg_dst, t, folder, ops.mode, ops.dry_run, cancel, backup=False)
                     for kind, msg in out.messages:
                         log(kind, msg)
                     status = out.status
@@ -158,6 +176,7 @@ def run(
                 error += 1
             else:
                 skip += 1
+            results.append((t.dst.display(), step.op, {"ok": "成功", "error": "エラー", "skip": "スキップ"}[status]))
             done += 1
         if cancel.is_set():
             cancelled = True
@@ -174,4 +193,4 @@ def run(
         log("WARN", f"中止しました：{tail}")
     else:
         log("WARN" if error or unresolved > 0 else "INFO", f"完了：{tail}")
-    return Summary(ok, error, skip, total, cancelled)
+    return Summary(ok, error, skip, total, cancelled, results)
