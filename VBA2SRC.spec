@@ -76,6 +76,10 @@ for 名前 in ("oletools", "olefile", "msoffcrypto-tool", "cryptography", "pyOpe
                     # Web Engineが参照するネイティブDLLは依存収集に任せる。
                     hookspath=[], runtime_hooks=[], excludes=["vba2src_config", "tkinter", "PySide6.QtQml",
                         "PySide6.QtQuick", "PySide6.QtQuickWidgets", "PySide6.QtWebEngineQuick"], noarchive=False)
+# Release版では使わないDevToolsのデバッグ専用資材（約72MiB）を除外する。
+# 通常版DevToolsとChromium/ICU/DPI/スナップショット資材は残す。
+解析定義.datas = [項目 for 項目 in 解析定義.datas
+                  if Path(項目[0]).name != "qtwebengine_devtools_resources.debug.pak"]
 Pythonアーカイブ = PYZ(解析定義.pure)
 # リダイレクトされた標準入出力でも、日本語のパスをUTF-8で扱う。
 実行オプション = [("X utf8", None, "OPTION")]

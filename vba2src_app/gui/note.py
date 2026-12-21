@@ -263,7 +263,8 @@ class NotePage(QWidget):
 
     def update_status(self):
         name = self.files.path.name if self.files.path else "新規文書"
-        self.status.setText(name + ("  •  未保存の変更" if self.dirty else ""))
+        text = name + ("  •  未保存の変更" if self.dirty else "")
+        self.status.setText(self.status.fontMetrics().elidedText(text, Qt.TextElideMode.ElideMiddle, 160))
         self.status.setToolTip(str(self.files.path or ""))
 
     def command(self, source):

@@ -64,4 +64,14 @@ public static class Vba2srcConsoleDiagnostics {
 } catch {
     Write-Output 'Console API inspection unavailable (policy/restricted language/no console). Basic results above remain valid.'
 }
+Write-Output '=== Launcher revision hints ==='
+foreach ($launcherCandidate in @('.\VBA2SRC_START.cmd', '.\dist\VBA2SRC_START.cmd')) {
+    if (Test-Path -LiteralPath $launcherCandidate -PathType Leaf) {
+        $launcherInfo = Get-Item -LiteralPath $launcherCandidate
+        $launcherSource = Get-Content -LiteralPath $launcherCandidate -Raw -Encoding UTF8
+        Write-Output ('Launcher modified: {0:yyyy-MM-dd HH:mm:ss}; bytes: {1}' -f $launcherInfo.LastWriteTime, $launcherInfo.Length)
+        Write-Output ('Simple-mode option: {0}; mode detection: {1}; synchronized output: {2}' -f $launcherSource.Contains('--simple-animation'), $launcherSource.Contains('VBA2SRC_INTRO_MODE'), $launcherSource.Contains('?2026h'))
+        break
+    }
+}
 Write-Output '=== End (no settings changed) ==='
