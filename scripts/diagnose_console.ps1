@@ -1,6 +1,6 @@
 # Windows PowerShell 5.1 compatible. Read-only, no administrator rights needed.
 [CmdletBinding()]
-param()
+param([string]$LauncherPath = '')
 $ErrorActionPreference = 'Continue'
 Write-Output '=== VBA2SRC console diagnostics ==='
 Write-Output ('PowerShell: {0} / {1} / {2}' -f $PSVersionTable.PSVersion, $PSVersionTable.PSEdition, $ExecutionContext.SessionState.LanguageMode)
@@ -65,13 +65,44 @@ public static class Vba2srcConsoleDiagnostics {
     Write-Output 'Console API inspection unavailable (policy/restricted language/no console). Basic results above remain valid.'
 }
 Write-Output '=== Launcher revision hints ==='
-foreach ($launcherCandidate in @('.\VBA2SRC_START.cmd', '.\dist\VBA2SRC_START.cmd')) {
-    if (Test-Path -LiteralPath $launcherCandidate -PathType Leaf) {
-        $launcherInfo = Get-Item -LiteralPath $launcherCandidate
-        $launcherSource = Get-Content -LiteralPath $launcherCandidate -Raw -Encoding UTF8
+$launcherCandidates = @()
+if ($LauncherPath) {
+    $launcherCandidates += [PSCustomObject]@{Source='explicit file'; Path=$LauncherPath}
+} else {
+    $launcherRoots = @([PSCustomObject]@{Source='current directory'; Path=(Get-Location).Path})
+    if ($PSScriptRoot) {
+        $launcherRoots += [PSCustomObject]@{Source='script directory'; Path=$PSScriptRoot}
+        $launcherRoots += [PSCustomObject]@{Source='script parent'; Path=(Split-Path -Parent $PSScriptRoot)}
+    }
+    foreach ($launcherRoot in $launcherRoots) {
+        foreach ($relativeLauncher in @('VBA2SRC_START.cmd', 'dist\VBA2SRC_START.cmd')) {
+            $launcherCandidates += [PSCustomObject]@{
+                Source=($launcherRoot.Source + ' / ' + $relativeLauncher)
+                Path=(Join-Path $launcherRoot.Path $relativeLauncher)
+            }
+        }
+    }
+}
+$seenLaunchers = @{}
+$launcherCount = 0
+foreach ($launcherCandidate in $launcherCandidates) {
+    if (-not (Test-Path -LiteralPath $launcherCandidate.Path -PathType Leaf)) { continue }
+    try {
+        $launcherInfo = Get-Item -LiteralPath $launcherCandidate.Path -ErrorAction Stop
+        if ($seenLaunchers.ContainsKey($launcherInfo.FullName)) { continue }
+        $seenLaunchers[$launcherInfo.FullName] = $true
+        $launcherCount++
+        Write-Output ('Launcher source: {0}' -f $launcherCandidate.Source)
+        $launcherSource = Get-Content -LiteralPath $launcherInfo.FullName -Raw -Encoding UTF8 -ErrorAction Stop
+        $launcherVersion = [regex]::Match($launcherSource, '(?m)^rem VBA2SRC-LAUNCHER-VERSION: ([0-9.]+)\r?$')
+        if ($launcherVersion.Success) { Write-Output ('Launcher build: {0}' -f $launcherVersion.Groups[1].Value) }
+        else { Write-Output 'Launcher build: unmarked (older or customized launcher)' }
         Write-Output ('Launcher modified: {0:yyyy-MM-dd HH:mm:ss}; bytes: {1}' -f $launcherInfo.LastWriteTime, $launcherInfo.Length)
         Write-Output ('Simple-mode option: {0}; mode detection: {1}; synchronized output: {2}' -f $launcherSource.Contains('--simple-animation'), $launcherSource.Contains('VBA2SRC_INTRO_MODE'), $launcherSource.Contains('?2026h'))
-        break
-    }
+    } catch { Write-Output 'Launcher inspection failed (file unavailable or access denied).' }
+}
+if (-not $launcherCount) {
+    Write-Output 'Launcher not found. No launcher version was checked.'
+    Write-Output 'Run again with -LauncherPath followed by the full path of the CMD you double-click.'
 }
 Write-Output '=== End (no settings changed) ==='

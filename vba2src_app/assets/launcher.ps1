@@ -3,7 +3,7 @@
 # 描画処理は移植・変更済み。変更内容と利用条件は同梱のVBA2SRC_START.NOTICE.txtを参照。
 # Preview指定時は描画だけを確認し、通常起動時はEXEの画面表示を待つ。
 param([switch]$Preview)
-if ($Preview -and -not $env:VBA2SRC_INTRO_MODE) { $env:VBA2SRC_INTRO_MODE = 'full' }
+# プレビューも通常起動と同じ端末判定を使用する。強制描画は明示指定だけにする。
 
 # ── 4-1. 終了処理に使う状態と、起動完了を受け取るイベント ───────────
 $ErrorActionPreference = 'Stop'
@@ -316,6 +316,11 @@ public static class VBA2SRCIntro
     }
     public static string Frame(int width, int rows, double seconds) { return new Renderer(width, rows).Draw(seconds); }
 
+    public static bool UseFullAnimation(string requested, string terminalSession)
+    {
+        return requested == "full" || (requested != "simple" && !String.IsNullOrEmpty(terminalSession));
+    }
+
 
     // ── 11. 再生制御：サイズ調整 → 描画 → 端末の復元 ──────────────
     public static void Play(Launch launch, EventWaitHandle ready)
@@ -324,9 +329,8 @@ public static class VBA2SRCIntro
         if (Console.IsOutputRedirected || Console.IsInputRedirected) return;
         // 旧Console Hostや端末を判定できない環境では、Unicodeタイルと全画面再描画を避ける。
         // WT_SESSIONがないWindows Terminalもあるため、--animationで明示的に選択できる。
-        string requested = Environment.GetEnvironmentVariable("VBA2SRC_INTRO_MODE");
-        bool full = requested == "full" || (requested != "simple"
-            && !String.IsNullOrEmpty(Environment.GetEnvironmentVariable("WT_SESSION")));
+        bool full = UseFullAnimation(Environment.GetEnvironmentVariable("VBA2SRC_INTRO_MODE"),
+            Environment.GetEnvironmentVariable("WT_SESSION"));
         if (!full)
         {
             Console.WriteLine("VBA2SRC is starting...  (Esc: skip)");

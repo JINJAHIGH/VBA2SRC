@@ -128,7 +128,8 @@ def ランチャー本文(実行先):
     演出 = (Path(__file__).parent / "assets/launcher.ps1").read_text(encoding="utf-8")
     # 演出をCMD単独で実行できるよう末尾に収録し、自分のパスは環境変数で渡す。
     本文 = (
-        '@echo off\nsetlocal DisableDelayedExpansion\nchcp 65001 >nul\n'
+        '@echo off\nsetlocal DisableDelayedExpansion\n'
+        f'rem VBA2SRC-LAUNCHER-VERSION: {__version__}\nchcp 65001 >nul\n'
         'set "VBA2SRC_LAUNCH_ARGUMENT="\n'
         'if /i "%~1"=="--after-update" set "VBA2SRC_LAUNCH_ARGUMENT=--after-update"\n'
         'if /i "%~1"=="--simple-animation" set "VBA2SRC_INTRO_MODE=simple"\n'
