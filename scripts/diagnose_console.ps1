@@ -98,7 +98,12 @@ foreach ($launcherCandidate in $launcherCandidates) {
         if ($launcherVersion.Success) { Write-Output ('Launcher build: {0}' -f $launcherVersion.Groups[1].Value) }
         else { Write-Output 'Launcher build: unmarked (older or customized launcher)' }
         Write-Output ('Launcher modified: {0:yyyy-MM-dd HH:mm:ss}; bytes: {1}' -f $launcherInfo.LastWriteTime, $launcherInfo.Length)
-        Write-Output ('Simple-mode option: {0}; mode detection: {1}; synchronized output: {2}' -f $launcherSource.Contains('--simple-animation'), $launcherSource.Contains('VBA2SRC_INTRO_MODE'), $launcherSource.Contains('?2026h'))
+        if ($launcherSource.Contains('rem VBA2SRC-RENDERER: window-v1')) {
+            Write-Output 'Renderer: double-buffered pixel window (terminal settings do not control animation).'
+        } else {
+            Write-Output 'Renderer: legacy terminal or unmarked launcher.'
+            Write-Output ('Simple-mode option: {0}; mode detection: {1}; synchronized output: {2}' -f $launcherSource.Contains('--simple-animation'), $launcherSource.Contains('VBA2SRC_INTRO_MODE'), $launcherSource.Contains('?2026h'))
+        }
     } catch { Write-Output 'Launcher inspection failed (file unavailable or access denied).' }
 }
 if (-not $launcherCount) {

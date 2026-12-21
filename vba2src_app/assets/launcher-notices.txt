@@ -2,10 +2,12 @@ Third-party animation attribution
 OpenAI Codex, rust-v0.179.0
 https://github.com/openai/codex/tree/rust-v0.179.0/codex-rs/tui/src/recap
 
-Modified for VBA2SRC: Farewell ocean.rs and the quadrant renderer in display.rs
-ported from Rust to C#; VBA2SRC logo, Japanese labels, differential drawing,
-continuous playback and EXE readiness control added. Original geometry, colors,
-seeded particles, quadrant selection and logo fade timing retained.
+Modified for VBA2SRC: Farewell ocean.rs ported from Rust to C#; VBA2SRC logo,
+Japanese labels, continuous playback and EXE readiness control added.
+The earlier port of the quadrant renderer in display.rs has been replaced by
+a double-buffered Windows Forms bitmap renderer. Ocean geometry, colors,
+seeded particles and logo fade timing retained; vector logo, pixel scaling,
+per-monitor DPI handling and native text rendering added.
 
 --- Upstream NOTICE ---
 OpenAI Codex

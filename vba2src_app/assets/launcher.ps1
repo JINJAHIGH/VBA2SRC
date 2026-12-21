@@ -3,7 +3,7 @@
 # 描画処理は移植・変更済み。変更内容と利用条件は同梱のVBA2SRC_START.NOTICE.txtを参照。
 # Preview指定時は描画だけを確認し、通常起動時はEXEの画面表示を待つ。
 param([switch]$Preview)
-# プレビューも通常起動と同じ端末判定を使用する。強制描画は明示指定だけにする。
+# 通常起動・プレビューとも、端末の文字描画を使わず同じウィンドウで再生する。
 
 # ── 4-1. 終了処理に使う状態と、起動完了を受け取るイベント ───────────
 $ErrorActionPreference = 'Stop'
@@ -14,20 +14,24 @@ try {
     $eventName = 'Local\VBA2SRC-Ready-' + [Guid]::NewGuid().ToString('N')
     $ready = [Threading.EventWaitHandle]::new($false, [Threading.EventResetMode]::ManualReset, $eventName)
     # 計算量の多い描画とEXEの非同期起動を、以下のC#コードで処理する。
-    Add-Type -TypeDefinition @'
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using System.Text;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Drawing.Text;
+using System.Windows.Forms;
 using System.Threading;
 
 public static class VBA2SRCIntro
 {
-    // ── 5. 端末制御：カーソル・色・ウィンドウサイズの操作 ────────────
-    const string Esc = "\x1b[";
-    [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int id);
-    [DllImport("kernel32.dll")] static extern bool GetConsoleMode(IntPtr handle, out uint mode);
-    [DllImport("kernel32.dll")] static extern bool SetConsoleMode(IntPtr handle, uint mode);
+    // スレッド単位のDPI設定だけを一時変更し、呼出元の設定は復元する。
+    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr window);
+    [StructLayout(LayoutKind.Sequential)] struct NativeRect { public int Left, Top, Right, Bottom; }
 
     // ── 6. 本体の起動：描画を止めずにEXEを立ち上げる ───────────────
     public sealed class Launch : IDisposable
@@ -90,12 +94,8 @@ public static class VBA2SRCIntro
         "   ##########   "
     };
 
-    // 背景は320×144画素で計算し、表示時に端末の文字セルへ縮小する。
+    // 背景だけを320×144画素で計算する。文字とロゴは表示解像度で別途描く。
     const int OceanWidth = 320, OceanHeight = 144;
-    static readonly char[] Quadrants = {
-        ' ', '\u2598', '\u259d', '\u2580', '\u2596', '\u258c', '\u259e', '\u259b',
-        '\u2597', '\u259a', '\u2590', '\u259c', '\u2584', '\u2599', '\u259f', '\u2588'
-    };
     static float Sin(float x) { return (float)Math.Sin(x); }
     static float Cos(float x) { return (float)Math.Cos(x); }
     static float Exp(float x) { return (float)Math.Exp(x); }
@@ -128,8 +128,13 @@ public static class VBA2SRCIntro
     // ── 8. 背景：水面の波、差し込む光、漂う粒子 ────────────────────
     public static byte[] Ocean(double seconds)
     {
-        float t = (float)seconds;
         byte[] pixels = new byte[OceanWidth * OceanHeight * 3];
+        FillOcean(pixels, seconds);
+        return pixels;
+    }
+    static void FillOcean(byte[] pixels, double seconds)
+    {
+        float t = (float)seconds;
         // 深さによる減衰と複数の波を組み合わせ、各画素の明るさを決める。
         for (int row = 0; row < OceanHeight; row++)
         {
@@ -166,247 +171,170 @@ public static class VBA2SRCIntro
                 int p = row * OceanWidth * 3 + i;
                 pixels[p] = Channel(pixels[p] * (.2f + .8f * Clamp((i - 240f) / 330f)));
             }
-        return pixels;
     }
 
-    // ── 9. 文字への変換：1文字を2×2領域として表現する ──────────────
-    // 対応する背景画素の平均色を使い、小さい表示でも明るさを保つ。
-    static int Average(byte[] pixels, int x, int y, int width, int height)
+    // ── 9. ピクセル描画：文字セル・ANSI・端末フォントを使わない ─────
+    public sealed class Renderer : IDisposable
     {
-        int x0 = x * OceanWidth / width, y0 = y * OceanHeight / height;
-        int x1 = Math.Max((x + 1) * OceanWidth / width, x0 + 1);
-        int y1 = Math.Max((y + 1) * OceanHeight / height, y0 + 1);
-        int count = (x1 - x0) * (y1 - y0), r = 0, g = 0, b = 0;
-        for (int row = y0; row < y1; row++)
-            for (int col = x0; col < x1; col++)
-            {
-                int p = (row * OceanWidth + col) * 3;
-                r += pixels[p]; g += pixels[p + 1]; b += pixels[p + 2];
-            }
-        return (((r + count / 2) / count) << 16)
-             | (((g + count / 2) / count) << 8) | ((b + count / 2) / count);
-    }
-    struct Cell
-    {
-        public int Mask, Ink, Paper;
-        public bool Same(Cell other) { return Mask == other.Mask && Ink == other.Ink && Paper == other.Paper; }
-    }
-    static int Lightness(int color) { return 2 * (color >> 16) + 5 * ((color >> 8) & 255) + (color & 255); }
-    static Cell Quadrant(int[] colors)
-    {
-        // 4色を前景色・背景色の2色に分け、色の誤差が最小になる文字を選ぶ。
-        Cell cell = new Cell { Mask = 0, Ink = 0x030a18, Paper = colors[0] };
-        if (colors[0] == colors[1] && colors[0] == colors[2] && colors[0] == colors[3]) return cell;
-        int best = int.MaxValue;
-        for (int mask = 1; mask < 8; mask++)
-        {
-            int n = 0, r = 0, g = 0, b = 0, pr = 0, pg = 0, pb = 0;
-            for (int i = 0; i < 4; i++)
-                if (((mask >> i) & 1) != 0)
-                { n++; r += colors[i] >> 16; g += (colors[i] >> 8) & 255; b += colors[i] & 255; }
-                else { pr += colors[i] >> 16; pg += (colors[i] >> 8) & 255; pb += colors[i] & 255; }
-            int m = 4 - n;
-            int ink = (((r + n / 2) / n) << 16) | (((g + n / 2) / n) << 8) | ((b + n / 2) / n);
-            int paper = (((pr + m / 2) / m) << 16) | (((pg + m / 2) / m) << 8) | ((pb + m / 2) / m);
-            int error = 0;
-            for (int i = 0; i < 4; i++)
-            {
-                int color = ((mask >> i) & 1) != 0 ? ink : paper;
-                int dr = (color >> 16) - (colors[i] >> 16);
-                int dg = ((color >> 8) & 255) - ((colors[i] >> 8) & 255);
-                int db = (color & 255) - (colors[i] & 255);
-                error += 2 * dr * dr + 3 * dg * dg + db * db;
-            }
-            if (error < best) { best = error; cell = new Cell { Mask = mask, Ink = ink, Paper = paper }; }
-        }
-        if ((cell.Mask & 4) != 0 && Lightness(cell.Ink) > Lightness(cell.Paper))
-        {
-            cell.Mask ^= 15;
-            int swap = cell.Ink; cell.Ink = cell.Paper; cell.Paper = swap;
-        }
-        return cell;
-    }
-    static void Ink(StringBuilder b, int color, bool background)
-    {
-        b.Append(Esc).Append(background ? "48;2;" : "38;2;")
-         .Append((color >> 16) & 255).Append(';').Append((color >> 8) & 255)
-         .Append(';').Append(color & 255).Append('m');
-    }
+        readonly byte[] pixels = new byte[OceanWidth * OceanHeight * 3];
+        readonly byte[] bitmapPixels = new byte[OceanWidth * OceanHeight * 4];
+        readonly Bitmap ocean = new Bitmap(OceanWidth, OceanHeight, PixelFormat.Format32bppPArgb);
+        readonly Font titleFont = new Font("Segoe UI", 34, FontStyle.Bold, GraphicsUnit.Pixel);
+        readonly Font messageFont = new Font("Yu Gothic UI", 17, FontStyle.Regular, GraphicsUnit.Pixel);
+        readonly Font hintFont = new Font("Segoe UI", 13, FontStyle.Regular, GraphicsUnit.Pixel);
+        readonly SolidBrush titleBrush = new SolidBrush(Color.FromArgb(234, 176, 109));
+        readonly SolidBrush textBrush = new SolidBrush(Color.FromArgb(250, 239, 211));
+        readonly SolidBrush hintBrush = new SolidBrush(Color.FromArgb(150, 187, 190));
+        readonly StringFormat textFormat = new StringFormat(StringFormat.GenericTypographic);
 
-    // ── 10. 画面の合成：配置・固定文字・差分更新 ───────────────────
-    public sealed class Renderer
-    {
-        readonly int width, height, left, top, labelX, labelY;
-        readonly int logoLeft, logoTop, logoWidth, logoHeight;
-        Cell[] previous;
-        public Renderer(int columns, int rows)
+        public void Draw(Graphics graphics, Size size, double seconds)
         {
-            // 端末の文字幅:高さを1:2とし、背景全体の縦横比5:3を維持する。
-            width = Math.Min(columns, (int)Math.Round(rows / .3, MidpointRounding.AwayFromZero));
-            height = Math.Min(rows, Math.Max(1, (int)Math.Round(width * .3, MidpointRounding.AwayFromZero)));
-            left = (columns - width) / 2; top = (rows - height) / 2;
-            labelX = left + width / 16; labelY = top + (height - 3) / 2;
-            // 小さいロゴを背景右側の中心（元画像の236,72）に置く。
-            logoHeight = Math.Max(9, (int)Math.Round(height * 2 * .346));
-            logoWidth = (int)Math.Round(logoHeight * (16.0 / 18) * 2);
-            logoLeft = (int)Math.Round(width * 2 * .7375) - logoWidth / 2;
-            logoTop = height - logoHeight / 2;
-        }
-        bool LabelCell(int x, int y)
-        {
-            // 左下の操作案内と中央左の起動案内は、背景の更新から除外する。
-            return (y == top + height - 1 && x >= left && x < left + 9)
-                || (x >= labelX && ((y == labelY && x < labelX + 7)
-                || (y == labelY + 2 && x < labelX + 23)));
-        }
-        int PaintLogo(int color, int x, int y, float opacity)
-        {
-            x -= logoLeft; y -= logoTop;
-            if (x < 0 || y < 0 || x >= logoWidth || y >= logoHeight
-                || Logo[y * Logo.Length / logoHeight][x * Logo[0].Length / logoWidth] != '#') return color;
-            int r = color >> 16, g = (color >> 8) & 255, b = color & 255;
-            return (Channel(r + (247 - r) * opacity) << 16)
-                 | (Channel(g + (238 - g) * opacity) << 8) | Channel(b + (211 - b) * opacity);
-        }
-        // 固定文字は最初のフレームだけ描く。サイズ変更時は新しい配置で描き直す。
-        void Labels(StringBuilder b)
-        {
-            b.Append(Esc).Append(labelY + 1).Append(';').Append(labelX + 1).Append('H')
-             .Append(Esc).Append("0;1;38;2;234;176;109;48;2;3;10;24mVBA2SRC")
-             .Append(Esc).Append(labelY + 3).Append(';').Append(labelX + 1).Append('H')
-             .Append(Esc).Append("38;2;250;239;211mVBA2SRC\u3092\u8d77\u52d5\u3057\u3066\u3044\u307e\u3059")
-             .Append(Esc).Append(top + height).Append(';').Append(left + 1).Append('H')
-             .Append(Esc).Append("0;38;2;116;159;163;48;2;3;10;24mEsc: skip").Append(Esc).Append("0m");
-        }
-        public string Draw(double seconds)
-        {
-            byte[] pixels = Ocean(seconds);
-            Cell[] current = new Cell[width * height];
-            int[] colors = new int[4];
-            float fade = Clamp(((float)seconds - .72f) / 2f);
-            fade = fade * fade * (3f - 2f * fade);
-            StringBuilder b = new StringBuilder(width * height * 32);
-            int foreground = -1, background = -1;
-            for (int row = 0; row < height; row++)
+            if (size.Width <= 0 || size.Height <= 0) return;
+            FillOcean(pixels, seconds);
+            for (int p = 0, q = 0; p < pixels.Length; p += 3, q += 4)
             {
-                bool positioned = false;
-                for (int col = 0; col < width; col++)
+                bitmapPixels[q] = pixels[p + 2]; bitmapPixels[q + 1] = pixels[p + 1];
+                bitmapPixels[q + 2] = pixels[p]; bitmapPixels[q + 3] = 255;
+            }
+            BitmapData data = ocean.LockBits(new Rectangle(0, 0, OceanWidth, OceanHeight),
+                ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
+            try
+            {
+                for (int row = 0; row < OceanHeight; row++)
+                    Marshal.Copy(bitmapPixels, row * OceanWidth * 4,
+                        IntPtr.Add(data.Scan0, row * data.Stride), OceanWidth * 4);
+            }
+            finally { ocean.UnlockBits(data); }
+
+            GraphicsState state = graphics.Save();
+            try
+            {
+                graphics.Clear(Color.FromArgb(3, 10, 24));
+                // 任意の表示サイズでも縦横比を保ち、文字やロゴを引き伸ばさない。
+                float scale = Math.Min(size.Width / 800f, size.Height / 480f);
+                graphics.TranslateTransform((size.Width - 800 * scale) / 2, (size.Height - 480 * scale) / 2);
+                graphics.ScaleTransform(scale, scale);
+                graphics.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                using (ImageAttributes edges = new ImageAttributes())
                 {
-                    if (LabelCell(left + col, top + row)) { positioned = false; continue; }
-                    for (int i = 0; i < 4; i++)
-                    {
-                        int x = col * 2 + (i & 1), y = row * 2 + (i >> 1);
-                        colors[i] = PaintLogo(Average(pixels, x, y, width * 2, height * 2), x, y, fade);
-                    }
-                    int p = row * width + col;
-                    Cell cell = current[p] = Quadrant(colors);
-                    // 前回と同じセルは送信せず、描画量とちらつきを抑える。
-                    if (previous != null && previous[p].Same(cell)) { positioned = false; continue; }
-                    if (!positioned) b.Append(Esc).Append(top + row + 1).Append(';').Append(left + col + 1).Append('H');
-                    if (cell.Mask != 0 && foreground != cell.Ink) { Ink(b, cell.Ink, false); foreground = cell.Ink; }
-                    if (background != cell.Paper) { Ink(b, cell.Paper, true); background = cell.Paper; }
-                    b.Append(Quadrants[cell.Mask]);
-                    positioned = true;
+                    edges.SetWrapMode(WrapMode.TileFlipXY);
+                    graphics.DrawImage(ocean, new Rectangle(0, 0, 800, 480), 0, 0,
+                        OceanWidth, OceanHeight, GraphicsUnit.Pixel, edges);
                 }
+                float fade = Clamp(((float)seconds - .72f) / 2f);
+                fade = fade * fade * (3f - 2f * fade);
+                using (SolidBrush logoBrush = new SolidBrush(Color.FromArgb((int)(255 * fade), 247, 238, 211)))
+                {
+                    // 方眼は端末文字ではなく矩形。フォントの代替字形や全角幅に影響されない。
+                    const int cell = 10, left = 510, top = 150;
+                    for (int row = 0; row < Logo.Length; row++)
+                        for (int col = 0; col < Logo[row].Length; col++)
+                            if (Logo[row][col] == '#')
+                                graphics.FillRectangle(logoBrush, left + col * cell, top + row * cell, cell, cell);
+                }
+                graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                graphics.DrawString("VBA2SRC", titleFont, titleBrush, 50, 190, textFormat);
+                graphics.DrawString("VBA2SRCを起動しています", messageFont, textBrush, 52, 247, textFormat);
+                graphics.DrawString("Esc: skip", hintFont, hintBrush, 22, 447, textFormat);
             }
-            if (previous == null) Labels(b);
-            previous = current;
-            return b.ToString();
+            finally { graphics.Restore(state); }
+        }
+        public void Dispose()
+        {
+            ocean.Dispose(); titleFont.Dispose(); messageFont.Dispose(); hintFont.Dispose();
+            titleBrush.Dispose(); textBrush.Dispose(); hintBrush.Dispose(); textFormat.Dispose();
         }
     }
-    public static string Frame(int width, int rows, double seconds) { return new Renderer(width, rows).Draw(seconds); }
 
-    public static bool UseFullAnimation(string requested, string terminalSession)
+    // ── 10. 完成フレームをまとめて表示する独立したウィンドウ ─────────
+    public sealed class AnimationWindow : Form
     {
-        return requested == "full" || (requested != "simple" && !String.IsNullOrEmpty(terminalSession));
+        readonly Renderer renderer = new Renderer();
+        readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
+        readonly Stopwatch clock = new Stopwatch();
+        readonly Launch launch;
+        readonly EventWaitHandle ready;
+        int requestedFrame = -1;
+        public AnimationWindow(Launch launch, EventWaitHandle ready, bool preview)
+        {
+            this.launch = launch; this.ready = ready;
+            Text = preview ? "VBA2SRC | Animation Preview" : "VBA2SRC | 起動中";
+            AutoScaleMode = AutoScaleMode.None;
+            ClientSize = new Size(800, 480);
+            FormBorderStyle = FormBorderStyle.FixedSingle;
+            MaximizeBox = false; MinimizeBox = false;
+            StartPosition = FormStartPosition.Manual;
+            BackColor = Color.FromArgb(3, 10, 24);
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint
+                | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            DoubleBuffered = true;
+            Rectangle screen = Screen.FromPoint(Cursor.Position).WorkingArea;
+            Location = new Point(screen.Left + (screen.Width - Width) / 2, screen.Top + (screen.Height - Height) / 2);
+            float dpi = GetDpiForWindow(Handle) / 96f;
+            if (dpi <= 0) dpi = 1;
+            float scale = Math.Min(dpi, Math.Min((screen.Width - 40) / 800f, (screen.Height - 80) / 480f));
+            ClientSize = new Size(Math.Max(1, (int)(800 * scale)), Math.Max(1, (int)(480 * scale)));
+            Location = new Point(screen.Left + (screen.Width - Width) / 2, screen.Top + (screen.Height - Height) / 2);
+            // 30fps目標。処理が遅い場合は古いフレームを蓄積せず現在時刻の絵を描く。
+            // 33ms指定は標準タイマーの刻みにより約21fpsへ落ちるため、
+            // 短い間隔で現在時刻を確認し、必要な30fps分だけ描画を要求する。
+            timer.Interval = 15;
+            timer.Tick += delegate {
+                if (ready.WaitOne(0) || !launch.Waiting) { Close(); return; }
+                int frame = (int)(clock.Elapsed.TotalSeconds * 30);
+                if (frame != requestedFrame) { requestedFrame = frame; Invalidate(); }
+            };
+        }
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            if (ready.WaitOne(0) || !launch.Waiting) { Close(); return; }
+            clock.Start(); timer.Start();
+        }
+        protected override void OnPaintBackground(PaintEventArgs e) { }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            // 背景消去と文字の個別更新をせず、バックバッファ内で合成を完了する。
+            renderer.Draw(e.Graphics, ClientSize, clock.Elapsed.TotalSeconds);
+        }
+        protected override bool ProcessCmdKey(ref Message message, Keys keyData)
+        {
+            if (keyData == Keys.Escape) { Close(); return true; }
+            return base.ProcessCmdKey(ref message, keyData);
+        }
+        protected override void WndProc(ref Message message)
+        {
+            if (message.Msg == 0x02E0) // WM_DPICHANGED
+            {
+                NativeRect bounds = (NativeRect)Marshal.PtrToStructure(message.LParam, typeof(NativeRect));
+                Bounds = Rectangle.FromLTRB(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
+                Invalidate(); message.Result = IntPtr.Zero; return;
+            }
+            base.WndProc(ref message);
+        }
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { timer.Dispose(); renderer.Dispose(); }
+            base.Dispose(disposing);
+        }
     }
 
-
-    // ── 11. 再生制御：サイズ調整 → 描画 → 端末の復元 ──────────────
-    public static void Play(Launch launch, EventWaitHandle ready)
+    // ── 11. 再生：端末の種類・文字コード・リダイレクトに依存しない ─────
+    public static void Play(Launch launch, EventWaitHandle ready, bool preview)
     {
         if (ready.WaitOne(0) || !launch.Waiting) return;
-        if (Console.IsOutputRedirected || Console.IsInputRedirected) return;
-        // 旧Console Hostや端末を判定できない環境では、Unicodeタイルと全画面再描画を避ける。
-        // WT_SESSIONがないWindows Terminalもあるため、--animationで明示的に選択できる。
-        bool full = UseFullAnimation(Environment.GetEnvironmentVariable("VBA2SRC_INTRO_MODE"),
-            Environment.GetEnvironmentVariable("WT_SESSION"));
-        if (!full)
-        {
-            Console.WriteLine("VBA2SRC is starting...  (Esc: skip)");
-            while (!ready.WaitOne(100) && launch.Waiting)
-                if (Console.KeyAvailable && Console.ReadKey(true).Key == ConsoleKey.Escape) break;
-            return;
-        }
-        // 100列×30行の全体を使い、操作案内も背景内に収める。
-        const int fittedColumns = 100, fittedRows = 30;
-        int originalColumns = Console.WindowWidth, originalRows = Console.WindowHeight;
-        IntPtr output = GetStdHandle(-11);
-        uint mode;
-        if (!GetConsoleMode(output, out mode) || !SetConsoleMode(output, mode | 4)) return;
-        Encoding encoding = Console.OutputEncoding;
-        bool cursor = Console.CursorVisible;
-        bool alternate = false;
+        IntPtr previousDpi = SetThreadDpiAwarenessContext(new IntPtr(-4));
         try
         {
-            Console.OutputEncoding = new UTF8Encoding(false);
-            // 端末へ実際のウィンドウサイズの変更を要求する。
-            Console.Write(Esc + "8;" + fittedRows + ";" + fittedColumns + "t");
-            // サイズ反映を最大200ms待つ。本体が起動した場合は直ちに中断する。
-            for (int attempt = 0; attempt < 20; attempt++)
-            {
-                if (Console.WindowWidth == fittedColumns && Console.WindowHeight == fittedRows) break;
-                if (ready.WaitOne(10) || !launch.Waiting) return;
-            }
-            if (ready.WaitOne(0) || !launch.Waiting) return;
-            int width = Console.WindowWidth, rows = Console.WindowHeight;
-            if (width < 58 || rows < 16) return;
-            // 一時画面へ切り替え、元の端末内容とカーソル位置を保護する。
-            Console.Write(Esc + "?1049h");
-            alternate = true;
-            // 折り返しを止め、右下の1文字で画面全体がスクロールするのを防ぐ。
-            Console.Write(Esc + "?7l");
-            Console.CursorVisible = false;
-            Console.Write(Esc + "48;2;3;10;24m" + Esc + "2J");
-            Stopwatch clock = Stopwatch.StartNew();
-            Renderer renderer = new Renderer(width, rows);
-            while (!ready.WaitOne(0) && launch.Waiting)
-            {
-                if (Console.KeyAvailable && Console.ReadKey(true).Key == ConsoleKey.Escape) break;
-                int newWidth = Console.WindowWidth, newRows = Console.WindowHeight;
-                if (newWidth < 58 || newRows < 16) break;
-                if (newWidth != width || newRows != rows)
-                {
-                    // 遅れて届いたサイズ変更や、手動リサイズにも配置を合わせる。
-                    width = newWidth; rows = newRows;
-                    renderer = new Renderer(width, rows);
-                    Console.Write(Esc + "48;2;3;10;24m" + Esc + "2J");
-                }
-                // 対応端末ではフレームの途中を表示しない。未対応端末は未知のCSIを無視する。
-                Console.Write(Esc + "?2026h" + renderer.Draw(clock.Elapsed.TotalSeconds) + Esc + "?2026l");
-                // 約15fpsで更新する。描画が遅れても時刻から計算して動きを保つ。
-                double next = (Math.Floor(clock.Elapsed.TotalSeconds * 15) + 1) / 15;
-                int wait = Math.Max(1, (int)Math.Ceiling((next - clock.Elapsed.TotalSeconds) * 1000));
-                if (ready.WaitOne(wait)) break;
-            }
+            Application.EnableVisualStyles();
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+            using (AnimationWindow window = new AnimationWindow(launch, ready, preview))
+                Application.Run(window);
         }
         finally
         {
-            try
-            {
-                if (alternate)
-                    Console.Write(Esc + "?2026l" + Esc + "0m" + Esc + ((mode & 2) != 0 ? "?7h" : "?7l") + Esc + "?1049l");
-                Console.CursorVisible = cursor;
-                // 元のサイズへ戻す。ただし、再生中に手動で変えたサイズは維持する。
-                if (Console.WindowWidth == fittedColumns && Console.WindowHeight == fittedRows
-                    && (originalColumns != fittedColumns || originalRows != fittedRows))
-                    Console.Write(Esc + "8;" + originalRows + ";" + originalColumns + "t");
-            }
-            finally
-            {
-                Console.OutputEncoding = encoding;
-                SetConsoleMode(output, mode);
-            }
+            if (previousDpi != IntPtr.Zero) SetThreadDpiAwarenessContext(previousDpi);
         }
     }
 }
@@ -415,7 +343,7 @@ public static class VBA2SRCIntro
     $launch = [VBA2SRCIntro+Launch]::new()
     # プレビューではEXEを起動せず、Escが押されるまで再生する。
     if (-not $Preview) { $launch.Start($env:VBA2SRC_TARGET, $eventName) }
-    [VBA2SRCIntro]::Play($launch, $ready)
+    [VBA2SRCIntro]::Play($launch, $ready, [bool]$Preview)
 } catch {
     # ── 13. 失敗時の処理と後片付け ────────────────────────────────
     # 描画で失敗しても本体の起動要求は止めない。プレビューだけエラーを表示する。

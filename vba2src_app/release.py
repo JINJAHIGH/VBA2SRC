@@ -129,11 +129,10 @@ def ランチャー本文(実行先):
     # 演出をCMD単独で実行できるよう末尾に収録し、自分のパスは環境変数で渡す。
     本文 = (
         '@echo off\nsetlocal DisableDelayedExpansion\n'
-        f'rem VBA2SRC-LAUNCHER-VERSION: {__version__}\nchcp 65001 >nul\n'
+        f'rem VBA2SRC-LAUNCHER-VERSION: {__version__}\n'
+        'rem VBA2SRC-RENDERER: window-v1\nchcp 65001 >nul\n'
         'set "VBA2SRC_LAUNCH_ARGUMENT="\n'
         'if /i "%~1"=="--after-update" set "VBA2SRC_LAUNCH_ARGUMENT=--after-update"\n'
-        'if /i "%~1"=="--simple-animation" set "VBA2SRC_INTRO_MODE=simple"\n'
-        'if /i "%~1"=="--animation" set "VBA2SRC_INTRO_MODE=full"\n'
         '\nrem ── 1. 起動方法の選択 ──────────────────────────────\n'
         'rem --no-animation を指定した場合は、演出を使わず本体を起動する。\n'
         'if /i "%~1"=="--no-animation" goto launch\n'
@@ -143,7 +142,7 @@ def ランチャー本文(実行先):
         f'set "VBA2SRC_TARGET={パス}"\n'
         'rem 末尾の専用マーカー以降をUTF-8で読み、PowerShellとして実行する。\n'
         '"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" '
-        '-NoLogo -NoProfile -NonInteractive -Command '
+        '-NoLogo -NoProfile -NonInteractive -STA -Command '
         '"try { $s = [IO.File]::ReadAllText($env:VBA2SRC_LAUNCHER, [Text.Encoding]::UTF8); '
         "& ([scriptblock]::Create(($s -split '(?m)^# VBA2SRC-INTRO\\r?$', 2)[1])) } catch { exit 1 }\" 2>nul\n"
         'rem 正常終了なら、本体の二重起動を避けてこのCMDも終了する。\n'
